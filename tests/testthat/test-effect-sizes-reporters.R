@@ -221,3 +221,19 @@ test_that("B3: reportggstatsplotPostHoc reports non-significant pairs by default
   expect_gt(length(all_txt), length(sig_txt))
   expect_true(any(grepl("found no significant difference for y between a", all_txt)))
 })
+
+test_that("D7: reportMeanAndSD offers median/IQR and trimmed descriptives", {
+  d <- data.frame(g = rep(c("A", "B"), each = 10), y = c(1:9, 100, 11:20))
+  mean_txt <- suppressMessages(reportMeanAndSD(d, "g", "y"))
+  expect_match(mean_txt[1], "A: \\m{", fixed = TRUE)
+  med <- suppressMessages(reportMeanAndSD(d, "g", "y", descriptives = "median"))
+  expect_equal(
+    med[1],
+    paste0("A: \\mdn{", colleyRstats:::.fmt_num(stats::median(d$y[1:10])), "}, \\iqr{",
+           colleyRstats:::.fmt_num(stats::IQR(d$y[1:10])), "}"),
+    ignore_attr = TRUE
+  )
+  skip_if_not_installed("WRS2")
+  tr <- suppressMessages(reportMeanAndSD(d, "g", "y", descriptives = "trimmed"))
+  expect_match(tr[1], paste0("$M_{t}$=", colleyRstats:::.fmt_num(mean(d$y[1:10], trim = 0.2))), fixed = TRUE)
+})

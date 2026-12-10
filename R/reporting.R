@@ -812,6 +812,12 @@ latexify_report <- function(x,
 #' @param as_comment if \code{TRUE}, every line is prefixed with a percent
 #'   sign (a LaTeX comment) and written one per line, as before 0.3.0.
 #'   Defaults to \code{FALSE}: real text.
+#' @param descriptives which descriptives to print per level: \code{"mean"}
+#'   (default; \code{\\m} and \code{\\sd}), \code{"median"} (\code{\\mdn} and
+#'   \code{\\iqr}, the pair that accompanies rank-based tests) or
+#'   \code{"trimmed"} (20% trimmed mean and 20% winsorized SD, for Yuen's
+#'   test). The same descriptives as in [reportDunnTest()] and the other post
+#'   hoc reporters.
 #'
 #' @return Invisibly returns the formatted lines (one per level) as a character
 #'   vector; the text is also emitted via \code{message()}.
@@ -824,11 +830,34 @@ latexify_report <- function(x,
 #'
 #' reportMeanAndSD(example_data, iv = "Condition", dv = "TLX1")
 #' }
-reportMeanAndSD <- function(data, iv = "testiv", dv = "testdv", sink_to = NULL, as_comment = FALSE) {
+reportMeanAndSD <- function(data, iv = "testiv", dv = "testdv", sink_to = NULL, as_comment = FALSE,
+                            descriptives = c("mean", "median", "trimmed")) {
   not_empty(data)
   not_empty(iv)
   not_empty(dv)
   .check_columns(data, c(iv, dv))
+  descriptives <- match.arg(descriptives)
+
+  if (!identical(descriptives, "mean")) {
+    # Mdn/IQR or 20% trimmed mean/winsorized SD, formatted exactly as the post
+    # hoc reporters do.
+    keep <- !is.na(data[[iv]]) & !is.na(data[[dv]])
+    levs <- .iv_levels(data[keep, , drop = FALSE], iv)
+    desc <- .describe_levels(data[[dv]][keep], as.character(data[[iv]][keep]), levs, descriptives)
+    lines <- paste0(
+      if (isTRUE(as_comment)) "%" else "",
+      latex_escape(levs), ": ",
+      vapply(seq_along(levs), function(i) .fmt_descriptives(desc[i, "loc"], desc[i, "disp"], descriptives), character(1))
+    )
+    for (line in lines) {
+      message(line)
+    }
+    if (!is.null(sink_to) && length(lines) > 0) {
+      body <- if (isTRUE(as_comment)) lines else paste0(lines, c(rep(";", length(lines) - 1L), "."))
+      .write_tex(body, sink_to)
+    }
+    return(invisible(lines))
+  }
 
   test <- data |>
     tidyr::drop_na(!!rlang::sym(iv)) |>

@@ -557,8 +557,8 @@
   result <- function(model, engine, reporter, fun, call_str, report_object = NULL,
                      anova = NULL, random = NULL, dropped = NULL, singular = FALSE,
                      converged = NULL, warnings = character(0), messages = character(0),
-                     name_map = NULL, notes = character(0)) {
-    list(
+                     name_map = NULL, notes = character(0), art_error = NULL) {
+    list(art_error = art_error,
       model = model, engine = engine, reporter = reporter, fun = fun,
       call_str = call_str, report_object = report_object, anova = anova,
       random = random, dropped = dropped, singular = singular,
@@ -704,7 +704,15 @@
       }
       sr <- .safe_rename(data, c(outcome, predictors, cluster))
       m <- sr$map
-      fml <- .fit_formula(m[[outcome]], unname(m[predictors]), if (!is.null(cluster)) m[[cluster]] else NULL)
+      # Complete within design, one value per participant and cell: a separate
+      # error term per effect (Error(id/(A*B))), as in a repeated-measures
+      # ANOVA, unless art_error = "mixed" asks for the 0.3.2 random intercept.
+      strata <- !is.null(cluster) && isTRUE(rec$rm_design$complete) && !identical(rec$art_error, "mixed")
+      err_term <- if (strata) {
+        paste0("Error(", .bt(m[[cluster]]), "/(", paste(.bt(unname(m[predictors])), collapse = "*"), "))")
+      }
+      fml <- .fit_formula(m[[outcome]], unname(m[predictors]), if (!is.null(cluster)) m[[cluster]] else NULL,
+        random = err_term)
       r <- .fit_eval(quote(ARTool::art), fml, sr$data)
       # report_art() reports an ANOVA table, not the art object -- its first act
       # is to look for a "Pr(>F)" column. Keep the art fit in $model (art.con()
@@ -744,13 +752,23 @@
         )
       }
       if (sr$renamed && "Term" %in% names(tab)) tab$Term <- .unsafe_term(tab$Term, m)
+      if (strata) {
+        art_notes <- c(art_notes, paste0(
+          "The aligned rank transform used the error term `Error(", cluster, "/(",
+          paste(predictors, collapse = "*"), "))`, a separate error stratum for each effect, as in a ",
+          "repeated-measures ANOVA."
+        ))
+      }
       result(
         r$model, "art", "report_art", "ARTool::art",
-        .call_string("ARTool::art", .fit_formula(outcome, predictors, cluster)),
+        .call_string("ARTool::art", .fit_formula(
+          outcome, predictors, cluster,
+          random = if (strata) paste0("Error(", .bt(cluster), "/(", paste(.bt(predictors), collapse = "*"), "))")
+        )),
         report_object = tab, anova = .anova_rows(tab),
-        random = if (!is.null(cluster)) paste0("(1 | ", .bt(cluster), ")") else NULL,
+        random = if (!is.null(cluster) && !strata) paste0("(1 | ", .bt(cluster), ")") else NULL,
         warnings = r$warnings, messages = r$messages, name_map = m,
-        notes = art_notes
+        notes = art_notes, art_error = if (strata) "strata" else if (!is.null(cluster)) "mixed" else NULL
       )
     },
     "nparLD::nparLD" = {
@@ -804,7 +822,39 @@
       r$anova <- .anova_rows(summary(r$model)[[1]])
       r
     },
-    "afex::aov_car" = {
+    "afex::aov_car" = if (!is.null(cluster)) {
+      .fit_need("afex", "a repeated-measures ANOVA")
+      sr <- .safe_rename(data, c(outcome, predictors, cluster))
+      m <- sr$map
+      pr <- unname(m[predictors])
+      fml <- stats::as.formula(paste0(
+        .bt(m[[outcome]]), " ~ ", paste(.bt(pr), collapse = " * "),
+        " + Error(", .bt(m[[cluster]]), "/(", paste(.bt(pr), collapse = "*"), "))"
+      ))
+      r <- .fit_eval(quote(afex::aov_car), fml, sr$data,
+        anova_table = list(correction = "GG", es = "ges"))
+      tab <- r$model$anova_table
+      omni <- .anova_rows(tab)
+      omni <- .add_ges(omni, r$model)
+      adj <- tryCatch(suppressWarnings(summary(r$model)$pval.adjustments), error = function(e) NULL)
+      omni$epsilon <- if (is.null(adj)) NA_real_ else unname(adj[match(omni$term, rownames(adj)), "GG eps"])
+      omni$method <- "GG"
+      omni$term <- .unsafe_term(omni$term, m)
+      result(
+        r$model, "afex_rm", NA_character_, "afex::aov_car",
+        paste0(
+          "afex::aov_car(", .bt(outcome), " ~ ", paste(.bt(predictors), collapse = " * "),
+          " + Error(", .bt(cluster), "/(", paste(.bt(predictors), collapse = "*"),
+          ")), data = your_data, anova_table = list(correction = \"GG\", es = \"ges\"))"
+        ),
+        report_object = tab, anova = omni,
+        warnings = r$warnings, messages = r$messages, name_map = m,
+        notes = paste0(
+          "Degrees of freedom are Greenhouse-Geisser corrected (the epsilon is reported with each ",
+          "test) and the effect size is generalized eta squared (Olejnik & Algina, 2003)."
+        )
+      )
+    } else {
       # Type III sums of squares with sum-to-zero contrasts: in an unbalanced
       # factorial design the sequential (Type I) tests of stats::aov() depend on
       # the order in which the predictors are listed.
@@ -1046,6 +1096,13 @@
   args <- list(fit$model, specs = f)
   if (length(by)) args$by <- by
   if (identical(fit$engine, "lm_hc3")) args$vcov. <- car::hccm(fit$model, type = "hc3")
+  if (identical(fit$engine, "afex_rm")) {
+    # A separate error term per contrast: no sphericity assumption.
+    args$model <- "multivariate"
+    m <- fit$name_map
+    args$specs <- unname(m[[f]])
+    if (length(by)) args$by <- unname(m[by])
+  }
   # Same degrees of freedom as the omnibus test (Satterthwaite); emmeans'
   # default for lmer fits is Kenward-Roger. emmeans' own messages (e.g. that
   # results may be misleading because of involvement in interactions) are
@@ -1275,6 +1332,8 @@
     "Pairwise post-hoc comparisons (ART-C contrasts, `ARTool::art.con`)"
   } else if (identical(engine, "lm_hc3")) {
     "Pairwise post-hoc comparisons of the estimated marginal means (`emmeans`, with HC3 standard errors)"
+  } else if (identical(engine, "afex_rm")) {
+    "Pairwise post-hoc comparisons of the estimated marginal means (`emmeans` with `model = \"multivariate\"`, a separate error term per contrast)"
   } else if (identical(engine, "lmer")) {
     "Pairwise post-hoc comparisons of the estimated marginal means (`emmeans`, Satterthwaite degrees of freedom)"
   } else {
@@ -1403,6 +1462,21 @@
 #'   problem of \code{"pretest"}: normal but heteroscedastic data are routed to
 #'   rank tests, which do not protect against unequal variances. See
 #'   [recommend_test()].
+#' @param rm_method \code{"anova"} (default): a complete within-subjects design
+#'   with a continuous outcome, one value per participant and cell, and a
+#'   within factor with more than two levels is analysed with a
+#'   repeated-measures ANOVA (\code{afex::aov_car()}, Greenhouse-Geisser
+#'   corrected degrees of freedom, generalized eta squared) and post hoc
+#'   contrasts from \code{emmeans} with \code{model = "multivariate"} (a
+#'   separate error term per contrast). \code{"lmm"} fits the 0.3.2 model,
+#'   \code{lmer(y ~ cond + (1 | id))}, which assumes compound symmetry. A
+#'   main-effects-only model (\code{interaction = FALSE}) is always a mixed
+#'   model. See [recommend_test()].
+#' @param art_error Error term of the aligned rank transform in a complete
+#'   within-subjects design with one value per participant and cell:
+#'   \code{"strata"} (default, \code{Error(id/(A*B))}) or \code{"mixed"} (the
+#'   0.3.2 random intercept \code{(1 | id)}). The result sentences name the
+#'   error term.
 #'
 #' @return An object of class \code{"colley_fit"}: a list with
 #'   \code{recommendation} (the [recommend_test()] object, updated to record
@@ -1457,13 +1531,16 @@ fit_recommended <- function(data, outcome, predictors = NULL, cluster = NULL,
                             interaction = TRUE, contrasts = TRUE,
                             adjust = "holm", sink_to = NULL, verbose = TRUE,
                             factors = NULL, random_slopes = NULL, alpha = 0.05,
-                            selection = c("prespecified", "pretest")) {
+                            selection = c("prespecified", "pretest"),
+                            rm_method = c("anova", "lmm"), art_error = c("strata", "mixed")) {
   not_empty(data)
   not_empty(outcome)
   .check_alpha(alpha)
   design <- match.arg(design)
   outcome_type <- match.arg(outcome_type)
   selection <- match.arg(selection)
+  rm_method <- match.arg(rm_method)
+  art_error <- match.arg(art_error)
   .check_columns(data, c(outcome, predictors, cluster))
 
   # recommend_test() accepts this combination and writes a `cluster_id`
@@ -1483,8 +1560,24 @@ fit_recommended <- function(data, outcome, predictors = NULL, cluster = NULL,
     outcome = outcome, predictors = predictors, cluster = cluster,
     design = design, outcome_type = outcome_type,
     ordinal_max_levels = ordinal_max_levels, factors = factors, random_slopes = random_slopes,
-    selection = selection
+    selection = selection, rm_method = rm_method, art_error = art_error
   )
+  # A repeated-measures ANOVA is the full factorial model; a main-effects-only
+  # model is a mixed model.
+  if (!isTRUE(interaction) && length(predictors) > 1L &&
+      identical(rec$model_function, "afex::aov_car") && isTRUE(rec$clustered)) {
+    if (isTRUE(verbose)) {
+      message("`interaction = FALSE` cannot be fitted as a repeated-measures ANOVA; using a linear mixed model (rm_method = \"lmm\").")
+    }
+    rm_method <- "lmm"
+    rec <- recommend_test(
+      data,
+      outcome = outcome, predictors = predictors, cluster = cluster,
+      design = design, outcome_type = outcome_type,
+      ordinal_max_levels = ordinal_max_levels, factors = factors, random_slopes = random_slopes,
+      selection = selection, rm_method = rm_method, art_error = art_error
+    )
+  }
 
   if (length(predictors) == 0 && !isTRUE(rec$clustered)) {
     stop(
@@ -1531,7 +1624,7 @@ fit_recommended <- function(data, outcome, predictors = NULL, cluster = NULL,
         data, outcome = outcome, predictors = predictors, cluster = cluster,
         design = design, outcome_type = rec$outcome_type,
         ordinal_max_levels = ordinal_max_levels, factors = factors, random_slopes = random_slopes,
-        selection = selection
+        selection = selection, rm_method = rm_method, art_error = art_error
       )
     }
   }
@@ -1625,13 +1718,24 @@ fit_recommended <- function(data, outcome, predictors = NULL, cluster = NULL,
       },
       finally = options(op)
     )
+    if (!is.null(text) && identical(fit$engine, "art") && !is.null(fit$art_error)) {
+      err_tex <- if (identical(fit$art_error, "strata")) {
+        paste0(
+          "the error term \\texttt{Error(", latex_escape(cluster), "/(",
+          paste(latex_escape(predictors), collapse = "*"), "))}, a separate error stratum for each effect"
+        )
+      } else {
+        paste0("a random intercept for \\textit{", latex_escape(cluster), "}")
+      }
+      text <- c(paste0("The aligned rank transform of ", latex_escape(outcome), " used ", err_tex, "."), text)
+    }
     if (!is.null(text) && fit$reporter %in% c("report_glmm", "report_clmm")) {
       ratio_label <- tryCatch(.mixed_model_info(fit$model)$effect_label, error = function(e) "ratio")
       text <- c(text, .contrast_sentences(con, outcome, alpha, ratio_label = ratio_label))
     }
   } else if (identical(fit$engine, "htest")) {
     text <- .htest_sentence(fit$model, outcome, predictors, data, alpha)
-  } else if (fit$engine %in% c("aov", "afex", "anova3", "lm_hc3") && !is.null(omni)) {
+  } else if (fit$engine %in% c("aov", "afex", "afex_rm", "anova3", "lm_hc3") && !is.null(omni)) {
     dv_tex <- latex_escape(outcome)
     intro <- switch(fit$engine,
       aov = paste0(
@@ -1646,6 +1750,10 @@ fit_recommended <- function(data, outcome, predictors = NULL, cluster = NULL,
       lm_hc3 = paste0(
         "A factorial ANOVA with Type III tests based on heteroscedasticity-consistent ",
         "(HC3) standard errors was fitted for ", dv_tex, "."
+      ),
+      afex_rm = paste0(
+        "A repeated-measures ANOVA with Greenhouse--Geisser corrected degrees of freedom ",
+        "was fitted for ", dv_tex, "."
       ),
       paste0(
         "A factorial ANOVA with Type III sums of squares (sum-to-zero contrasts) was ",

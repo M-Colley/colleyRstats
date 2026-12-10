@@ -25,7 +25,7 @@ test_that("a clustered continuous outcome is fitted as a linear mixed model", {
   skip_if_not_installed("parameters")
   d <- make_study()
 
-  fit <- fit_recommended(d, "score", "cond", cluster = "id", verbose = FALSE)
+  fit <- fit_recommended(d, "score", "cond", cluster = "id", verbose = FALSE, rm_method = "lmm")
 
   expect_s3_class(fit, "colley_fit")
   expect_equal(fit$engine, "lmer")
@@ -183,7 +183,7 @@ test_that("the formula builder places the random effect and the interaction", {
 test_that("print.colley_fit summarises the analysis", {
   skip_if_not_installed("lme4")
   d <- make_study()
-  fit <- fit_recommended(d, "score", "cond", cluster = "id", verbose = FALSE)
+  fit <- fit_recommended(d, "score", "cond", cluster = "id", verbose = FALSE, rm_method = "lmm")
 
   out <- utils::capture.output(print(fit))
 
@@ -225,7 +225,7 @@ test_that("the recorded call names the real function and keeps the family", {
   d <- make_study()
   # An lmerTest fit used to be recorded as lme4::lmer, and a logistic GLM as
   # "stats::glm(hit ~ cond, data = your_data)" -- a Gaussian model if re-run.
-  fit <- fit_recommended(d, "score", "cond", cluster = "id", verbose = FALSE)
+  fit <- fit_recommended(d, "score", "cond", cluster = "id", verbose = FALSE, rm_method = "lmm")
   expect_match(fit$recommendation$fit_call, "^lmerTest::lmer\\(")
   expect_identical(fit$model_function, "lmerTest::lmer")
   expect_match(fit$methods, "`lmerTest::lmer`", fixed = TRUE)
@@ -382,11 +382,12 @@ test_that("numeric covariates are not silently turned into factors", {
   cd <- data.frame(id = factor(rep(1:12, each = 3)), cond = rep(1:3, 12))
   cd$y <- stats::rnorm(36) + cd$cond
   expect_message(
-    f_codes <- fit_recommended(cd, "y", "cond", cluster = "id"),
+    f_codes <- fit_recommended(cd, "y", "cond", cluster = "id", rm_method = "lmm"),
     "Treating numeric predictor `cond`"
   )
   expect_true(is.factor(stats::model.frame(f_codes$model)$cond))
-  f_num <- fit_recommended(cd, "y", "cond", cluster = "id", factors = character(0), verbose = FALSE)
+  f_num <- fit_recommended(cd, "y", "cond", cluster = "id", factors = character(0), verbose = FALSE,
+    rm_method = "lmm")
   expect_true(is.numeric(stats::model.frame(f_num$model)$cond))
 })
 
@@ -401,7 +402,8 @@ test_that("column names with spaces and hyphens can be fitted", {
     check.names = FALSE
   )
   sc$`tlx-mental` <- stats::rnorm(60) + stats::rnorm(20)[as.integer(sc$`Participant ID`)]
-  fit <- fit_recommended(sc, "tlx-mental", "Condition ID", cluster = "Participant ID", verbose = FALSE)
+  fit <- fit_recommended(sc, "tlx-mental", "Condition ID", cluster = "Participant ID", verbose = FALSE,
+    rm_method = "lmm")
   expect_identical(fit$engine, "lmer")
   expect_match(paste(fit$text, collapse = " "), "\\textit{Condition ID}", fixed = TRUE)
   expect_equal(nrow(fit$contrasts), 3L)
@@ -516,7 +518,7 @@ test_that("a singular fit is flagged and written into the methods", {
   set.seed(9)
   sg <- data.frame(id = factor(rep(1:10, each = 3)), cond = factor(rep(c("A", "B", "C"), 10)))
   sg$y <- stats::rnorm(30)
-  fit <- fit_recommended(sg, "y", "cond", cluster = "id", verbose = FALSE)
+  fit <- fit_recommended(sg, "y", "cond", cluster = "id", verbose = FALSE, rm_method = "lmm")
   expect_true(fit$singular)
   expect_match(fit$methods, "singular")
 })
@@ -900,7 +902,7 @@ test_that("fit_recommended writes pairwise sentences from the adjusted contrasts
   skip_if_not_installed("emmeans")
   skip_if_not_installed("parameters")
   d <- make_study()
-  f <- suppressMessages(fit_recommended(d, "score", "cond", cluster = "id", verbose = FALSE))
+  f <- suppressMessages(fit_recommended(d, "score", "cond", cluster = "id", verbose = FALSE, rm_method = "lmm"))
   txt <- paste(f$text, collapse = " ")
   expect_false(grepl("treatment contrasts", txt, fixed = TRUE))
   expect_equal(sum(grepl("^The contrast", f$text)), nrow(f$contrasts))
@@ -1098,4 +1100,84 @@ test_that("prespecified factorial between-subjects data use Type III HC3 tests (
   ))
   expect_equal(f$anova$statistic, ref[c("a", "b", "a:b"), "F"])
   expect_equal(f$anova$p, ref[c("a", "b", "a:b"), "Pr(>F)"])
+})
+
+
+test_that("one value per cell within designs use a Greenhouse-Geisser repeated-measures ANOVA (C3)", {
+  skip_if_not_installed("afex")
+  skip_if_not_installed("emmeans")
+  set.seed(3)
+  N <- 16
+  k <- 4
+  Sig <- matrix(c(1, .9, .5, .1, .9, 1, .6, .2, .5, .6, 1, .5, .1, .2, .5, 1), 4) * 4
+  Y <- MASS::mvrnorm(N, c(0, .3, .6, .9), Sig)
+  d <- data.frame(id = factor(rep(1:N, k)), cond = factor(rep(LETTERS[1:k], each = N)), y = as.vector(Y))
+
+  f <- suppressWarnings(fit_recommended(d, "y", "cond", cluster = "id", verbose = FALSE))
+  ref <- suppressMessages(afex::aov_car(y ~ cond + Error(id / cond), data = d,
+    anova_table = list(correction = "GG", es = "ges")))
+  at <- ref$anova_table
+  expect_identical(f$engine, "afex_rm")
+  expect_equal(f$anova$statistic, at[["F"]])
+  expect_equal(c(f$anova$df1, f$anova$df2), c(at[["num Df"]], at[["den Df"]]))
+  expect_equal(f$anova$p, at[["Pr(>F)"]])
+  expect_equal(round(f$anova$p, 3), 0.031)
+  expect_equal(f$anova$ges, at[["ges"]], tolerance = 1e-6)
+  expect_equal(f$anova$epsilon, unname(summary(ref)$pval.adjustments[, "GG eps"]))
+  expect_match(f$text[[2]], "\\F{2.00}{29.9", fixed = TRUE)
+  expect_match(f$text[[2]], "varepsilon_{\\mathrm{GG}}", fixed = TRUE)
+  expect_match(f$text[[2]], "eta_{G}^{2}", fixed = TRUE)
+
+  # contrasts: a separate error term per contrast (multivariate model)
+  em <- emmeans::emmeans(ref, ~ cond, model = "multivariate")
+  cref <- as.data.frame(emmeans::contrast(em, "pairwise", adjust = "holm"))
+  expect_equal(f$contrasts$estimate, cref$estimate)
+  expect_equal(f$contrasts$p.value, cref$p.value)
+  expect_equal(f$contrasts$df, cref$df)
+  expect_match(f$methods, "multivariate", fixed = TRUE)
+
+  # the 0.3.2 model stays reachable
+  f0 <- suppressWarnings(fit_recommended(d, "y", "cond", cluster = "id", verbose = FALSE, rm_method = "lmm"))
+  expect_identical(f0$engine, "lmer")
+  expect_equal(f0$anova$df1, 3)
+  expect_equal(f0$anova$df2, 45)
+
+  # a two-level factor and incomplete designs keep the mixed model
+  d2 <- d[d$cond %in% c("A", "B"), ]
+  expect_identical(fit_recommended(d2, "y", "cond", cluster = "id", verbose = FALSE)$engine, "lmer")
+  d3 <- d[-1, ]
+  expect_identical(
+    suppressWarnings(fit_recommended(d3, "y", "cond", cluster = "id", verbose = FALSE))$engine, "lmer"
+  )
+})
+
+
+test_that("a factorial within design and the ART error term follow the design (C3)", {
+  skip_if_not_installed("afex")
+  skip_if_not_installed("ARTool")
+  set.seed(8)
+  d <- expand.grid(id = factor(1:12), A = factor(c("a1", "a2")), B = factor(c("b1", "b2", "b3")))
+  d$y <- rexp(nrow(d)) + rnorm(12)[d$id]
+  f <- suppressMessages(suppressWarnings(fit_recommended(d, "y", c("A", "B"), cluster = "id", verbose = FALSE)))
+  ref <- suppressMessages(afex::aov_car(y ~ A * B + Error(id / (A * B)), data = d,
+    anova_table = list(correction = "GG", es = "ges")))
+  expect_identical(f$engine, "afex_rm")
+  expect_setequal(f$anova$term, c("A", "B", "A:B"))
+  expect_equal(f$anova$p, ref$anova_table[["Pr(>F)"]])
+  expect_equal(f$anova$statistic, ref$anova_table[["F"]])
+
+  # ART (reached with selection = "pretest") uses Error(id/(A*B)) by default
+  art_s <- suppressMessages(suppressWarnings(fit_recommended(d, "y", c("A", "B"), cluster = "id",
+    verbose = FALSE, selection = "pretest", contrasts = FALSE)))
+  if (identical(art_s$engine, "art")) {
+    r <- suppressMessages(ARTool::art(y ~ A * B + Error(id / (A * B)), data = d))
+    a <- suppressMessages(stats::anova(r))
+    expect_equal(art_s$anova$p, a[["Pr(>F)"]])
+    expect_equal(art_s$anova$df2, a[["Df.res"]])
+    expect_match(art_s$text[[1]], "Error(id/(A*B))", fixed = TRUE)
+    art_m <- suppressMessages(suppressWarnings(fit_recommended(d, "y", c("A", "B"), cluster = "id",
+      verbose = FALSE, selection = "pretest", art_error = "mixed", contrasts = FALSE)))
+    expect_match(art_m$text[[1]], "random intercept", fixed = TRUE)
+    expect_false(isTRUE(all.equal(art_m$anova$df2, art_s$anova$df2)))
+  }
 })

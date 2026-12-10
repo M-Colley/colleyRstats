@@ -127,10 +127,15 @@ test_that("recommend_test routes binary and count clustered outcomes to a GLMM",
 
 test_that("recommend_test routes a continuous clustered outcome to an LMM", {
   d <- make_mixed_df()
-  r <- recommend_test(d, outcome = "score", predictors = "cond", cluster = "id")
+  r <- recommend_test(d, outcome = "score", predictors = "cond", cluster = "id", rm_method = "lmm")
   expect_identical(r$outcome_type, "continuous")
   expect_true(r$clustered)
   expect_identical(r$model_function, "lme4::lmer")
+  # one value per participant and condition, three levels: repeated-measures ANOVA by default (C3)
+  r2 <- recommend_test(d, outcome = "score", predictors = "cond", cluster = "id")
+  expect_identical(r2$model_function, "afex::aov_car")
+  expect_true(r2$rm_design$complete)
+  expect_true(r2$rm_design$multi_level)
 })
 
 test_that("recommend_test picks a parametric test when normality holds and rank-based when it does not", {

@@ -372,6 +372,31 @@ classify_outcome <- function(y, ordinal_max_levels = 11L) {
 }
 
 
+# Internal: is the design a complete within-subjects design with one value per
+# participant and cell (every participant observed exactly once in every cell
+# of the crossed categorical within factors, no between-subjects factor)? Such
+# designs can be analysed as a repeated-measures ANOVA, with a separate error
+# term per effect, instead of with a single random intercept. `multi_level`:
+# some factor has more than two levels, i.e. sphericity is an issue.
+.rm_design <- function(data, predictors, categorical, cluster, dsg) {
+  out <- list(complete = FALSE, multi_level = FALSE)
+  if (is.null(cluster) || !isTRUE(dsg$clustered) || length(predictors) == 0L ||
+      !all(vapply(predictors, function(p) isTRUE(categorical[[p]]), logical(1))) ||
+      !all(dsg$within[predictors])) {
+    return(out)
+  }
+  cell <- interaction(data[predictors], drop = TRUE)
+  tab <- table(data[[cluster]], cell)
+  tab <- tab[rowSums(tab) > 0, , drop = FALSE]
+  ok <- nrow(tab) >= 2L && all(tab == 1L) &&
+    nlevels(cell) == prod(vapply(predictors, function(p) length(unique(data[[p]])), integer(1)))
+  out$complete <- isTRUE(ok)
+  out$multi_level <- out$complete &&
+    any(vapply(predictors, function(p) length(unique(data[[p]])) > 2L, logical(1)))
+  out
+}
+
+
 # Internal: Shapiro-Wilk on a residual vector. NA when it cannot be run (fewer
 # than three values or no variance). Beyond shapiro.test()'s limit of 5000 a
 # deterministic, evenly spaced subset is tested, so the decision is reproducible
@@ -681,6 +706,24 @@ classify_outcome <- function(y, ordinal_max_levels = 11L) {
 #'   heteroscedastic data are routed to rank tests, which do not protect
 #'   against unequal variances (Zimmerman, 2000; Rochon et al., 2012). Ordinal,
 #'   count, binary and nominal outcomes are not affected.
+#' @param rm_method \code{"anova"} (default) or \code{"lmm"}. For a complete
+#'   within-subjects design with a continuous outcome, one value per
+#'   participant and cell, and a within factor with more than two levels, the
+#'   default is a repeated-measures ANOVA (\code{afex::aov_car()}) with
+#'   Greenhouse-Geisser corrected degrees of freedom and generalized eta
+#'   squared; post hoc contrasts use a separate error term per contrast
+#'   (\code{emmeans} with \code{model = "multivariate"}). A linear mixed model
+#'   with a random intercept assumes compound symmetry and gives uncorrected F
+#'   tests, which are liberal when sphericity fails (Greenhouse & Geisser,
+#'   1959). \code{"lmm"} reproduces the 0.3.2 model,
+#'   \code{lmer(y ~ cond + (1 | id))}. Other designs are unaffected.
+#' @param art_error For the aligned rank transform (reached with
+#'   \code{selection = "pretest"}) in a complete within-subjects design with
+#'   one value per participant and cell: \code{"strata"} (default) uses
+#'   \code{Error(id/(A*B))}, a separate error term per effect; \code{"mixed"}
+#'   uses the 0.3.2 random intercept \code{(1 | id)}. With a pooled random
+#'   intercept the denominator degrees of freedom and the partial eta squared
+#'   differ (the error strata remove the participant-by-effect variance).
 #'
 #' @return An object of class \code{"colley_recommendation"} (a list) with
 #'   components including \code{outcome_type}, \code{clustered}, \code{design}
@@ -730,12 +773,15 @@ recommend_test <- function(data, outcome, predictors = NULL, cluster = NULL,
                              "binary", "count", "nominal"
                            ),
                            ordinal_max_levels = 11L, factors = NULL, random_slopes = NULL,
-                           selection = c("prespecified", "pretest")) {
+                           selection = c("prespecified", "pretest"),
+                           rm_method = c("anova", "lmm"), art_error = c("strata", "mixed")) {
   not_empty(data)
   not_empty(outcome)
   design <- match.arg(design)
   outcome_type <- match.arg(outcome_type)
   selection <- match.arg(selection)
+  rm_method <- match.arg(rm_method)
+  art_error <- match.arg(art_error)
   .check_columns(data, c(outcome, predictors))
   if (!is.null(cluster)) {
     stopifnot(length(cluster) == 1L)
@@ -766,6 +812,7 @@ recommend_test <- function(data, outcome, predictors = NULL, cluster = NULL,
     if (!is.factor(dm[[p]])) dm[[p]] <- factor(dm[[p]])
   }
 
+  rm_design <- .rm_design(dm, predictors, categorical, cluster, dsg)
   normality <- NULL
   homogeneity <- NULL
   dispersion <- NULL
@@ -796,7 +843,9 @@ recommend_test <- function(data, outcome, predictors = NULL, cluster = NULL,
     cluster = cluster, clustered = dsg$clustered, categorical = categorical,
     within = dsg$within, trial_replicates = dsg$trial_replicates,
     random = dsg$random, normal = normal, homogeneous = homogeneous,
-    dispersion = dispersion, n_groups = n_groups, selection = selection
+    dispersion = dispersion, n_groups = n_groups, selection = selection,
+    rm_anova = identical(rm_method, "anova") && isTRUE(rm_design$multi_level),
+    rm_complete = isTRUE(rm_design$complete), art_strata = identical(art_error, "strata")
   ))
 
   # Rank-based and multinomial engines are fitted with random intercepts only;
@@ -816,6 +865,9 @@ recommend_test <- function(data, outcome, predictors = NULL, cluster = NULL,
     outcome = outcome,
     outcome_type = outcome_type,
     selection = selection,
+    rm_method = rm_method,
+    art_error = art_error,
+    rm_design = rm_design,
     predictors = predictors,
     cluster = cluster,
     clustered = dsg$clustered,
@@ -1043,6 +1095,24 @@ recommend_test <- function(data, outcome, predictors = NULL, cluster = NULL,
       rationale, family = "gaussian", alternatives = alternatives
     )
   }
+  rm_anova <- function(rationale) {
+    make(
+      "Repeated-measures ANOVA (Greenhouse-Geisser corrected)", "afex::aov_car", NA_character_,
+      paste0(
+        "afex::aov_car(", y, " ~ ", fixed_rhs, " + Error(", .bt(cl), "/(",
+        paste(.bt(cat_preds), collapse = "*"), ")), data = your_data, ",
+        "anova_table = list(correction = \"GG\", es = \"ges\"))"
+      ),
+      rationale,
+      family = "gaussian",
+      alternatives = "a linear mixed model (rm_method = \"lmm\"), which assumes compound symmetry when only a random intercept is fitted"
+    )
+  }
+  rm_why <- paste0(
+    "the outcome is continuous and every `", cl, "` was measured once in every condition, so a ",
+    "repeated-measures ANOVA with Greenhouse-Geisser corrected degrees of freedom is appropriate; ",
+    "a random-intercept mixed model would assume equal variances and covariances across conditions (compound symmetry)"
+  )
   prespecified <- !identical(ctx$selection, "pretest")
   apriori <- "; the test is chosen from the measurement scale and the design, not from tests of normality or equal variances"
 
@@ -1084,6 +1154,7 @@ recommend_test <- function(data, outcome, predictors = NULL, cluster = NULL,
   }
 
   if (clustered && prespecified) {
+    if (isTRUE(ctx$rm_anova)) return(rm_anova(paste0(rm_why, apriori)))
     return(lmm(paste0(
       "the outcome is continuous and the observations are clustered, so a linear mixed model is appropriate",
       apriori
@@ -1113,6 +1184,11 @@ recommend_test <- function(data, outcome, predictors = NULL, cluster = NULL,
   if (clustered) {
     # Normal residuals, or normality could not be assessed: the linear mixed
     # model is the standard modern approach for repeated continuous data.
+    if ((is_normal || !assessable) && isTRUE(ctx$rm_anova)) {
+      return(rm_anova(paste0(
+        rm_why, if (!assessable) "; check the residuals, as their normality could not be assessed" else ""
+      )))
+    }
     if (is_normal || !assessable) {
       return(lmm(paste0(
         "the outcome is continuous",
@@ -1143,13 +1219,19 @@ recommend_test <- function(data, outcome, predictors = NULL, cluster = NULL,
       ))
     }
     if (factorial || !has_within) {
+      strata <- isTRUE(ctx$rm_complete) && isTRUE(ctx$art_strata)
       return(make(
         "Aligned Rank Transform (ART), repeated measures", "ARTool::art", "reportART",
-        paste0("ARTool::art(", y, " ~ ", fixed_rhs, " + (1 | ", .bt(cl), "), data = your_data)"),
+        paste0(
+          "ARTool::art(", y, " ~ ", fixed_rhs,
+          if (strata) paste0(" + Error(", .bt(cl), "/(", paste(.bt(cat_preds), collapse = "*"), "))") else paste0(" + (1 | ", .bt(cl), ")"),
+          ", data = your_data)"
+        ),
         paste0(
           "the outcome is continuous but its residuals depart from normality and the observations are clustered, ",
-          "so the aligned rank transform with a random intercept for `", cl,
-          "` is safer than a parametric mixed model (ART requires the full factorial model)"
+          "so the aligned rank transform ",
+          if (strata) paste0("with a separate error term per effect (`Error(", cl, "/...)`)") else paste0("with a random intercept for `", cl, "`"),
+          " is safer than a parametric mixed model (ART requires the full factorial model)"
         ),
         family = "gaussian (rank-based)",
         alternatives = "a linear mixed model (lme4::lmer) if a suitable transformation restores normality"
@@ -1752,8 +1834,12 @@ print.colley_recommendation <- function(x, ...) {
     vars <- strsplit(gsub("`", "", r$term), ":", fixed = TRUE)[[1]]
     name <- paste0("\\textit{", latex_escape(vars), "}", collapse = " $\\times$ ")
     what <- if (length(vars) > 1L) "interaction effect" else "main effect"
+    gg <- !is.null(r$epsilon) && !is.na(r$epsilon) && r$df1 > 1 + 1e-8
     stat <- if (identical(r$stat_name, "F")) {
-      paste0("\\F{", .fmt_df(r$df1), "}{", .fmt_df(r$df2), "}{", .fmt_num(r$statistic), "}")
+      paste0(
+        "\\F{", if (gg) sprintf("%.2f", r$df1) else .fmt_df(r$df1), "}{",
+        if (gg) sprintf("%.2f", r$df2) else .fmt_df(r$df2), "}{", .fmt_num(r$statistic), "}"
+      )
     } else {
       paste0("$\\chi^2(", .fmt_df(r$df1), ") = ", .fmt_num(r$statistic), "$")
     }
@@ -1768,6 +1854,7 @@ print.colley_recommendation <- function(x, ...) {
     }
     paste0(
       "The ", what, " of ", name, " on ", dv_tex, " ", verdict, " (", stat, ", ", p_macro,
+      if (gg) paste0(", $\\varepsilon_{\\mathrm{GG}}$ = ", .fmt_bounded(r$epsilon)) else "",
       .omnibus_effect_size(r), ")."
     )
   }, character(1))

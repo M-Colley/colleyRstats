@@ -4,13 +4,13 @@
 \alias{classify_outcome}
 \title{Classify the measurement scale of an outcome variable}
 \usage{
-classify_outcome(y, ordinal_max_levels = 7L)
+classify_outcome(y, ordinal_max_levels = 11L)
 }
 \arguments{
 \item{y}{The outcome vector.}
 
 \item{ordinal_max_levels}{Integer. Integer-valued numerics with at most this
-many distinct values are treated as ordinal (Likert-like). Default 7.}
+many distinct values are treated as ordinal (Likert-like). Default 11 (covers 0-10 and 1-11 scales).}
 }
 \value{
 A single string, one of \code{"continuous"}, \code{"ordinal"},
@@ -41,12 +41,13 @@ distinct values (a Likert-type item) \eqn{\rightarrow} \code{"ordinal"};
 \item non-negative whole numbers that are all multiples of 5 within
 \eqn{[0, 100]} (the shape of a raw NASA-TLX subscale or a 0--100 slider
 in steps of 5) \eqn{\rightarrow} \code{"continuous"}, with a message;
-\item any other non-negative whole numbers \eqn{\rightarrow}
-\code{"count"}. This is always announced with a message that says how to
-override it, and the message becomes a \emph{warning} when the values
-lie in a closed range without zeros (\eqn{[1, 100]}) -- the typical
-shape of a summed questionnaire score or a 1--10 rating, which a Poisson
-model would misdescribe;
+\item other non-negative whole numbers containing zeros (more than
+\code{ordinal_max_levels} distinct values) \eqn{\rightarrow}
+\code{"count"}, announced with a message that says how to override it;
+\item other whole numbers without zeros (a summed questionnaire score)
+\eqn{\rightarrow} \code{"continuous"}, with a message. Integer values
+alone never imply a count; pass \code{outcome_type = "count"} for
+counts without zeros;
 \item any other numeric \eqn{\rightarrow} \code{"continuous"}.
 }
 The heuristics can never be perfect (a 1--7 Likert item and a small count are

@@ -11,14 +11,15 @@ fit_recommended(
   cluster = NULL,
   design = c("auto", "between", "within"),
   outcome_type = c("auto", "continuous", "ordinal", "binary", "count", "nominal"),
-  ordinal_max_levels = 7L,
+  ordinal_max_levels = 11L,
   interaction = TRUE,
   contrasts = TRUE,
   adjust = "holm",
   sink_to = NULL,
   verbose = TRUE,
   factors = NULL,
-  random_slopes = NULL
+  random_slopes = NULL,
+  alpha = 0.05
 )
 }
 \arguments{
@@ -40,7 +41,7 @@ explicit \code{"continuous"}, \code{"ordinal"}, \code{"binary"},
 when the automatic choice is wrong -- a 1-7 Likert item and a small count
 are genuinely ambiguous from the data alone.}
 
-\item{ordinal_max_levels}{Passed to \code{\link[=classify_outcome]{classify_outcome()}}. Default 7.}
+\item{ordinal_max_levels}{Passed to \code{\link[=classify_outcome]{classify_outcome()}}. Default 11.}
 
 \item{interaction}{Logical. With more than one predictor, fit the full
 factorial model (\code{TRUE}, default) or main effects only
@@ -68,6 +69,11 @@ announced.}
 \item{random_slopes}{Optional character vector of by-cluster random-slope
 predictor names; \code{NULL} selects slopes from the design and
 \code{character(0)} requests random intercepts only. See \code{\link[=recommend_test]{recommend_test()}}.}
+
+\item{alpha}{Significance level used in the result sentences ("was
+significant") and to decide which interactions get simple-effect
+follow-ups. Default 0.05. The ART and nparLD reporters
+(\code{\link[=reportART]{reportART()}}, \code{\link[=reportNparLD]{reportNparLD()}}) have their own fixed level.}
 }
 \value{
 An object of class \code{"colley_fit"}: a list with

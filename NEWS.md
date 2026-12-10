@@ -1,3 +1,68 @@
+# colleyRstats (development version)
+
+## BREAKING CHANGES
+
+- `classify_outcome()` and `recommend_test()` no longer infer "count" from
+  integer values alone (audit C4). The ordinal threshold `ordinal_max_levels`
+  is now 11 (it covers 0-10 and 1-11 scales); whole numbers without zeros and
+  more levels (summed questionnaire scores, 0-100 scores) are "continuous";
+  "count" is inferred only when zeros are present and there are more than
+  `ordinal_max_levels` distinct values, or when `outcome_type = "count"` is
+  given. A message names the rule applied. Outcomes that were previously
+  fitted with Poisson or negative-binomial models (e.g. MISC, 1-10 ratings,
+  summed Likert scores) now go to an ordinal or linear model: re-run those
+  analyses. Pass `outcome_type = "count"` or `ordinal_max_levels = 7L` for the
+  old behaviour.
+- `fit_recommended()` result sentences for mixed models no longer contain the
+  unadjusted treatment-coded coefficient tests (audit B4). The pairwise
+  sentences are now written from the multiplicity-adjusted `$contrasts`
+  (with confidence intervals and the adjustment named), so every pairwise
+  comparison appears and the p-values match the post hoc table. Re-generate
+  pasted result text; omnibus statistics are unchanged.
+
+## NEW FEATURES
+
+- `fit_recommended()` result sentences carry effect sizes with two-sided 95%
+  confidence intervals (audit B1): partial eta squared from the F statistic
+  (labelled approximate for Satterthwaite, asymptotic and HC3 tests),
+  generalized eta squared for afex models with within factors, omega squared
+  for Welch's test, rank epsilon squared (seeded bootstrap CI) for
+  Kruskal-Wallis and the rank-biserial correlation for the Wilcoxon test.
+  p-values are unchanged.
+- `reportGLMM()` and `reportCLMM()` add the number of observations and
+  clusters, Nakagawa's marginal and conditional R squared, the adjusted ICC,
+  and random-effect SDs and correlations with Wald intervals (audit C9), and
+  gain `alpha` (D9) and `coefficients` (B4; `FALSE` keeps omnibus tests and
+  numeric slopes only). The coefficient sentences are labelled as unadjusted
+  treatment contrasts against the reference level, and only when the model has
+  factor predictors (D6). `reportCLMM()` states that odds ratios above 1 mean
+  higher odds of a higher rating (D5).
+- `fit_recommended()` gains `alpha` (D9). Its ART and nparLD sentences keep
+  their fixed level.
+- `fit_recommended()` fits the `ordinal::clm` counterpart of CLM/CLMM models
+  and runs `ordinal::nominal_test()` and `ordinal::scale_test()`; the result is
+  in `$methods` and `$proportional_odds`, with a remedy on violation (C12).
+- `recommend_test()` stores the convergence and singularity status of the
+  probe fits behind the normality and dispersion decisions in
+  `$assumptions$probe` (D8).
+
+## BUG FIXES
+
+- ART fits in `fit_recommended()` now run ARTool's alignment check
+  (`summary()` of the art object): an error stops the fit, a warning is
+  recorded in `$warnings` and `$methods` (C7). Valid fits are unchanged.
+- Post hoc `emmeans` comparisons of linear mixed models use Satterthwaite
+  degrees of freedom, as the omnibus test does (previously Kenward-Roger), and
+  the methods text says so (D4). Contrast df, CIs and p-values can change
+  slightly; re-run `fit_recommended()` for LMMs.
+- Marginal contrasts of a factor that is part of a significant interaction are
+  flagged in a new `note` column of `$contrasts` and are not written out as
+  sentences; emmeans' "misleading due to involvement in interactions" message
+  is passed on instead of suppressed (B5). Simple effects carry the follow-up.
+- CLM/CLMM contrasts in `$contrasts` are labelled `"log odds (latent)"`
+  instead of `"difference"`, and the sentences give the odds ratio as well
+  (D5).
+
 # colleyRstats 0.3.2
 
 ## BUG FIXES

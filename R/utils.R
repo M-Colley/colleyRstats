@@ -452,11 +452,12 @@ expand_latex_macros <- function(x) {
 }
 
 # Internal: like .fmt_num, but for statistics bounded within [-1, 1] by
-# definition (p-values, r, eta^2). APA style omits their leading zero; opt in
-# via options(colleyRstats.leading_zero = FALSE).
+# definition (p-values, r, eta^2, omega^2, epsilon^2, rank-biserial r, Kendall's
+# W). APA 7 (sec. 6.36) omits their leading zero, which is the default since
+# 0.3.3; restore it with options(colleyRstats.leading_zero = TRUE).
 .fmt_bounded <- function(x, digits = 2) {
   out <- .fmt_num(x, digits)
-  if (!isTRUE(getOption("colleyRstats.leading_zero", TRUE))) {
+  if (!isTRUE(getOption("colleyRstats.leading_zero", FALSE))) {
     out <- sub("^(-?)0\\.", "\\1.", out)
   }
   out

@@ -685,6 +685,8 @@ test_that("reportArtCon reports no significant differences when appropriate", {
 })
 
 test_that(".effect_size_tex names the effect size that the test actually produced", {
+  # these checks pin the number format; the default (no leading zero) is tested in test-paper.R
+  withr::local_options(colleyRstats.leading_zero = TRUE)
   es <- colleyRstats:::.effect_size_tex
 
   # The bug this guards: every branch of reportggstatsplot() used to paste
@@ -924,6 +926,8 @@ test_that("reportDunnTest flags data that disagree with the test's Z", {
 })
 
 test_that("reportDunnTest does not label uncorrected p-values as adjusted", {
+  # these checks pin the number format; the default (no leading zero) is tested in test-paper.R
+  withr::local_options(colleyRstats.leading_zero = TRUE)
   skip_if_not_installed("FSA")
   df <- skewed_three_groups()
 
@@ -969,6 +973,8 @@ test_that("reportDunnTestTable heads uncorrected p-values 'p' and names the corr
 })
 
 test_that("reportDunnTestTable never rounds a p-value across .05", {
+  # these checks pin the number format; the default (no leading zero) is tested in test-paper.R
+  withr::local_options(colleyRstats.leading_zero = TRUE)
   set.seed(42)
   data <- data.frame(
     g = factor(rep(c("A", "B"), each = 10)),
@@ -986,6 +992,8 @@ test_that("reportDunnTestTable never rounds a p-value across .05", {
 })
 
 test_that("reportDunnTest computes the effect size for a dv name with spaces", {
+  # these checks pin the number format; the default (no leading zero) is tested in test-paper.R
+  withr::local_options(colleyRstats.leading_zero = TRUE)
   skip_if_not_installed("FSA")
   df <- skewed_three_groups()
   names(df)[2] <- "Mental Demand"
@@ -1074,6 +1082,8 @@ test_that("reportArtCon refuses contrasts that are not over the single factor iv
 })
 
 test_that("reportArtCon and its table do not label uncorrected p-values as adjusted", {
+  # these checks pin the number format; the default (no leading zero) is tested in test-paper.R
+  withr::local_options(colleyRstats.leading_zero = TRUE)
   skip_if_not_installed("ARTool")
   skip_if_not_installed("emmeans")
   skip_if_not_installed("xtable")
@@ -1243,6 +1253,8 @@ test_that("reportNPAV labels terms by ':' and escapes the dv", {
 })
 
 test_that("reportART and reportNPAV give a two-sided 95% CI for partial eta squared", {
+  # these checks pin the number format; the default (no leading zero) is tested in test-paper.R
+  withr::local_options(colleyRstats.leading_zero = TRUE)
   # F_to_eta2() defaults to a one-sided interval whose upper bound is always 1;
   # it was printed as "95% CI: [0.02, 1.00]".
   es <- as.data.frame(effectsize::F_to_eta2(9, 1, 38, ci = 0.95, alternative = "two.sided"))

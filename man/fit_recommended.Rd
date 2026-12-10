@@ -19,7 +19,8 @@ fit_recommended(
   verbose = TRUE,
   factors = NULL,
   random_slopes = NULL,
-  alpha = 0.05
+  alpha = 0.05,
+  selection = c("prespecified", "pretest")
 )
 }
 \arguments{
@@ -74,6 +75,19 @@ predictor names; \code{NULL} selects slopes from the design and
 significant") and to decide which interactions get simple-effect
 follow-ups. Default 0.05. The ART and nparLD reporters
 (\code{\link[=reportART]{reportART()}}, \code{\link[=reportNparLD]{reportNparLD()}}) have their own fixed level.}
+
+\item{selection}{\code{"prespecified"} (default) chooses the analysis of a
+continuous outcome from the measurement scale and the design only
+(Welch's test for independent groups, Type III HC3 tests for factorial
+between-subjects designs, a linear mixed model or repeated-measures ANOVA
+for clustered data); no rank-based test is chosen, and the Shapiro-Wilk
+and Brown-Forsythe results are stored in
+\code{recommendation$assumptions} as diagnostics only. \code{"pretest"}
+reproduces the routing of colleyRstats 0.3.2 and earlier (a residual
+Shapiro-Wilk test chooses between parametric and rank-based tests). Known
+problem of \code{"pretest"}: normal but heteroscedastic data are routed to
+rank tests, which do not protect against unequal variances. See
+\code{\link[=recommend_test]{recommend_test()}}.}
 }
 \value{
 An object of class \code{"colley_fit"}: a list with

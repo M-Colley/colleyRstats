@@ -180,6 +180,14 @@
   if (isTRUE(is_normal)) "parametric" else "nonparametric"
 }
 
+# Internal: the ggstatsplot test type. "prespecified" is always parametric
+# (Welch for independent groups, Greenhouse-Geisser-corrected repeated-measures
+# ANOVA within subjects) and runs no normality check; "pretest" is the 0.3.2
+# gate on the Shapiro-Wilk check.
+.selected_type <- function(selection, check, ...) {
+  if (identical(selection, "prespecified")) "parametric" else .normality_type(check(...))
+}
+
 
 # Internal: the comparisons the asterisk variants draw, from the same test,
 # pairing and correction as the figure they are drawn on.
@@ -1137,7 +1145,7 @@ animate_mobo2 <- function(data, x = "Iteration", y, filename, ..., fps = 5, end_
 #' and the pairwise tests all use this same data. The condition column is
 #' treated as a factor, so numeric condition codes are categories.
 #'
-#' If the check passes, ggstatsplot runs a paired t-test (two conditions) or a
+#' With \code{selection = "pretest"} and if the check passes, ggstatsplot runs a paired t-test (two conditions) or a
 #' repeated-measures ANOVA with paired Student's t post-hoc tests, and labels
 #' the means; otherwise a Wilcoxon signed-rank or Friedman test with
 #' Durbin-Conover post-hoc tests, and labels the medians. Post-hoc p-values are
@@ -1158,6 +1166,15 @@ animate_mobo2 <- function(data, x = "Iteration", y, filename, ..., fps = 5, end_
 #'   \code{"participant"}). Required. It is the last argument so that existing
 #'   positional calls keep their meaning.
 #'
+#' @param selection \code{"prespecified"} (default) always uses the parametric
+#'   test (Welch's for independent groups; a paired t-test or a
+#'   Greenhouse-Geisser-corrected repeated-measures ANOVA within subjects) and
+#'   labels the means; the test is chosen from the design, not from a
+#'   normality check. \code{"pretest"} reproduces colleyRstats 0.3.2: a
+#'   Shapiro-Wilk check chooses between the parametric and the rank-based
+#'   test (known problem: normal but heteroscedastic data are sent to rank
+#'   tests, and a non-significant Shapiro-Wilk test is not evidence of
+#'   normality).
 #' @return A \code{ggplot} object produced by \code{ggstatsplot::ggwithinstats} with additional significance annotations, which can be printed or modified.
 #' @export
 #'
@@ -1185,11 +1202,13 @@ animate_mobo2 <- function(data, x = "Iteration", y, filename, ..., fps = 5, end_
 #'   subject = "Participant"
 #' )
 #' }
-ggwithinstatsWithPriorNormalityCheck <- function(data, x, y, ylab, xlabels = NULL, showPairwiseComp = TRUE, plotType = "boxviolin", subject) {
+ggwithinstatsWithPriorNormalityCheck <- function(data, x, y, ylab, xlabels = NULL, showPairwiseComp = TRUE, plotType = "boxviolin", subject,
+                                                   selection = c("prespecified", "pretest")) {
   not_empty(data)
   not_empty(x)
   not_empty(y)
   not_empty(ylab)
+  selection <- match.arg(selection)
   if (missing(subject)) subject <- NULL
   .require_subject(subject)
   .check_columns(data, c(x, y, subject))
@@ -1199,10 +1218,10 @@ ggwithinstatsWithPriorNormalityCheck <- function(data, x, y, ylab, xlabels = NUL
   data <- .prepare_within_data(data, x, y, subject)$data
   .check_xlabels(data, x, xlabels)
 
-  # Normality of what the paired test assumes to be normal: the differences
-  # (two conditions) or the residuals of y ~ x + subject (more). No Levene
-  # check: a repeated-measures design has no use for it.
-  type <- .normality_type(check_normality_by_group(data, x, y, subject = subject))
+  # "pretest": normality of what the paired test assumes to be normal -- the
+  # differences (two conditions) or the residuals of y ~ x + subject (more).
+  # No Levene check: a repeated-measures design has no use for it.
+  type <- .selected_type(selection, check_normality_by_group, data, x, y, subject = subject)
 
   frame <- .ggstats_frame(data, c(x = x, y = y, subject = subject))
   plot <- .ggstats_plot("within", frame, type, ylab, pairwise_display, plotType)
@@ -1219,7 +1238,8 @@ ggwithinstatsWithPriorNormalityCheck <- function(data, x, y, ylab, xlabels = NUL
 #' Check the data's distribution. If non-normal, take the non-parametric variant of *ggbetweenstats*.
 #' x and y have to be in parentheses, e.g., "ConditionID".
 #'
-#' For independent groups: one row per participant. If the group-wise
+#' For independent groups: one row per participant. With
+#' \code{selection = "pretest"} and if the group-wise
 #' normality check ([check_normality_by_group()]) passes, ggstatsplot runs
 #' Welch's t-test (two groups) or Welch's one-way ANOVA with Games-Howell
 #' post-hoc tests and labels the means; none of these assume equal variances,
@@ -1240,6 +1260,15 @@ ggwithinstatsWithPriorNormalityCheck <- function(data, x, y, ylab, xlabels = NUL
 #'   nothing to report from the plot.
 #' @param plotType either "box", "violin", or "boxviolin" (default)
 #'
+#' @param selection \code{"prespecified"} (default) always uses the parametric
+#'   test (Welch's for independent groups; a paired t-test or a
+#'   Greenhouse-Geisser-corrected repeated-measures ANOVA within subjects) and
+#'   labels the means; the test is chosen from the design, not from a
+#'   normality check. \code{"pretest"} reproduces colleyRstats 0.3.2: a
+#'   Shapiro-Wilk check chooses between the parametric and the rank-based
+#'   test (known problem: normal but heteroscedastic data are sent to rank
+#'   tests, and a non-significant Shapiro-Wilk test is not evidence of
+#'   normality).
 #' @return A \code{ggplot} object produced by \code{ggstatsplot::ggbetweenstats}, which can be printed or further modified with \code{+}.
 #' @export
 #'
@@ -1265,11 +1294,13 @@ ggwithinstatsWithPriorNormalityCheck <- function(data, x, y, ylab, xlabels = NUL
 #'   showPairwiseComp = TRUE
 #' )
 #' }
-ggbetweenstatsWithPriorNormalityCheck <- function(data, x, y, ylab, xlabels = NULL, showPairwiseComp = TRUE, plotType = "boxviolin") {
+ggbetweenstatsWithPriorNormalityCheck <- function(data, x, y, ylab, xlabels = NULL, showPairwiseComp = TRUE, plotType = "boxviolin",
+                                                    selection = c("prespecified", "pretest")) {
   not_empty(data)
   not_empty(x)
   not_empty(y)
   not_empty(ylab)
+  selection <- match.arg(selection)
   .check_columns(data, c(x, y))
   pairwise_display <- .pairwise_display(showPairwiseComp)
   .plot_type_args(plotType) # validated before the tests run
@@ -1277,7 +1308,7 @@ ggbetweenstatsWithPriorNormalityCheck <- function(data, x, y, ylab, xlabels = NU
   data <- .prepare_between_data(data, x, y)
   .check_xlabels(data, x, xlabels)
 
-  type <- .normality_type(check_normality_by_group(data, x, y))
+  type <- .selected_type(selection, check_normality_by_group, data, x, y)
 
   # No Levene test: ggstatsplot >= 1.0.0 no longer takes `var.equal` and always
   # uses the Welch statistics and Games-Howell post-hocs, so its result could
@@ -1311,6 +1342,15 @@ ggbetweenstatsWithPriorNormalityCheck <- function(data, x, y, ylab, xlabels = NU
 #' @param xlabels labels to be used for the x-axis
 #' @param plotType either "box", "violin", or "boxviolin" (default)
 #'
+#' @param selection \code{"prespecified"} (default) always uses the parametric
+#'   test (Welch's for independent groups; a paired t-test or a
+#'   Greenhouse-Geisser-corrected repeated-measures ANOVA within subjects) and
+#'   labels the means; the test is chosen from the design, not from a
+#'   normality check. \code{"pretest"} reproduces colleyRstats 0.3.2: a
+#'   Shapiro-Wilk check chooses between the parametric and the rank-based
+#'   test (known problem: normal but heteroscedastic data are sent to rank
+#'   tests, and a non-significant Shapiro-Wilk test is not evidence of
+#'   normality).
 #' @return A \code{ggplot} object produced by \code{ggstatsplot::ggbetweenstats}
 #'   with additional significance annotations, which can be printed or modified.
 #' @export
@@ -1334,19 +1374,21 @@ ggbetweenstatsWithPriorNormalityCheck <- function(data, x, y, ylab, xlabels = NU
 #'   x = "CondID", y = "tlx_mental", ylab = "Mental Demand", xlabels = labels_xlab
 #' )
 #' }
-ggbetweenstatsWithPriorNormalityCheckAsterisk <- function(data, x, y, ylab, xlabels, plotType = "boxviolin") {
+ggbetweenstatsWithPriorNormalityCheckAsterisk <- function(data, x, y, ylab, xlabels, plotType = "boxviolin",
+                                                            selection = c("prespecified", "pretest")) {
   not_empty(data)
   not_empty(x)
   not_empty(y)
   not_empty(ylab)
   not_empty(xlabels)
+  selection <- match.arg(selection)
   .check_columns(data, c(x, y))
   .plot_type_args(plotType) # validated before the tests run
 
   data <- .prepare_between_data(data, x, y)
   .check_xlabels(data, x, xlabels)
 
-  type <- .normality_type(check_normality_by_group(data, x, y))
+  type <- .selected_type(selection, check_normality_by_group, data, x, y)
 
   # No Levene test (see ggbetweenstatsWithPriorNormalityCheck()).
   frame <- .ggstats_frame(data, c(x = x, y = y))
@@ -1380,6 +1422,15 @@ ggbetweenstatsWithPriorNormalityCheckAsterisk <- function(data, x, y, ylab, xlab
 #'   \code{"participant"}). Required. It is the last argument so that existing
 #'   positional calls keep their meaning.
 #'
+#' @param selection \code{"prespecified"} (default) always uses the parametric
+#'   test (Welch's for independent groups; a paired t-test or a
+#'   Greenhouse-Geisser-corrected repeated-measures ANOVA within subjects) and
+#'   labels the means; the test is chosen from the design, not from a
+#'   normality check. \code{"pretest"} reproduces colleyRstats 0.3.2: a
+#'   Shapiro-Wilk check chooses between the parametric and the rank-based
+#'   test (known problem: normal but heteroscedastic data are sent to rank
+#'   tests, and a non-significant Shapiro-Wilk test is not evidence of
+#'   normality).
 #' @return A \code{ggplot} object produced by \code{ggstatsplot::ggwithinstats}
 #'   with additional significance annotations, which can be printed or modified.
 #' @export
@@ -1406,12 +1457,14 @@ ggbetweenstatsWithPriorNormalityCheckAsterisk <- function(data, x, y, ylab, xlab
 #'   subject = "Participant"
 #' )
 #' }
-ggwithinstatsWithPriorNormalityCheckAsterisk <- function(data, x, y, ylab, xlabels, plotType = "boxviolin", subject) {
+ggwithinstatsWithPriorNormalityCheckAsterisk <- function(data, x, y, ylab, xlabels, plotType = "boxviolin", subject,
+                                                            selection = c("prespecified", "pretest")) {
   not_empty(data)
   not_empty(x)
   not_empty(y)
   not_empty(ylab)
   not_empty(xlabels)
+  selection <- match.arg(selection)
   if (missing(subject)) subject <- NULL
   .require_subject(subject)
   .check_columns(data, c(x, y, subject))
@@ -1420,7 +1473,7 @@ ggwithinstatsWithPriorNormalityCheckAsterisk <- function(data, x, y, ylab, xlabe
   data <- .prepare_within_data(data, x, y, subject)$data
   .check_xlabels(data, x, xlabels)
 
-  type <- .normality_type(check_normality_by_group(data, x, y, subject = subject))
+  type <- .selected_type(selection, check_normality_by_group, data, x, y, subject = subject)
 
   frame <- .ggstats_frame(data, c(x = x, y = y, subject = subject))
   p <- .ggstats_plot("within", frame, type, ylab, "none", plotType) +

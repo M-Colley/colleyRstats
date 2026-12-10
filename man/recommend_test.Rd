@@ -14,7 +14,8 @@ recommend_test(
   outcome_type = c("auto", "continuous", "ordinal", "binary", "count", "nominal"),
   ordinal_max_levels = 11L,
   factors = NULL,
-  random_slopes = NULL
+  random_slopes = NULL,
+  selection = c("prespecified", "pretest")
 )
 
 recommend_analysis(
@@ -26,7 +27,8 @@ recommend_analysis(
   outcome_type = c("auto", "continuous", "ordinal", "binary", "count", "nominal"),
   ordinal_max_levels = 11L,
   factors = NULL,
-  random_slopes = NULL
+  random_slopes = NULL,
+  selection = c("prespecified", "pretest")
 )
 }
 \arguments{
@@ -67,6 +69,23 @@ with at least three observations in most clusters. Every named predictor
 must vary within \code{cluster}. \code{character(0)} requests random
 intercepts only. Unidentifiable or nonconverged structures may still be
 simplified by \code{\link[=fit_recommended]{fit_recommended()}}.}
+
+\item{selection}{How the test for a continuous outcome is chosen.
+\code{"prespecified"} (default): from the measurement scale and the design
+only. Independent groups are compared with Welch's t-test or Welch's
+one-way ANOVA, factorial between-subjects designs with Type III tests
+based on heteroscedasticity-consistent (HC3) standard errors, and
+clustered data with a linear mixed model. No rank-based test is chosen
+for a continuous outcome. The Shapiro-Wilk and Brown-Forsythe results are
+still computed and stored in \code{$assumptions}, as descriptive
+diagnostics that do not route the analysis. \code{"pretest"} reproduces
+the routing of colleyRstats 0.3.2 and earlier, so that published analyses
+stay reproducible: a residual Shapiro-Wilk test chooses between a
+parametric and a rank-based test. That procedure has a known problem:
+unequal variances make the pooled residuals non-normal, so normal but
+heteroscedastic data are routed to rank tests, which do not protect
+against unequal variances (Zimmerman, 2000; Rochon et al., 2012). Ordinal,
+count, binary and nominal outcomes are not affected.}
 }
 \value{
 An object of class \code{"colley_recommendation"} (a list) with
@@ -151,4 +170,12 @@ recommend_test(d, outcome = "score", predictors = "cond")
 Barr, D. J., Levy, R., Scheepers, C., & Tily, H. J. (2013).
 Random effects structure for confirmatory hypothesis testing: Keep it
 maximal. \emph{Journal of Memory and Language, 68}(3), 255--278.
+
+Delacre, M., Lakens, D., & Leys, C. (2017). Why psychologists should by
+default use Welch's t-test instead of Student's t-test. \emph{International
+Review of Social Psychology, 30}(1), 92--101.
+
+Rochon, J., Gondan, M., & Kieser, M. (2012). To test or not to test:
+Preliminary assessment of normality when comparing two independent
+samples. \emph{BMC Medical Research Methodology, 12}, 81.
 }

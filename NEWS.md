@@ -21,6 +21,26 @@
   (with confidence intervals and the adjustment named), so every pairwise
   comparison appears and the p-values match the post hoc table. Re-generate
   pasted result text; omnibus statistics are unchanged.
+- Test selection no longer depends on Shapiro-Wilk or Levene pre-tests
+  (audit C1, C11). `recommend_test()`, `fit_recommended()`,
+  `analyze_and_report()`, `report_all()`, `assumption_methods_text()` and the
+  four `gg*WithPriorNormalityCheck*()` plot wrappers gain
+  `selection = c("prespecified", "pretest")`; the default `"prespecified"`
+  chooses the test for a continuous outcome from the measurement scale and
+  the design: Welch's t-test or one-way ANOVA for independent groups (Student's
+  test is no longer used), Type III HC3 tests for factorial between-subjects
+  designs, a linear mixed model for clustered data, and `type = "parametric"`
+  in the plots. No rank-based test is chosen for a continuous outcome. In
+  simulations with normal data and SD 1/1/4 (n = 30/20/10), the pre-test route
+  chose Kruskal-Wallis in 91% of runs (type I error 0.13). The Shapiro-Wilk and
+  Brown-Forsythe results are still computed and stored in `$assumptions`, as
+  diagnostics. The methods text states that the test was chosen a priori; the
+  `"pretest"` sentence no longer says that normality was shown ("did not reject
+  normality; parametric tests were used"). `selection = "pretest"` reproduces
+  0.3.2 routing and p-values exactly. Published p-values change whenever the
+  old route was a rank test or Student's test: re-run those analyses, or pass
+  `selection = "pretest"` to reproduce them. `checkAssumptionsForAnova()`
+  advises `rstatix::get_anova_table(res, correction = "GG")`.
 
 ## NEW FEATURES
 

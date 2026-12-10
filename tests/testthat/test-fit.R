@@ -131,7 +131,7 @@ test_that("a between-subjects continuous outcome takes the classical route", {
     y = c(stats::rnorm(20), stats::rnorm(20, 1), stats::rnorm(20, 2))
   )
 
-  fit <- fit_recommended(d, "y", "g", verbose = FALSE)
+  fit <- fit_recommended(d, "y", "g", verbose = FALSE, selection = "pretest")
 
   expect_equal(fit$engine, "aov")
   expect_s3_class(fit$model, "aov")
@@ -289,8 +289,8 @@ test_that("an unbalanced between-subjects factorial uses order-independent Type 
   )
   ub$y <- stats::rnorm(90) + 0.6 * (ub$b == "b2")
 
-  f1 <- fit_recommended(ub, "y", c("a", "b"), verbose = FALSE)
-  f2 <- fit_recommended(ub, "y", c("b", "a"), verbose = FALSE)
+  f1 <- fit_recommended(ub, "y", c("a", "b"), verbose = FALSE, selection = "pretest")
+  f2 <- fit_recommended(ub, "y", c("b", "a"), verbose = FALSE, selection = "pretest")
   expect_identical(f1$engine, "afex")
   expect_equal(f1$anova$statistic[f1$anova$term == "a"], f2$anova$statistic[f2$anova$term == "a"])
   expect_equal(f1$anova$statistic[f1$anova$term == "b"], f2$anova$statistic[f2$anova$term == "b"])
@@ -342,7 +342,7 @@ test_that("recommended rank-based and mixed routes can actually be fitted", {
   nb <- data.frame(id = factor(rep(1:20, each = 3)))
   nb$grp <- factor(ifelse(as.integer(nb$id) <= 10, "ctrl", "trt"))
   nb$y <- stats::rexp(60) * ifelse(nb$grp == "trt", 2.5, 1)
-  f_nb <- fit_recommended(nb, "y", "grp", cluster = "id", verbose = FALSE)
+  f_nb <- fit_recommended(nb, "y", "grp", cluster = "id", verbose = FALSE, selection = "pretest")
   expect_identical(f_nb$engine, "art")
   expect_true(length(f_nb$text) > 0)
 
@@ -573,7 +573,7 @@ test_that("post-hoc contrasts are per factor, with simple effects only for a sig
   set.seed(19)
   cx <- expand.grid(a = factor(c("a1", "a2")), b = factor(c("b1", "b2", "b3")), rep = 1:15)
   cx$y <- stats::rnorm(nrow(cx)) + ifelse(cx$b == "b3", -1, 1) * (cx$a == "a2")
-  fx <- fit_recommended(cx, "y", c("a", "b"), verbose = FALSE)
+  fx <- fit_recommended(cx, "y", c("a", "b"), verbose = FALSE, selection = "pretest")
   expect_lt(fx$anova$p[fx$anova$term == "a:b"], 0.05)
   simple <- fx$contrasts[fx$contrasts$term == "b | a", ]
   expect_equal(nrow(simple), 6L)
@@ -842,7 +842,7 @@ test_that("classical tests retain their statistics and manuscript results", {
   for (i in seq_along(fixtures)) {
     path <- tempfile(fileext = ".tex")
     f <- fit_recommended(fixtures[[i]], "y", "g", outcome_type = "continuous",
-      contrasts = FALSE, sink_to = path, verbose = FALSE)
+      contrasts = FALSE, sink_to = path, verbose = FALSE, selection = "pretest")
     expect_identical(f$model_function, functions[[i]])
     expect_equal(f$anova$p, f$model$p.value)
     expect_equal(f$anova$statistic, unname(f$model$statistic))
@@ -1047,4 +1047,55 @@ test_that("CLMM fits check the proportional-odds assumption (C12)", {
     expect_match(po$note, "partial proportional-odds", fixed = TRUE)
     expect_match(po$note, "nparLD", fixed = TRUE)
   }
+})
+
+
+test_that("selection = 'prespecified' (default) uses Welch for heteroscedastic normal data (C1, C11)", {
+  set.seed(11)
+  d <- data.frame(
+    g = factor(rep(c("a", "b", "c"), c(30, 20, 10))),
+    y = c(rnorm(30, 0, 1), rnorm(20, 0, 1), rnorm(10, 0, 4))
+  )
+  ref <- stats::oneway.test(y ~ g, data = d, var.equal = FALSE)
+  f <- fit_recommended(d, "y", "g", verbose = FALSE, contrasts = FALSE)
+  expect_identical(f$model_function, "stats::oneway.test")
+  expect_equal(f$anova$statistic, unname(ref$statistic))
+  expect_equal(c(f$anova$df1, f$anova$df2), unname(ref$parameter))
+  expect_equal(f$anova$p, ref$p.value)
+  expect_identical(f$recommendation$selection, "prespecified")
+  # diagnostics are still computed, but do not route
+  expect_false(isTRUE(f$recommendation$assumptions$normal))
+  expect_false(isTRUE(f$recommendation$assumptions$homogeneous))
+  expect_match(f$methods, "chosen a priori", fixed = TRUE)
+  expect_match(f$methods, "did not determine the test", fixed = TRUE)
+
+  # 0.3.2 routing stays reachable: the Shapiro-Wilk rejection sends it to Kruskal-Wallis
+  f0 <- suppressMessages(fit_recommended(d, "y", "g", verbose = FALSE, contrasts = FALSE, selection = "pretest"))
+  expect_identical(f0$model_function, "stats::kruskal.test")
+  expect_no_match(f0$methods, "a priori", fixed = TRUE)
+
+  # skewed one-way data: still Welch, never a rank test
+  set.seed(7)
+  sk <- data.frame(g = factor(rep(c("A", "B", "C"), each = 20)))
+  sk$y <- rexp(60) * c(1, 2, 4)[as.integer(sk$g)]
+  expect_identical(
+    fit_recommended(sk, "y", "g", verbose = FALSE, contrasts = FALSE)$model_function,
+    "stats::oneway.test"
+  )
+})
+
+
+test_that("prespecified factorial between-subjects data use Type III HC3 tests (C1)", {
+  skip_if_not_installed("car")
+  set.seed(14)
+  ub <- expand.grid(a = factor(c("a1", "a2")), b = factor(c("b1", "b2")), rep = 1:20)
+  ub$y <- rnorm(nrow(ub))
+  f <- fit_recommended(ub, "y", c("a", "b"), verbose = FALSE, contrasts = FALSE)
+  expect_identical(f$model_function, "car::Anova")
+  ref <- suppressMessages(car::Anova(
+    stats::lm(y ~ a * b, data = ub, contrasts = list(a = "contr.sum", b = "contr.sum")),
+    type = 3, white.adjust = "hc3"
+  ))
+  expect_equal(f$anova$statistic, ref[c("a", "b", "a:b"), "F"])
+  expect_equal(f$anova$p, ref[c("a", "b", "a:b"), "Pr(>F)"])
 })

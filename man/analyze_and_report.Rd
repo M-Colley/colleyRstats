@@ -13,7 +13,8 @@ analyze_and_report(
   xlabels = NULL,
   plotType = "boxviolin",
   sink_to = NULL,
-  subject = NULL
+  subject = NULL,
+  selection = c("prespecified", "pretest")
 )
 }
 \arguments{
@@ -44,6 +45,15 @@ would be paired by row order. For \code{design = "between"} it is
 optional and only used to check that no participant contributes more than
 one row, which a between-subjects test would wrongly treat as independent
 observations.}
+
+\item{selection}{\code{"prespecified"} (default): the test follows the
+design only (Welch's tests for independent groups, a paired t-test or a
+Greenhouse-Geisser-corrected repeated-measures ANOVA within subjects) and
+the methods sentence says so; Shapiro-Wilk results are reported as
+diagnostics. \code{"pretest"} reproduces colleyRstats 0.3.2, where a
+Shapiro-Wilk check chooses between parametric and rank-based tests (known
+problem: normal but heteroscedastic data are sent to rank tests). See
+\code{\link[=recommend_test]{recommend_test()}}.}
 }
 \value{
 Invisibly returns a list with components \code{plot} (the ggplot),

@@ -665,6 +665,22 @@ classify_outcome <- function(y, ordinal_max_levels = 11L) {
 #'   must vary within \code{cluster}. \code{character(0)} requests random
 #'   intercepts only. Unidentifiable or nonconverged structures may still be
 #'   simplified by [fit_recommended()].
+#' @param selection How the test for a continuous outcome is chosen.
+#'   \code{"prespecified"} (default): from the measurement scale and the design
+#'   only. Independent groups are compared with Welch's t-test or Welch's
+#'   one-way ANOVA, factorial between-subjects designs with Type III tests
+#'   based on heteroscedasticity-consistent (HC3) standard errors, and
+#'   clustered data with a linear mixed model. No rank-based test is chosen
+#'   for a continuous outcome. The Shapiro-Wilk and Brown-Forsythe results are
+#'   still computed and stored in \code{$assumptions}, as descriptive
+#'   diagnostics that do not route the analysis. \code{"pretest"} reproduces
+#'   the routing of colleyRstats 0.3.2 and earlier, so that published analyses
+#'   stay reproducible: a residual Shapiro-Wilk test chooses between a
+#'   parametric and a rank-based test. That procedure has a known problem:
+#'   unequal variances make the pooled residuals non-normal, so normal but
+#'   heteroscedastic data are routed to rank tests, which do not protect
+#'   against unequal variances (Zimmerman, 2000; Rochon et al., 2012). Ordinal,
+#'   count, binary and nominal outcomes are not affected.
 #'
 #' @return An object of class \code{"colley_recommendation"} (a list) with
 #'   components including \code{outcome_type}, \code{clustered}, \code{design}
@@ -685,6 +701,14 @@ classify_outcome <- function(y, ordinal_max_levels = 11L) {
 #' @references Barr, D. J., Levy, R., Scheepers, C., & Tily, H. J. (2013).
 #'   Random effects structure for confirmatory hypothesis testing: Keep it
 #'   maximal. \emph{Journal of Memory and Language, 68}(3), 255--278.
+#'
+#'   Delacre, M., Lakens, D., & Leys, C. (2017). Why psychologists should by
+#'   default use Welch's t-test instead of Student's t-test. \emph{International
+#'   Review of Social Psychology, 30}(1), 92--101.
+#'
+#'   Rochon, J., Gondan, M., & Kieser, M. (2012). To test or not to test:
+#'   Preliminary assessment of normality when comparing two independent
+#'   samples. \emph{BMC Medical Research Methodology, 12}, 81.
 #' @export
 #'
 #' @examples
@@ -705,11 +729,13 @@ recommend_test <- function(data, outcome, predictors = NULL, cluster = NULL,
                              "auto", "continuous", "ordinal",
                              "binary", "count", "nominal"
                            ),
-                           ordinal_max_levels = 11L, factors = NULL, random_slopes = NULL) {
+                           ordinal_max_levels = 11L, factors = NULL, random_slopes = NULL,
+                           selection = c("prespecified", "pretest")) {
   not_empty(data)
   not_empty(outcome)
   design <- match.arg(design)
   outcome_type <- match.arg(outcome_type)
+  selection <- match.arg(selection)
   .check_columns(data, c(outcome, predictors))
   if (!is.null(cluster)) {
     stopifnot(length(cluster) == 1L)
@@ -770,7 +796,7 @@ recommend_test <- function(data, outcome, predictors = NULL, cluster = NULL,
     cluster = cluster, clustered = dsg$clustered, categorical = categorical,
     within = dsg$within, trial_replicates = dsg$trial_replicates,
     random = dsg$random, normal = normal, homogeneous = homogeneous,
-    dispersion = dispersion, n_groups = n_groups
+    dispersion = dispersion, n_groups = n_groups, selection = selection
   ))
 
   # Rank-based and multinomial engines are fitted with random intercepts only;
@@ -789,6 +815,7 @@ recommend_test <- function(data, outcome, predictors = NULL, cluster = NULL,
   out <- list(
     outcome = outcome,
     outcome_type = outcome_type,
+    selection = selection,
     predictors = predictors,
     cluster = cluster,
     clustered = dsg$clustered,
@@ -997,6 +1024,27 @@ recommend_test <- function(data, outcome, predictors = NULL, cluster = NULL,
     )
   }
   non_normal_note <- if (assessable && !is_normal) "; the residuals depart from normality, so inspect them (a transformation or a robust fit may be preferable)" else ""
+  hc3 <- function(rationale, alternatives) {
+    ctr <- paste0(.bt(cat_preds), " = \"contr.sum\"", collapse = ", ")
+    make(
+      "Factorial ANOVA with heteroscedasticity-robust (HC3) tests", "car::Anova", NA_character_,
+      paste0(
+        "car::Anova(stats::lm(", f_fixed, ", data = your_data, contrasts = list(", ctr,
+        ")), type = 3, white.adjust = \"hc3\")"
+      ),
+      rationale, family = "gaussian", alternatives = alternatives
+    )
+  }
+  welch <- function(rationale, alternatives) {
+    make(
+      if (two_groups) "Welch's t-test" else "Welch's ANOVA",
+      "stats::oneway.test", NA_character_,
+      paste0("stats::oneway.test(", f_fixed, ", data = your_data, var.equal = FALSE)"),
+      rationale, family = "gaussian", alternatives = alternatives
+    )
+  }
+  prespecified <- !identical(ctx$selection, "pretest")
+  apriori <- "; the test is chosen from the measurement scale and the design, not from tests of normality or equal variances"
 
   if (length(predictors) == 0) {
     if (clustered) {
@@ -1032,6 +1080,33 @@ recommend_test <- function(data, outcome, predictors = NULL, cluster = NULL,
       ),
       family = "gaussian",
       alternatives = "a robust regression (e.g. MASS::rlm) if the residuals are clearly non-normal"
+    ))
+  }
+
+  if (clustered && prespecified) {
+    return(lmm(paste0(
+      "the outcome is continuous and the observations are clustered, so a linear mixed model is appropriate",
+      apriori
+    )))
+  }
+  if (!clustered && prespecified) {
+    if (factorial) {
+      return(hc3(
+        paste0(
+          "the outcome is continuous and the design is a between-subjects factorial, so Type III tests with ",
+          "heteroscedasticity-consistent (HC3) standard errors are appropriate; Welch's ANOVA has no factorial form",
+          apriori
+        ),
+        "ARTool::art if a rank-based analysis is wanted for substantive reasons"
+      ))
+    }
+    return(welch(
+      paste0(
+        "the outcome is continuous and the groups are independent, so a Welch-corrected ",
+        if (two_groups) "t-test" else "ANOVA", " is appropriate; it loses almost no power when the variances are equal",
+        apriori
+      ),
+      "a rank-based test if the outcome is only ordinal"
     ))
   }
 
@@ -1097,25 +1172,14 @@ recommend_test <- function(data, outcome, predictors = NULL, cluster = NULL,
   if (is_normal) {
     if (isFALSE(homogeneous)) {
       if (factorial) {
-        ctr <- paste0(.bt(cat_preds), " = \"contr.sum\"", collapse = ", ")
-        return(make(
-          "Factorial ANOVA with heteroscedasticity-robust (HC3) tests", "car::Anova", NA_character_,
-          paste0(
-            "car::Anova(stats::lm(", f_fixed, ", data = your_data, contrasts = list(", ctr,
-            ")), type = 3, white.adjust = \"hc3\")"
-          ),
+        return(hc3(
           "the outcome is continuous with normal residuals but the variances differ across the design cells, so Type III tests with heteroscedasticity-consistent (HC3) standard errors are appropriate; Welch's ANOVA has no factorial form",
-          family = "gaussian",
-          alternatives = "a rank-based analysis (ARTool::art) if normality is also doubtful"
+          "a rank-based analysis (ARTool::art) if normality is also doubtful"
         ))
       }
-      return(make(
-        if (two_groups) "Welch's t-test" else "Welch's ANOVA",
-        "stats::oneway.test", NA_character_,
-        paste0("stats::oneway.test(", f_fixed, ", data = your_data, var.equal = FALSE)"),
+      return(welch(
         "the outcome is continuous with normal residuals but the group variances are unequal, so a Welch-corrected test is appropriate",
-        family = "gaussian",
-        alternatives = "a rank-based test if normality is also doubtful"
+        "a rank-based test if normality is also doubtful"
       ))
     }
     homog_txt <- if (isTRUE(homogeneous)) {
@@ -1204,13 +1268,22 @@ recommend_test <- function(data, outcome, predictors = NULL, cluster = NULL,
   }
   s <- paste0("The outcome `", x$outcome, "` is ", type_desc, ", and ", dependence, ".")
 
+  apriori <- identical(x$outcome_type, "continuous") && identical(x$selection, "prespecified") &&
+    length(x$predictors) > 0L
+  if (apriori) {
+    s <- c(s, paste0(
+      "The test was chosen a priori from the measurement scale and the design, ",
+      "not from tests of the assumptions."
+    ))
+  }
   nt <- x$assumptions$normality
   if (identical(x$outcome_type, "continuous") && !is.null(nt) && !is.na(nt$p)) {
     s <- c(s, paste0(
       "A Shapiro-Wilk test on the ",
       if (!is.null(nt$tested)) nt$tested else paste0("residuals of the ", nt$model), " indicated ",
       if (isTRUE(nt$normal)) "no significant" else "a significant",
-      " departure from normality (W = ", .fmt_bounded(nt$W), ", ", .fmt_p_text(nt$p), ")."
+      " departure from normality (W = ", .fmt_bounded(nt$W), ", ", .fmt_p_text(nt$p), ")",
+      if (apriori) "; it is reported as a diagnostic and did not determine the test." else "."
     ))
   }
   ht <- x$assumptions$homogeneity
@@ -1220,7 +1293,8 @@ recommend_test <- function(data, outcome, predictors = NULL, cluster = NULL,
       " cells of the between-subjects design indicated ",
       if (isTRUE(ht$homogeneous)) "homogeneous" else "heterogeneous",
       " variances (F(", .fmt_df(ht$df1), ", ", .fmt_df(ht$df2), ") = ", .fmt_num(ht$F), ", ",
-      .fmt_p_text(ht$p), ")."
+      .fmt_p_text(ht$p), ")",
+      if (apriori) "; it is reported as a diagnostic and did not determine the test." else "."
     ))
   }
   dp <- x$dispersion

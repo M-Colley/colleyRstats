@@ -1391,6 +1391,18 @@
 #'   significant") and to decide which interactions get simple-effect
 #'   follow-ups. Default 0.05. The ART and nparLD reporters
 #'   ([reportART()], [reportNparLD()]) have their own fixed level.
+#' @param selection \code{"prespecified"} (default) chooses the analysis of a
+#'   continuous outcome from the measurement scale and the design only
+#'   (Welch's test for independent groups, Type III HC3 tests for factorial
+#'   between-subjects designs, a linear mixed model or repeated-measures ANOVA
+#'   for clustered data); no rank-based test is chosen, and the Shapiro-Wilk
+#'   and Brown-Forsythe results are stored in
+#'   \code{recommendation$assumptions} as diagnostics only. \code{"pretest"}
+#'   reproduces the routing of colleyRstats 0.3.2 and earlier (a residual
+#'   Shapiro-Wilk test chooses between parametric and rank-based tests). Known
+#'   problem of \code{"pretest"}: normal but heteroscedastic data are routed to
+#'   rank tests, which do not protect against unequal variances. See
+#'   [recommend_test()].
 #'
 #' @return An object of class \code{"colley_fit"}: a list with
 #'   \code{recommendation} (the [recommend_test()] object, updated to record
@@ -1444,12 +1456,14 @@ fit_recommended <- function(data, outcome, predictors = NULL, cluster = NULL,
                             ordinal_max_levels = 11L,
                             interaction = TRUE, contrasts = TRUE,
                             adjust = "holm", sink_to = NULL, verbose = TRUE,
-                            factors = NULL, random_slopes = NULL, alpha = 0.05) {
+                            factors = NULL, random_slopes = NULL, alpha = 0.05,
+                            selection = c("prespecified", "pretest")) {
   not_empty(data)
   not_empty(outcome)
   .check_alpha(alpha)
   design <- match.arg(design)
   outcome_type <- match.arg(outcome_type)
+  selection <- match.arg(selection)
   .check_columns(data, c(outcome, predictors, cluster))
 
   # recommend_test() accepts this combination and writes a `cluster_id`
@@ -1468,7 +1482,8 @@ fit_recommended <- function(data, outcome, predictors = NULL, cluster = NULL,
     data,
     outcome = outcome, predictors = predictors, cluster = cluster,
     design = design, outcome_type = outcome_type,
-    ordinal_max_levels = ordinal_max_levels, factors = factors, random_slopes = random_slopes
+    ordinal_max_levels = ordinal_max_levels, factors = factors, random_slopes = random_slopes,
+    selection = selection
   )
 
   if (length(predictors) == 0 && !isTRUE(rec$clustered)) {
@@ -1515,7 +1530,8 @@ fit_recommended <- function(data, outcome, predictors = NULL, cluster = NULL,
       rec <- recommend_test(
         data, outcome = outcome, predictors = predictors, cluster = cluster,
         design = design, outcome_type = rec$outcome_type,
-        ordinal_max_levels = ordinal_max_levels, factors = factors, random_slopes = random_slopes
+        ordinal_max_levels = ordinal_max_levels, factors = factors, random_slopes = random_slopes,
+        selection = selection
       )
     }
   }

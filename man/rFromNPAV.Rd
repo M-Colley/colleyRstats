@@ -2,14 +2,14 @@
 % Please edit documentation in R/utils.R
 \name{rFromNPAV}
 \alias{rFromNPAV}
-\title{Calculation based on Rosenthal's formula (1994). N stands for the \emph{number of measurements}.}
+\title{Calculation based on Rosenthal's formula (1994). N stands for the \emph{number of observations}.}
 \usage{
 rFromNPAV(pvalue, N, alternative = "two.sided", df1 = NULL)
 }
 \arguments{
 \item{pvalue}{p value}
 
-\item{N}{number of measurements in the experiment}
+\item{N}{number of observations (see Details)}
 
 \item{alternative}{\code{"two.sided"} (default), \code{"less"} or
 \code{"greater"}: the alternative of the test that produced
@@ -28,11 +28,17 @@ to the console.
 }
 }
 \description{
+Soft-deprecated: for rank-based comparisons use \code{\link[effectsize:rank_biserial]{effectsize::rank_biserial()}}
+(confidence interval included). N is the number of observations the test
+ranked; for a paired test the convention of Field et al. (2012) is N = 2n
+(two measurements per participant), which is not comparable to the
+matched-pairs rank-biserial correlation.
+}
+\details{
 Computes \eqn{r = |z| / \sqrt{N}} with \eqn{z = \Phi^{-1}(p/2)} for a
 two-sided p-value, or \eqn{z = \Phi^{-1}(p)} for a one-sided one
 (\code{alternative = "less"} or \code{"greater"}).
-}
-\details{
+
 The conversion is defined for \emph{focused} tests with a single degree of
 freedom (Rosenthal, 1994). The p-value of an \eqn{F} test with one numerator
 degree of freedom equals the two-sided p-value of the matching \eqn{t} test,
@@ -54,4 +60,7 @@ rFromNPAV(0.02, N = 180)
 Rosenthal, R. (1994). Parametric measures of effect size. In
 H. Cooper & L. V. Hedges (Eds.), \emph{The handbook of research
 synthesis} (pp. 231--244). Russell Sage Foundation.
+
+Field, A., Miles, J., & Field, Z. (2012). \emph{Discovering statistics
+using R}. Sage.
 }

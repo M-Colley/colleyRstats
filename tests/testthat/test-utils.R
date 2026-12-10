@@ -1,3 +1,6 @@
+# The soft deprecations of rFromWilcox()/rFromNPAV() would warn in every call below.
+withr::local_options(lifecycle_verbosity = "quiet")
+
 test_that("normalize scales values correctly", {
   # Test standard scaling 1-5 to 0-1
   input <- c(1, 2, 3, 4, 5)

@@ -960,7 +960,22 @@ check_homogeneity_by_group <- function(data, x, y) {
 }
 
 
-#' Calculation based on Rosenthal's formula (1994). N stands for the *number of measurements*.
+#' Calculation based on Rosenthal's formula (1994). N stands for the *number of observations*.
+#'
+#' The conversion \eqn{r = |z| / \sqrt{N}} is the convention of Rosenthal (1994) and Field, Miles and
+#' Field (2012). It is superseded by [effectsize::rank_biserial()], which also
+#' returns a confidence interval; `rFromWilcox()` is soft-deprecated.
+#'
+#' **What N is.** For an independent-samples test (Mann-Whitney) N is the total
+#' number of observations. For a paired test (Wilcoxon signed-rank) the
+#' convention of Field et al. (2012) is N = 2n, the number of *measurements*
+#' (n pairs, two conditions); this treats the dependent observations as
+#' independent units. The resulting r is therefore **not comparable** to the
+#' matched-pairs rank-biserial correlation
+#' (`effectsize::rank_biserial(x, y, paired = TRUE)`), which the other
+#' reporters of this package print for the same comparison, and it is smaller
+#' than r computed with N = n. For a paired comparison report
+#' [effectsize::rank_biserial()] instead.
 #'
 #' Computes \eqn{r = |z| / \sqrt{N}}, recovering \eqn{z} from the test's
 #' p-value. A two-sided p-value splits its probability over both tails, so
@@ -976,7 +991,9 @@ check_homogeneity_by_group <- function(data, x, y) {
 #'
 #' @param wilcoxModel the Wilcox model (an \code{htest} object from
 #'   [stats::wilcox.test()]); its \code{alternative} is taken into account.
-#' @param N number of measurements in the experiment
+#' @param N number of observations (see Details: for paired tests the
+#'   convention of Field et al. (2012) is N = 2n, which is not comparable to the
+#'   matched-pairs rank-biserial correlation)
 #'
 #' @return Invisibly returns a list with components:
 #'   \itemize{
@@ -987,6 +1004,9 @@ check_homogeneity_by_group <- function(data, x, y) {
 #' @references Rosenthal, R. (1994). Parametric measures of effect size. In
 #'   H. Cooper & L. V. Hedges (Eds.), \emph{The handbook of research
 #'   synthesis} (pp. 231--244). Russell Sage Foundation.
+#'
+#'   Field, A., Miles, J., & Field, Z. (2012). \emph{Discovering statistics
+#'   using R}. Sage.
 #' @export
 #'
 #' @examples
@@ -998,6 +1018,11 @@ check_homogeneity_by_group <- function(data, x, y) {
 #' w <- stats::wilcox.test(value ~ group, data = d, exact = FALSE)
 #' rFromWilcox(w, N = nrow(d))
 rFromWilcox <- function(wilcoxModel, N) {
+  lifecycle::deprecate_soft(
+    when = "0.3.3",
+    what = "rFromWilcox()",
+    with = "effectsize::rank_biserial()"
+  )
   not_empty(wilcoxModel)
   not_empty(N)
 
@@ -1092,7 +1117,13 @@ rFromWilcoxAdjusted <- function(wilcoxModel, N, adjustFactor) {
 }
 
 
-#' Calculation based on Rosenthal's formula (1994). N stands for the *number of measurements*.
+#' Calculation based on Rosenthal's formula (1994). N stands for the *number of observations*.
+#'
+#' Soft-deprecated: for rank-based comparisons use [effectsize::rank_biserial()]
+#' (confidence interval included). N is the number of observations the test
+#' ranked; for a paired test the convention of Field et al. (2012) is N = 2n
+#' (two measurements per participant), which is not comparable to the
+#' matched-pairs rank-biserial correlation.
 #'
 #' Computes \eqn{r = |z| / \sqrt{N}} with \eqn{z = \Phi^{-1}(p/2)} for a
 #' two-sided p-value, or \eqn{z = \Phi^{-1}(p)} for a one-sided one
@@ -1113,7 +1144,7 @@ rFromWilcoxAdjusted <- function(wilcoxModel, N, adjustFactor) {
 #' \code{\\newcommand{\\effectsize}{\\textit{r=}}}
 #'
 #' @param pvalue p value
-#' @param N number of measurements in the experiment
+#' @param N number of observations (see Details)
 #' @param alternative \code{"two.sided"} (default), \code{"less"} or
 #'   \code{"greater"}: the alternative of the test that produced
 #'   \code{pvalue}.
@@ -1130,10 +1161,18 @@ rFromWilcoxAdjusted <- function(wilcoxModel, N, adjustFactor) {
 #' @references Rosenthal, R. (1994). Parametric measures of effect size. In
 #'   H. Cooper & L. V. Hedges (Eds.), \emph{The handbook of research
 #'   synthesis} (pp. 231--244). Russell Sage Foundation.
+#'
+#'   Field, A., Miles, J., & Field, Z. (2012). \emph{Discovering statistics
+#'   using R}. Sage.
 #' @export
 #'
 #' @examples rFromNPAV(0.02, N = 180)
 rFromNPAV <- function(pvalue, N, alternative = "two.sided", df1 = NULL) {
+  lifecycle::deprecate_soft(
+    when = "0.3.3",
+    what = "rFromNPAV()",
+    with = "effectsize::rank_biserial()"
+  )
   not_empty(pvalue)
   not_empty(N)
 

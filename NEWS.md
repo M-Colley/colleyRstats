@@ -1,3 +1,77 @@
+# colleyRstats (development version)
+
+## BREAKING CHANGES
+
+- Bounded statistics (p, r, eta squared, omega squared, epsilon squared,
+  rank-biserial r, Kendall's W) are printed without the leading zero by
+  default (APA 7, sec. 6.36): `.03` instead of `0.03`. The option
+  `colleyRstats.leading_zero` now defaults to `FALSE`; set it to `TRUE` to
+  restore the old output. Numbers are unchanged; re-run reports to get the new
+  format.
+- The reporters `reportART()`, `reportNPAV()`, `reportNparLD()`,
+  `reportDunnTest()`, `reportDunnTestTable()`, `reportArtCon()`,
+  `reportArtConTable()` and `reportggstatsplotPostHoc()` gain
+  `only_significant = FALSE`. By default every term or comparison is reported,
+  one sentence each with its statistics ("found no significant main effect of
+  ... (F(1, 33) = 0.18, p = .671, ...)"); tables list all rows and mark
+  significance in a `Sig.` column. `only_significant = TRUE` restores the
+  earlier output. No numbers change; the text gets longer, so re-run reports
+  and check manuscript length.
+
+## BUG FIXES
+
+- `reportArtCon()` and `reportArtConTable()` computed the rank-biserial effect
+  size of within-subject ART-C contrasts as an independent-samples statistic
+  (`paired = FALSE` was the default), which understated it (0.23 and 0.18
+  instead of 0.79 for a 16-participant, 3-condition example). `paired` now
+  defaults to `NULL`: when `id` is given and subjects occur in both conditions,
+  the matched-pairs rank-biserial correlation
+  (`effectsize::rank_biserial(Pair(x, y) ~ 1)`) is used. If `id` is missing and
+  the ART model has a participant term (`(1 | id)` or `Error()`), the functions
+  stop and ask for `id`. `paired = FALSE` keeps the old computation. A one-time
+  message points out that values differ from 0.3.2 and earlier. Previously
+  published ART-C effect sizes from repeated-measures designs change; re-run
+  them with `id = "<subject column>"`.
+- `rFromWilcox()` and `rFromNPAV()` are soft-deprecated in favour of
+  `effectsize::rank_biserial()`. The formula is unchanged; the documentation now
+  states that for paired tests the convention N = 2n (Field et al., 2012) is not
+  comparable to the matched-pairs rank-biserial correlation. Reported r values
+  do not change.
+- Effect sizes are printed with confidence intervals: `reportggstatsplot()`
+  (all tests), and the rank-biserial correlation of `reportDunnTest()`,
+  `reportDunnTestTable()`, `reportArtCon()` and `reportArtConTable()`
+  (two-sided 95% CI in brackets; tables get a `95% CI` column).
+  statsExpressions returns one-sided intervals (upper bound 1) for eta, omega
+  and epsilon squared and Kendall's W. They are never printed as two-sided
+  intervals: for an F-based eta or omega squared the two-sided interval is
+  recomputed with `effectsize::F_to_omega2()` / `F_to_eta2()` when that
+  reproduces the reported estimate, otherwise the one-sided lower bound is
+  printed and labelled as such.
+- The partial eta squared that `reportART()` prints is labelled "computed on
+  aligned ranks".
+- The Shapiro-Wilk subset used above 5000 values in `check_normality_by_group()`
+  is a deterministic, evenly spaced subset instead of a random sample, so the
+  decision no longer depends on the random seed. Results for groups above 5000
+  values can change once; below that nothing changes.
+
+## NEW FEATURES
+
+- `reportNparLD()` appends the relative treatment effects with confidence
+  intervals (`rte = TRUE`); nparLD 2.3.4 (`$effects`) and older result
+  structures are read.
+- `reportDunnTest()` and `reportDunnTestTable()` take `subject`; they stop if a
+  subject occurs in more than one group (Dunn's test assumes independent
+  groups) and point to Durbin-Conover or paired Wilcoxon tests with Holm.
+- `reportMeanAndSD()` gains `descriptives = c("mean", "median", "trimmed")`.
+- `generateEffectPlot()`, `generateMoboPlot()` and `generateMoboPlot2()` gain
+  `seed` for reproducible bootstrap error bars (`withr::with_seed()`; default
+  `NULL` keeps them unseeded). 'withr' moved from Suggests to Imports.
+- `score_reliability()` adds Feldt confidence intervals for alpha
+  (`psych::alpha.ci()`) and robust-ML intervals for omega
+  (`MBESS::ci.reliability()`; 'MBESS' added to Suggests), plus optional ordinal
+  alpha and omega from polychoric correlations (`ordinal = TRUE`). New columns
+  only; existing columns are unchanged. `ci = FALSE` skips the intervals.
+
 # colleyRstats 0.3.2
 
 ## BUG FIXES

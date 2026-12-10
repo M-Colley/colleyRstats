@@ -52,6 +52,7 @@ Suggests:
     lme4,
     lmerTest,
     MASS,
+    MBESS,
     mclogit,
     moocore,
     nnet,

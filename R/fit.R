@@ -378,6 +378,12 @@
 # plus the engine that produced it, the function actually called, the call as
 # a string, and -- for mixed models -- the random-effects structure that was
 # kept and why a richer one was dropped.
+# Internal: ARTool's alignment check (summary.art() prints and checks).
+.art_alignment_check <- function(model) {
+  utils::capture.output(summary(model))
+  invisible(NULL)
+}
+
 .fit_dispatch <- function(rec, data, interaction = TRUE, verbose = TRUE) {
   outcome <- rec$outcome
   predictors <- rec$predictors
@@ -395,14 +401,14 @@
   result <- function(model, engine, reporter, fun, call_str, report_object = NULL,
                      anova = NULL, random = NULL, dropped = NULL, singular = FALSE,
                      converged = NULL, warnings = character(0), messages = character(0),
-                     name_map = NULL) {
+                     name_map = NULL, notes = character(0)) {
     list(
       model = model, engine = engine, reporter = reporter, fun = fun,
       call_str = call_str, report_object = report_object, anova = anova,
       random = random, dropped = dropped, singular = singular,
       converged = if (is.null(converged)) .fit_converged(model, warnings) else converged,
       warnings = warnings, messages = messages,
-      name_map = name_map
+      name_map = name_map, notes = notes
     )
   }
   mixed <- function(fun_chr, fun, extra = list(), extra_str = NULL, engine, reporter,
@@ -551,13 +557,44 @@
       # anova() refits ARTool's per-effect models; their lme4 chatter is about
       # those internal aligned-rank fits, not the user's model.
       tab <- suppressMessages(stats::anova(r$model))
+      # ARTool's alignment check lives in summary.art(): it stops if the aligned
+      # responses do not sum to ~0 and warns if the F values of the effects not
+      # of interest are not ~0. Either means ART is not valid for this model.
+      chk <- tryCatch(
+        {
+          .art_alignment_check(r$model)
+          NULL
+        },
+        error = identity, warning = identity
+      )
+      art_notes <- character(0)
+      if (inherits(chk, "error")) {
+        stop(
+          "ARTool's alignment check failed, so the aligned rank transform is not valid ",
+          "for this model: ", conditionMessage(chk),
+          call. = FALSE
+        )
+      }
+      if (inherits(chk, "warning")) {
+        art_notes <- paste0(
+          "ARTool's alignment check warned: ", conditionMessage(chk),
+          " The aligned rank transform may not be valid for this model."
+        )
+        r$warnings <- c(r$warnings, conditionMessage(chk))
+      } else {
+        art_notes <- paste0(
+          "ARTool's alignment check passed (aligned responses sum to approximately 0; ",
+          "F values of the effects not of interest are approximately 0)."
+        )
+      }
       if (sr$renamed && "Term" %in% names(tab)) tab$Term <- .unsafe_term(tab$Term, m)
       result(
         r$model, "art", "report_art", "ARTool::art",
         .call_string("ARTool::art", .fit_formula(outcome, predictors, cluster)),
         report_object = tab, anova = .anova_rows(tab),
         random = if (!is.null(cluster)) paste0("(1 | ", .bt(cluster), ")") else NULL,
-        warnings = r$warnings, messages = r$messages, name_map = m
+        warnings = r$warnings, messages = r$messages, name_map = m,
+        notes = art_notes
       )
     },
     "nparLD::nparLD" = {
@@ -1355,7 +1392,7 @@ fit_recommended <- function(data, outcome, predictors = NULL, cluster = NULL,
   rec$methods_text <- .recommendation_methods_text(rec)
   rec$methods_tex <- .methods_tex(rec$methods_text)
 
-  notes <- character(0)
+  notes <- fit$notes
   if (isTRUE(fit$singular)) {
     notes <- c(notes, paste0(
       "The final random-effects structure `", gsub("`", "", fit$random, fixed = TRUE),
@@ -1392,6 +1429,7 @@ fit_recommended <- function(data, outcome, predictors = NULL, cluster = NULL,
     contrasts = con,
     methods = methods,
     methods_tex = methods_tex,
+    warnings = unique(fit$warnings),
     text = text,
     sentences = c(methods_tex, text)
   )

@@ -79,25 +79,24 @@ test_that("a binary outcome is fitted as a binomial GLMM", {
 test_that("outcome_type overrides the automatic classification", {
   skip_if_not_installed("lme4")
   d <- make_study()
-  # Whole numbers on 0-100: classified as a count unless told otherwise, which
-  # is how a questionnaire subscale ends up in a Poisson model -- now with a
-  # warning that names the override.
+  # Whole numbers on 0-100 without zeros: integer values alone no longer imply
+  # a count, so the automatic choice is continuous (with a message); a count
+  # model needs outcome_type = "count".
   d$subscale <- round(50 + 10 * d$score)
 
-  expect_warning(
-    auto <- suppressMessages(fit_recommended(d, "subscale", "cond", cluster = "id", verbose = FALSE)),
-    "outcome_type = \"continuous\""
+  expect_message(
+    auto <- fit_recommended(d, "subscale", "cond", cluster = "id", verbose = FALSE),
+    "no longer imply a count"
   )
-  told <- fit_recommended(d, "subscale", "cond",
+  told <- suppressWarnings(fit_recommended(d, "subscale", "cond",
     cluster = "id",
-    outcome_type = "continuous", verbose = FALSE
-  )
+    outcome_type = "count", verbose = FALSE
+  ))
 
-  expect_equal(auto$recommendation$outcome_type, "count")
-  expect_equal(told$recommendation$outcome_type, "continuous")
-  expect_equal(told$engine, "lmer")
+  expect_equal(auto$recommendation$outcome_type, "continuous")
+  expect_equal(told$recommendation$outcome_type, "count")
+  expect_equal(told$engine, "glmer")
 })
-
 
 test_that("post-hoc contrasts come back adjusted", {
   skip_if_not_installed("lme4")
@@ -869,4 +868,28 @@ test_that("failed single-engine convergence is reflected in the analysis", {
   expect_false(f$model$converged)
   expect_false(f$converged)
   expect_match(f$methods, "did not converge cleanly", fixed = TRUE)
+})
+
+test_that("ART fits run ARTool's alignment check (C7)", {
+  skip_if_not_installed("ARTool")
+  set.seed(5)
+  d <- expand.grid(a = factor(c("a1", "a2")), b = factor(c("b1", "b2")), id = factor(1:15))
+  d$y <- stats::rexp(nrow(d)) + as.integer(d$a)
+  skip_if_not(identical(recommend_test(d, "y", c("a", "b"), cluster = "id")$model_function, "ARTool::art"))
+  f <- fit_recommended(d, "y", c("a", "b"), cluster = "id", verbose = FALSE)
+  expect_match(f$methods, "alignment check passed")
+  expect_length(f$warnings, 0L)
+
+  # A failing check stops, a warning is recorded in $warnings and $methods.
+  testthat::local_mocked_bindings(.art_alignment_check = function(model) stop("Aligned responses do not sum to ~0"),
+    .package = "colleyRstats")
+  expect_error(
+    fit_recommended(d, "y", c("a", "b"), cluster = "id", verbose = FALSE),
+    "alignment check failed"
+  )
+  testthat::local_mocked_bindings(.art_alignment_check = function(model) warning("F values not ~0"),
+    .package = "colleyRstats")
+  f2 <- suppressWarnings(fit_recommended(d, "y", c("a", "b"), cluster = "id", verbose = FALSE))
+  expect_match(f2$methods, "alignment check warned: F values not ~0")
+  expect_true("F values not ~0" %in% f2$warnings)
 })

@@ -411,7 +411,7 @@ test_that("reportGLMM tests model terms with Type III omnibus tests and labels c
   expected_a <- paste0(
     "The main effect of \\textit{a} on y was not significant (\\F{",
     colleyRstats:::.fmt_df(a3["a", "NumDF"]), "}{", colleyRstats:::.fmt_df(a3["a", "DenDF"]),
-    "}{", sprintf("%.2f", a3["a", "F value"]), "}, ", colleyRstats:::.fmt_p_macro(a3["a", "Pr(>F)"]), ")"
+    "}{", sprintf("%.2f", a3["a", "F value"]), "}, ", colleyRstats:::.fmt_p_macro(a3["a", "Pr(>F)"]), ", approximate $\\eta_{p}^{2}$"
   )
   expect_true(grepl(expected_a, txt, fixed = TRUE), info = txt)
   expect_match(txt, "interaction effect of \\textit{a} $\\times$ \\textit{b}", fixed = TRUE)
@@ -639,4 +639,60 @@ test_that("joint-test chi-squares are recovered exactly, not from rounded F rati
   d$y <- rbinom(120, 1, plogis(0.6 * (d$cond == "C")))
   tab <- .omnibus_table(glm(y ~ cond, data = d, family = binomial))
   expect_equal(tab$statistic, stats::qchisq(tab$p, tab$df1, lower.tail = FALSE))
+})
+
+# ---- reporting additions (B4, C9, D5, D6, D9) ----------------------------
+
+test_that("mixed-model reports include R2, ICC, random effects and N (C9)", {
+  skip_if_not_installed("lmerTest")
+  skip_if_not_installed("parameters")
+  skip_if_not_installed("performance")
+  m <- lmerTest::lmer(Reaction ~ Days + (1 | Subject), data = lme4::sleepstudy)
+  txt <- paste(suppressMessages(reportGLMM(m, dv = "RT")), collapse = " ")
+  r2 <- performance::r2_nakagawa(m)
+  expect_match(txt, sprintf("marginal $R^2$ = %.2f and conditional $R^2$ = %.2f",
+    r2$R2_marginal, r2$R2_conditional), fixed = TRUE)
+  expect_match(txt, sprintf("intraclass correlation of %.2f", performance::icc(m)$ICC_adjusted), fixed = TRUE)
+  expect_match(txt, "180 observations from 18 levels of \\textit{Subject}", fixed = TRUE)
+  sd_subject <- attr(lme4::VarCorr(m)$Subject, "stddev")[[1]]
+  expect_match(txt, sprintf("SD Intercept (Subject) = %.2f", sd_subject), fixed = TRUE)
+  expect_match(txt, "SD of the residuals", fixed = TRUE)
+})
+
+test_that("reportGLMM(coefficients = FALSE) drops factor coefficients and labels the rest honestly (B4, D6)", {
+  skip_if_not_installed("lmerTest")
+  skip_if_not_installed("parameters")
+  d <- lme4::sleepstudy
+  d$g <- factor(rep(c("x", "y", "z"), length.out = nrow(d)))
+  m <- lmerTest::lmer(Reaction ~ Days + g + (1 | Subject), data = d)
+  full <- paste(suppressMessages(reportGLMM(m, dv = "RT")), collapse = " ")
+  expect_match(full, "unadjusted treatment contrasts against each factor's reference level", fixed = TRUE)
+  expect_match(full, "The contrast \\textit{y} vs.\\ \\textit{x}", fixed = TRUE)
+  omni <- paste(suppressMessages(reportGLMM(m, dv = "RT", coefficients = FALSE)), collapse = " ")
+  expect_false(grepl("The contrast", omni, fixed = TRUE))
+  expect_false(grepl("treatment contrasts", omni, fixed = TRUE))
+  expect_match(omni, "The slope of \\textit{Days}", fixed = TRUE)
+
+  # D6: no factor predictor, no claim about treatment contrasts.
+  m2 <- lmerTest::lmer(Reaction ~ Days + (1 | Subject), data = lme4::sleepstudy)
+  expect_false(grepl("treatment contrasts", paste(suppressMessages(reportGLMM(m2, dv = "RT")), collapse = " ")))
+})
+
+test_that("alpha is exposed in reportGLMM and reportCLMM (D9)", {
+  skip_if_not_installed("lmerTest")
+  skip_if_not_installed("parameters")
+  m <- lmerTest::lmer(Reaction ~ Days + (1 | Subject), data = lme4::sleepstudy)
+  p <- stats::anova(m, type = 3)["Days", "Pr(>F)"]
+  expect_match(paste(suppressMessages(reportGLMM(m, dv = "RT", alpha = p / 10)), collapse = " "), "was not significant")
+  expect_match(paste(suppressMessages(reportGLMM(m, dv = "RT")), collapse = " "), "was significant")
+  expect_error(reportGLMM(m, dv = "RT", alpha = 0), "between 0 and 1")
+})
+
+test_that("reportCLMM states the direction of odds ratios (D5)", {
+  skip_if_not_installed("ordinal")
+  skip_if_not_installed("parameters")
+  skip_if_not_installed("emmeans")
+  m <- suppressMessages(ordinal::clmm(rating ~ temp + (1 | judge), data = ordinal::wine))
+  txt <- paste(suppressMessages(reportCLMM(m, dv = "wine rating")), collapse = " ")
+  expect_match(txt, "Odds ratios above 1 indicate higher odds of a higher rating", fixed = TRUE)
 })

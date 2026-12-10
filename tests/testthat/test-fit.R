@@ -489,7 +489,8 @@ test_that("sink_to writes LaTeX that escapes the methods sentence", {
   tex <- readLines(path)
   expect_match(tex[[1]], "\\texttt{tlx\\_mental}", fixed = TRUE)
   expect_false(any(grepl("`", tex, fixed = TRUE)))
-  expect_false(any(grepl("(?<!\\\\)_", tex, perl = TRUE)))
+  # (underscores inside $...$ math, as in \\eta_{p}, are fine)
+  expect_false(any(grepl("(?<!\\\\)_", gsub("\\$[^$]*\\$", "", tex), perl = TRUE)))
   # The console version stays readable.
   expect_match(fit$methods, "`tlx_mental`", fixed = TRUE)
 })
@@ -892,4 +893,126 @@ test_that("ART fits run ARTool's alignment check (C7)", {
   f2 <- suppressWarnings(fit_recommended(d, "y", c("a", "b"), cluster = "id", verbose = FALSE))
   expect_match(f2$methods, "alignment check warned: F values not ~0")
   expect_true("F values not ~0" %in% f2$warnings)
+})
+
+test_that("fit_recommended writes pairwise sentences from the adjusted contrasts (B4)", {
+  skip_if_not_installed("lme4")
+  skip_if_not_installed("emmeans")
+  skip_if_not_installed("parameters")
+  d <- make_study()
+  f <- suppressMessages(fit_recommended(d, "score", "cond", cluster = "id", verbose = FALSE))
+  txt <- paste(f$text, collapse = " ")
+  expect_false(grepl("treatment contrasts", txt, fixed = TRUE))
+  expect_equal(sum(grepl("^The contrast", f$text)), nrow(f$contrasts))
+  expect_match(txt, "Holm-adjusted", fixed = TRUE)
+  # Each sentence carries the adjusted p of $contrasts, not the coefficient p.
+  p_adj <- vapply(f$contrasts$p.value, colleyRstats:::.fmt_p_macro, character(1),
+    macro = "padj", minor_macro = "padjminor"
+  )
+  for (p in p_adj) expect_true(grepl(p, txt, fixed = TRUE), info = p)
+
+  # Ordinal route: every pairwise comparison appears (B vs. C used to be missing).
+  fo <- suppressWarnings(suppressMessages(
+    fit_recommended(d, "rating", "cond", cluster = "id", verbose = FALSE)
+  ))
+  skip_if_not(identical(fo$engine, "clmm"))
+  expect_equal(sum(grepl("^The contrast", fo$text)), 3L)
+  expect_true(any(grepl("\\textit{B} vs.\\ \\textit{C}", fo$text, fixed = TRUE)))
+  expect_equal(unique(fo$contrasts$scale), "log odds (latent)")
+})
+
+test_that("effect sizes with two-sided CIs are reported for omnibus and classical tests (B1)", {
+  skip_if_not_installed("effectsize")
+  set.seed(3)
+  d <- data.frame(g = gl(3, 15), v = rnorm(45) + rep(0:2, each = 15))
+  d2 <- d[d$g != "3", ]
+  d2$g <- droplevels(d2$g)
+
+  tx <- colleyRstats:::.htest_sentence(stats::wilcox.test(v ~ g, d2), "v", "g", d2)
+  rb <- as.data.frame(effectsize::rank_biserial(v ~ g, data = d2))
+  expect_match(tx, sprintf("r_{rb}$ = %.2f, 95\\%% CI: [%.2f, %.2f]", rb$r_rank_biserial, rb$CI_low, rb$CI_high), fixed = TRUE)
+
+  tk <- colleyRstats:::.htest_sentence(stats::kruskal.test(v ~ g, d), "v", "g", d)
+  expect_match(tk, "epsilon^{2}_{ordinal}$ = ", fixed = TRUE)
+  expect_match(tk, "95\\% CI: [", fixed = TRUE)
+  # The seeded bootstrap interval is reproducible.
+  expect_identical(tk, colleyRstats:::.htest_sentence(stats::kruskal.test(v ~ g, d), "v", "g", d))
+
+  w <- stats::oneway.test(v ~ g, d)
+  tw <- colleyRstats:::.htest_sentence(w, "v", "g", d)
+  om <- as.data.frame(effectsize::F_to_omega2(w$statistic, w$parameter[[1]], w$parameter[[2]],
+    alternative = "two.sided"))
+  expect_match(tw, sprintf("approximate $\\omega_{p}^{2}$ = %.2f, 95\\%% CI: [%.2f, %.2f]",
+    om$Omega2_partial, om$CI_low, om$CI_high), fixed = TRUE)
+
+  # Classical one-way ANOVA via fit_recommended: partial eta^2 from F, two-sided CI.
+  skip_if_not_installed("lme4")
+  fa <- suppressMessages(fit_recommended(d, "v", "g", outcome_type = "continuous", verbose = FALSE))
+  if (identical(fa$engine, "aov")) {
+    r <- fa$anova
+    es <- as.data.frame(effectsize::F_to_eta2(r$statistic, r$df1, r$df2, alternative = "two.sided"))
+    expect_match(paste(fa$text, collapse = " "),
+      sprintf("$\\eta_{p}^{2}$ = %.2f, 95\\%% CI: [%.2f, %.2f]", es$Eta2_partial, es$CI_low, es$CI_high),
+      fixed = TRUE)
+  }
+})
+
+test_that("generalized eta squared is added for afex designs with within factors (B1)", {
+  skip_if_not_installed("afex")
+  set.seed(1)
+  d <- data.frame(g = gl(3, 15), v = rnorm(45), id = factor(rep(1:15, 3)))
+  a <- suppressMessages(afex::aov_car(v ~ Error(id / g), data = d, include_aov = TRUE))
+  om <- colleyRstats:::.add_ges(colleyRstats:::.anova_rows(a$anova_table), a)
+  expect_equal(om$ges, a$anova_table$ges, tolerance = 0.05)
+  expect_match(colleyRstats:::.omnibus_sentences(om, "v"), "eta_{G}^{2}$", fixed = TRUE)
+})
+
+test_that("emmeans contrasts of an LMM use the omnibus (Satterthwaite) df (D4)", {
+  skip_if_not_installed("lmerTest")
+  skip_if_not_installed("emmeans")
+  d <- make_study()
+  d <- d[d$cond != "C", ]
+  d$cond <- droplevels(d$cond)
+  f <- suppressMessages(fit_recommended(d, "score", "cond", cluster = "id", verbose = FALSE))
+  skip_if_not(identical(f$engine, "lmer"))
+  # With two levels the contrast is the omnibus test: same df.
+  expect_equal(f$contrasts$df, f$anova$df2, tolerance = 1e-6)
+  expect_match(f$methods, "Satterthwaite degrees of freedom")
+})
+
+test_that("marginal contrasts of a factor in a significant interaction are flagged (B5)", {
+  skip_if_not_installed("lmerTest")
+  skip_if_not_installed("emmeans")
+  set.seed(4)
+  d <- expand.grid(id = factor(1:24), a = factor(c("a1", "a2")), b = factor(c("b1", "b2")))
+  d$y <- rnorm(nrow(d)) + rnorm(24)[d$id] +
+    ifelse(d$a == "a1", 1, -1) * ifelse(d$b == "b1", 2, -2)
+  msgs <- character(0)
+  f <- withCallingHandlers(
+    fit_recommended(d, "y", c("a", "b"), cluster = "id", verbose = TRUE),
+    message = function(m) {
+      msgs <<- c(msgs, conditionMessage(m))
+      invokeRestart("muffleMessage")
+    }
+  )
+  expect_true(any(grepl("misleading due to involvement in interactions", msgs)))
+  marg <- f$contrasts[is.na(f$contrasts$by), ]
+  expect_true(all(!is.na(marg$note)))
+  expect_true(all(is.na(f$contrasts$note[!is.na(f$contrasts$by)])))
+  expect_match(f$methods, "flagged in the `note` column", fixed = TRUE)
+  # Flagged marginal contrasts are not written out; simple effects are.
+  expect_false(any(startsWith(f$text, "The contrast") & grepl(" of \\textit{a} on ", f$text, fixed = TRUE)))
+  expect_true(any(grepl("of \\textit{a} (at b = b1)", f$text, fixed = TRUE)))
+})
+
+test_that("fit_recommended passes alpha to the sentences (D9)", {
+  skip_if_not_installed("lme4")
+  skip_if_not_installed("parameters")
+  d <- make_study()
+  p <- suppressMessages(fit_recommended(d, "score", "cond", cluster = "id", verbose = FALSE))$anova$p[[1]]
+  strict <- suppressMessages(fit_recommended(d, "score", "cond", cluster = "id", verbose = FALSE, alpha = p / 2))
+  lax <- suppressMessages(fit_recommended(d, "score", "cond", cluster = "id", verbose = FALSE, alpha = min(0.99, p * 2)))
+  expect_match(strict$text[[2]], "was not significant")
+  expect_match(lax$text[[2]], "was significant")
+  expect_error(fit_recommended(d, "score", "cond", cluster = "id", alpha = 2), "between 0 and 1")
 })

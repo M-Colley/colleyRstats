@@ -1649,8 +1649,32 @@ print.colley_recommendation <- function(x, ...) {
     } else {
       "was not significant"
     }
-    paste0("The ", what, " of ", name, " on ", dv_tex, " ", verdict, " (", stat, ", ", p_macro, ").")
+    paste0(
+      "The ", what, " of ", name, " on ", dv_tex, " ", verdict, " (", stat, ", ", p_macro,
+      .omnibus_effect_size(r), ")."
+    )
   }, character(1))
+}
+
+
+# Internal: effect size clause of one omnibus row: partial eta squared with a
+# two-sided 95% CI from the F statistic (exact for classical ANOVA tables,
+# labelled approximate for Satterthwaite, asymptotic and robust F tests), plus
+# generalized eta squared when the table carries it (afex, within designs).
+# Wald chi-square rows have no such effect size; their coefficients carry odds
+# or rate ratios instead.
+.omnibus_effect_size <- function(r) {
+  if (!identical(r$stat_name, "F") || !is.finite(r$df2)) {
+    return("")
+  }
+  out <- .eta2p_text(r$statistic, r$df1, r$df2)
+  if (nzchar(out) && !is.null(r$method) && !is.na(r$method) && !r$method %in% c("F", "Wald")) {
+    out <- sub(", \\$", ", approximate $", out)
+  }
+  if (!is.null(r$ges) && !is.na(r$ges)) {
+    out <- paste0(out, .es_clause("\\eta_{G}^{2}", r$ges, r$ges_low, r$ges_high))
+  }
+  out
 }
 
 
@@ -1794,12 +1818,15 @@ print.colley_recommendation <- function(x, ...) {
       out[[gsub("`", "", key)]] <- list(label = .coef_label_text(comp), cond = cond)
     }
   }
+  attr(out, "has_factor") <- any(vapply(coding[vars %in% unlist(lapply(labels, function(t) vars[fac[, t] > 0]))],
+    function(z) identical(z$type, "factor"), logical(1)))
   out
 }
 
 
 # Internal: the opening sentence -- what was fitted and how it was tested.
-.report_intro <- function(info, dv_tex, omni, label, exponentiate, ci_method, labelled) {
+.report_intro <- function(info, dv_tex, omni, label, exponentiate, ci_method, labelled,
+                          coefficients = TRUE) {
   s <- paste0(
     "A ", info$kind, if (!is.null(info$family_desc)) paste0(" (", info$family_desc, ")") else "",
     " was fitted for ", dv_tex, "."
@@ -1815,6 +1842,13 @@ print.colley_recommendation <- function(x, ...) {
   } else if (nzchar(df_txt)) {
     s <- paste0(s, " Coefficients were tested with $t$-tests", df_txt, ".")
   }
+  if (!isTRUE(coefficients)) {
+    return(paste0(s, if (isTRUE(info$is_cumulative) && exponentiate) {
+      paste0(" Odds ratios above 1 indicate higher odds of a higher rating.")
+    } else {
+      ""
+    }))
+  }
   coef_txt <- if (exponentiate && identical(label, info$effect_label) && !is.null(info$effect_long)) {
     paste0(" are reported as ", info$effect_long, " (", label, ")")
   } else if (exponentiate) {
@@ -1827,18 +1861,97 @@ print.colley_recommendation <- function(x, ...) {
   if (labelled) {
     coef_txt <- paste0(
       coef_txt, if (nzchar(coef_txt)) " and" else "",
-      " are treatment contrasts against each factor's reference level"
+      " are unadjusted treatment contrasts against each factor's reference level"
     )
   }
   if (nzchar(coef_txt)) s <- paste0(s, " Coefficients", coef_txt, ".")
+  if (isTRUE(info$is_cumulative) && exponentiate) {
+    s <- paste0(s, " Odds ratios above 1 indicate higher odds of a higher rating.")
+  }
   s
+}
+
+
+# Internal: model-level reporting for mixed models: Nakagawa's marginal and
+# conditional R squared (performance::r2_nakagawa), the ICC
+# (performance::icc), random-effect SDs and correlations with Wald intervals
+# (parameters::model_parameters(effects = "random")), and the number of
+# observations and clusters. Each part is dropped silently when the package
+# cannot compute it for the model class.
+.mixed_summary_sentences <- function(model, info) {
+  if (!isTRUE(info$has_random)) {
+    return(character(0))
+  }
+  out <- character(0)
+  nobs <- tryCatch(insight::n_obs(model), error = function(e) NA)
+  ng <- tryCatch(as.data.frame(insight::n_grouplevels(model)), error = function(e) NULL)
+  if (!is.na(nobs)) {
+    grp <- if (!is.null(ng) && nrow(ng) > 0L) {
+      paste0(
+        " from ", paste0(ng$N_levels, " levels of \\textit{", latex_escape(ng$Group), "}", collapse = " and ")
+      )
+    } else {
+      ""
+    }
+    out <- c(out, paste0("The model was based on ", nobs, " observations", grp, "."))
+  }
+  # performance warns and returns NA for singular fits; those parts are dropped.
+  quiet <- function(expr) {
+    out <- NULL
+    utils::capture.output(utils::capture.output(
+      out <- tryCatch(suppressWarnings(suppressMessages(as.data.frame(expr))), error = function(e) NULL),
+      type = "message"
+    ))
+    out
+  }
+  r2 <- quiet(performance::r2_nakagawa(model))
+  icc <- quiet(performance::icc(model))
+  fit_txt <- character(0)
+  if (!is.null(r2) && all(c("R2_marginal", "R2_conditional") %in% names(r2)) &&
+      !anyNA(c(r2$R2_marginal[[1]], r2$R2_conditional[[1]]))) {
+    fit_txt <- c(fit_txt, paste0(
+      "marginal $R^2$ = ", .fmt_bounded(r2$R2_marginal[[1]]),
+      " and conditional $R^2$ = ", .fmt_bounded(r2$R2_conditional[[1]]),
+      " (Nakagawa's method)"
+    ))
+  }
+  if (!is.null(icc) && "ICC_adjusted" %in% names(icc) && !is.na(icc$ICC_adjusted[[1]])) {
+    fit_txt <- c(fit_txt, paste0("an adjusted intraclass correlation of ", .fmt_bounded(icc$ICC_adjusted[[1]])))
+  }
+  if (length(fit_txt)) {
+    out <- c(out, paste0("The model had ", paste(fit_txt, collapse = " and "), "."))
+  }
+  rp <- quiet(parameters::model_parameters(model, effects = "random"))
+  if (!is.null(rp) && nrow(rp) > 0L && "Coefficient" %in% names(rp)) {
+    one <- vapply(seq_len(nrow(rp)), function(i) {
+      nm <- gsub("~", " and ", sub("^(SD|Cor) \\((.*)\\)$", "\\2", rp$Parameter[[i]]), fixed = TRUE)
+      grp <- if ("Group" %in% names(rp)) as.character(rp$Group[[i]]) else ""
+      kind <- if (startsWith(rp$Parameter[[i]], "Cor")) "correlation" else "SD"
+      if (identical(grp, "Residual") || identical(nm, "Observations")) {
+        nm <- "residual"
+        grp <- ""
+      }
+      ci <- if (all(c("CI_low", "CI_high") %in% names(rp)) && !anyNA(c(rp$CI_low[[i]], rp$CI_high[[i]]))) {
+        paste0(", 95\\% CI $[", .fmt_num(rp$CI_low[[i]]), ", ", .fmt_num(rp$CI_high[[i]]), "]$")
+      } else {
+        ""
+      }
+      paste0(
+        kind, " ", if (identical(nm, "residual")) "of the residuals" else latex_escape(nm),
+        if (nzchar(grp) && !is.na(grp)) paste0(" (", latex_escape(grp), ")") else "",
+        " = ", .fmt_num(rp$Coefficient[[i]]), ci
+      )
+    }, character(1))
+    out <- c(out, paste0("The random effects had ", paste(one, collapse = "; "), "."))
+  }
+  out
 }
 
 
 # Internal: shared workhorse for reportGLMM()/reportCLMM().
 .report_mixed <- function(model, dv, info, exponentiate, include_intercept,
                           conf_level, alpha, write_to_clipboard, sink_to,
-                          omnibus = TRUE) {
+                          omnibus = TRUE, coefficients = TRUE) {
   ci_method <- .coef_ci_method(model, info)
   eff <- .mixed_fixed_effects(
     model,
@@ -1866,7 +1979,8 @@ print.colley_recommendation <- function(x, ...) {
     "\\exp(b)"
   }
   label_map <- .coef_label_map(model)
-  intro <- .report_intro(info, dv_tex, omni, label, exponentiate, ci_method, labelled = !is.null(label_map))
+  intro <- .report_intro(info, dv_tex, omni, label, exponentiate, ci_method, labelled = !is.null(label_map) && isTRUE(attr(label_map, "has_factor")),
+    coefficients = coefficients)
 
   if (nrow(eff) == 0L && (is.null(omni) || nrow(omni) == 0L)) {
     intro <- paste0("A ", info$kind, " was fitted for ", dv_tex, ". No fixed-effect terms were available to report.")
@@ -1878,6 +1992,15 @@ print.colley_recommendation <- function(x, ...) {
 
   ci_pct <- format(round(conf_level * 100))
   sentences <- .omnibus_sentences(omni, dv_tex, alpha)
+  if (!isTRUE(coefficients)) {
+    # Omnibus tests only, plus the slopes of numeric covariates (no factor
+    # contrasts: those come from adjusted post hoc comparisons).
+    mf <- .model_frame(model)
+    is_slope <- vapply(gsub("`", "", eff$Parameter), function(v) {
+      !is.null(mf) && v %in% names(mf) && is.numeric(mf[[v]]) && is.null(dim(mf[[v]]))
+    }, logical(1))
+    eff <- eff[is_slope, , drop = FALSE]
+  }
   for (i in seq_len(nrow(eff))) {
     row <- eff[i, ]
     est <- .fmt_num(row$Coefficient)
@@ -1913,7 +2036,7 @@ print.colley_recommendation <- function(x, ...) {
     sentences <- c(sentences, sentence)
   }
 
-  all_sentences <- c(intro, sentences)
+  all_sentences <- c(intro, sentences, .mixed_summary_sentences(model, info))
   for (s in all_sentences) message(s)
   if (write_to_clipboard) .write_clipboard(paste(all_sentences, collapse = " "))
   if (!is.null(sink_to)) .write_tex(all_sentences, sink_to)
@@ -1976,6 +2099,14 @@ print.colley_recommendation <- function(x, ...) {
 #' @param omnibus Logical. Report the Type III omnibus test of every model term
 #'   before the coefficients. Default \code{TRUE}; needs \pkg{lmerTest} (linear
 #'   mixed models) or \pkg{emmeans} (all other models).
+#' @param alpha Significance level used for "was significant" in the sentences.
+#'   Default 0.05.
+#' @param coefficients Logical. Report one sentence per fixed-effect
+#'   coefficient. Default \code{TRUE}; these are unadjusted tests, and factor
+#'   coefficients are contrasts against the reference level, not pairwise
+#'   comparisons. \code{FALSE} keeps the omnibus tests and the slopes of numeric
+#'   covariates; [fit_recommended()] uses it and writes the pairwise sentences
+#'   from its multiplicity-adjusted post hoc contrasts instead.
 #'
 #' @return Invisibly returns the reported sentence(s) as a character vector; the
 #'   text is also emitted via \code{message()}.
@@ -1991,9 +2122,11 @@ print.colley_recommendation <- function(x, ...) {
 #' }
 reportGLMM <- function(model, dv = "Testdependentvariable", exponentiate = "auto",
                        include_intercept = FALSE, conf_level = 0.95,
-                       write_to_clipboard = FALSE, sink_to = NULL, omnibus = TRUE) {
+                       write_to_clipboard = FALSE, sink_to = NULL, omnibus = TRUE,
+                       alpha = 0.05, coefficients = TRUE) {
   not_empty(model)
   not_empty(dv)
+  .check_alpha(alpha)
   if (!requireNamespace("parameters", quietly = TRUE)) {
     stop("Package 'parameters' is required for reportGLMM(). Please install it.", call. = FALSE)
   }
@@ -2004,8 +2137,8 @@ reportGLMM <- function(model, dv = "Testdependentvariable", exponentiate = "auto
   .report_mixed(
     model = model, dv = dv, info = info, exponentiate = exp,
     include_intercept = include_intercept, conf_level = conf_level,
-    alpha = 0.05, write_to_clipboard = write_to_clipboard, sink_to = sink_to,
-    omnibus = omnibus
+    alpha = alpha, write_to_clipboard = write_to_clipboard, sink_to = sink_to,
+    omnibus = omnibus, coefficients = coefficients
   )
 }
 
@@ -2032,6 +2165,14 @@ reportGLMM <- function(model, dv = "Testdependentvariable", exponentiate = "auto
 #' @param sink_to Optional path of a \code{.tex} file to write the sentences to.
 #' @param omnibus Logical. Report the Type III omnibus test of every model term
 #'   before the coefficients. Default \code{TRUE}; needs \pkg{emmeans}.
+#' @param alpha Significance level used for "was significant" in the sentences.
+#'   Default 0.05.
+#' @param coefficients Logical. Report one sentence per fixed-effect
+#'   coefficient. Default \code{TRUE}; these are unadjusted tests, and factor
+#'   coefficients are contrasts against the reference level, not pairwise
+#'   comparisons. \code{FALSE} keeps the omnibus tests and the slopes of numeric
+#'   covariates; [fit_recommended()] uses it and writes the pairwise sentences
+#'   from its multiplicity-adjusted post hoc contrasts instead.
 #'
 #' @details Only the location coefficients are reported: the thresholds
 #'   (cut-points, including the \code{threshold.1}/\code{spacing} parameters of
@@ -2053,9 +2194,11 @@ reportGLMM <- function(model, dv = "Testdependentvariable", exponentiate = "auto
 #' }
 reportCLMM <- function(model, dv = "Testdependentvariable", exponentiate = "auto",
                        conf_level = 0.95,
-                       write_to_clipboard = FALSE, sink_to = NULL, omnibus = TRUE) {
+                       write_to_clipboard = FALSE, sink_to = NULL, omnibus = TRUE,
+                       alpha = 0.05, coefficients = TRUE) {
   not_empty(model)
   not_empty(dv)
+  .check_alpha(alpha)
   if (!inherits(model, c("clmm", "clm", "clmm2"))) {
     stop(
       "reportCLMM() expects an ordinal::clmm or ordinal::clm model; ",
@@ -2074,7 +2217,7 @@ reportCLMM <- function(model, dv = "Testdependentvariable", exponentiate = "auto
   .report_mixed(
     model = model, dv = dv, info = info, exponentiate = exp,
     include_intercept = FALSE, conf_level = conf_level,
-    alpha = 0.05, write_to_clipboard = write_to_clipboard, sink_to = sink_to,
-    omnibus = omnibus
+    alpha = alpha, write_to_clipboard = write_to_clipboard, sink_to = sink_to,
+    omnibus = omnibus, coefficients = coefficients
   )
 }

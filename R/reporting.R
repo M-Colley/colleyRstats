@@ -37,7 +37,7 @@
 # `alternative = "greater"`, i.e. a one-sided interval whose upper bound is
 # always 1.00; labelling that "95% CI" misstates it, so a two-sided interval is
 # requested explicitly.
-.eta2p_text <- function(f, df, df_error) {
+.eta2p_text <- function(f, df, df_error, aligned_ranks = FALSE) {
   if (is.null(f) || length(f) == 0 || any(is.na(c(f, df, df_error))) ||
       !all(is.finite(c(f, df, df_error)))) {
     return("")
@@ -60,12 +60,18 @@
       .fmt_bounded(es$CI_high), "]"
     )
   }
+  # An ART F test is a test on aligned ranks, so its partial eta squared
+  # describes the aligned ranks, not the raw scores.
+  if (isTRUE(aligned_ranks)) {
+    out <- paste0(out, ", computed on aligned ranks")
+  }
   out
 }
 
 
 #' Generate the Latex-text based on the NPAV by Lüpsen (see \url{https://www.uni-koeln.de/~luepsen/R/}).
-#' Only significant main and interaction effects are reported.
+#' Every main and interaction effect is reported, one sentence per term with
+#' its statistics (see `only_significant`).
 #' P-values are rounded for the third digit and partial eta squared values,
 #' with a two-sided 95% confidence interval, are provided when possible.
 #' A term is reported as an interaction when its name contains \code{":"}.
@@ -84,6 +90,10 @@
 #' @param write_to_clipboard whether to write to the clipboard
 #' @param sink_to optional path of a \code{.tex} file to write the sentences to,
 #'   so a manuscript can \code{\\input{}} them
+#' @param only_significant if `FALSE` (default) non-significant terms are
+#'   reported too ("found no significant main effect of ..." with F, df, p and
+#'   effect size); `TRUE` reports significant terms only (the behaviour up to
+#'   version 0.3.2).
 #'
 #' @return Invisibly returns the reported sentence(s) as a character vector;
 #'   the text is also emitted via \code{message()}.
@@ -99,7 +109,8 @@
 #' rownames(model) <- c("Video", "gesture:eHMI", "Residuals")
 #' reportNPAV(model, dv = "mental workload")
 
-reportNPAV <- function(model, dv = "Testdependentvariable", write_to_clipboard = FALSE, sink_to = NULL) {
+reportNPAV <- function(model, dv = "Testdependentvariable", write_to_clipboard = FALSE, sink_to = NULL,
+                       only_significant = FALSE) {
   .Deprecated(
     "reportART",
     msg = paste(
@@ -114,7 +125,7 @@ reportNPAV <- function(model, dv = "Testdependentvariable", write_to_clipboard =
   if ("Pr(>F)" %!in% colnames(model)) {
     message(paste0("No column ``Pr(>F)'' was found. reportNPAV() expects the ANOVA table produced by np.anova(); consider reportART() with ARTool instead."))
   } else {
-    if (!any(model$`Pr(>F)` < 0.05, na.rm = TRUE)) {
+    if (only_significant && !any(model$`Pr(>F)` < 0.05, na.rm = TRUE)) {
       no_effect_msg <- paste0("The NPAV found no significant effects on ", dv_tex, ". ")
       message(no_effect_msg)
       if (write_to_clipboard) {
@@ -136,7 +147,8 @@ reportNPAV <- function(model, dv = "Testdependentvariable", write_to_clipboard =
 
       for (i in seq_along(model$`Pr(>F)`)) {
         # Residuals have NA therefore, we need this double-check
-        if (!is.na(model$`Pr(>F)`[i]) && model$`Pr(>F)`[i] < 0.05) {
+        if (!is.na(model$`Pr(>F)`[i]) && (model$`Pr(>F)`[i] < 0.05 || !only_significant)) {
+          is_sig <- model$`Pr(>F)`[i] < 0.05
           Fvalue <- model$`F value`[i] # raw value; rounded only for display
           numeratordf <- model$Df[i]
 
@@ -155,7 +167,8 @@ reportNPAV <- function(model, dv = "Testdependentvariable", write_to_clipboard =
 
           effect_type <- if (.term_is_interaction(model$descriptions[i])) "interaction" else "main"
           stringtowrite <- paste0(
-            "The NPAV found a significant ", effect_type, " effect of ",
+            if (is_sig) "The NPAV found a significant " else "The NPAV found no significant ",
+            effect_type, " effect of ",
             .term_label(model$descriptions[i]), " on ", dv_tex,
             " (\\F{", .fmt_df(numeratordf), "}{", .fmt_df(denominatordf), "}{",
             .fmt_num(Fvalue), "}, ", pValue
@@ -188,10 +201,14 @@ reportNPAV <- function(model, dv = "Testdependentvariable", write_to_clipboard =
 
 
 #' Generate the Latex-text based on the ARTool (see \url{https://github.com/mjskay/ARTool}). The ART result must be piped into an anova().
-#' Only significant main and interaction effects are reported.
+#' Every main and interaction effect is reported, one sentence per term with F,
+#' df and p (see `only_significant`).
 #' P-values are rounded for the third digit. Each effect is accompanied by its
 #' partial eta squared, derived from the F statistic and its degrees of freedom
-#' with [effectsize::F_to_eta2()], and a two-sided 95% confidence interval.
+#' with [effectsize::F_to_eta2()], and a two-sided 95% confidence interval. The
+#' effect size is labelled "computed on aligned ranks": the F test of an ART
+#' model is a test on aligned ranks, so the value does not describe the raw
+#' scores.
 #' A term is reported as an interaction when its name contains \code{":"}; each
 #' factor name is rendered as a \code{\\Name} macro only when that is a safe new
 #' LaTeX command, and as escaped text otherwise.
@@ -207,6 +224,10 @@ reportNPAV <- function(model, dv = "Testdependentvariable", write_to_clipboard =
 #' @param write_to_clipboard whether to write to the clipboard
 #' @param sink_to optional path of a \code{.tex} file to write the sentences to,
 #'   so a manuscript can \code{\\input{}} them
+#' @param only_significant if `FALSE` (default) non-significant terms are
+#'   reported too ("found no significant main effect of ..." with F, df, p and
+#'   partial eta squared); `TRUE` reports significant terms only (the behaviour
+#'   up to version 0.3.2).
 #'
 #' @return Invisibly returns the reported sentence(s) as a character vector;
 #'   the text is also emitted via \code{message()}.
@@ -235,7 +256,8 @@ reportNPAV <- function(model, dv = "Testdependentvariable", write_to_clipboard =
 #'   reportART(model_anova, dv = "mental demand")
 #' }
 #' }
-reportART <- function(model, dv = "Testdependentvariable", write_to_clipboard = FALSE, sink_to = NULL) {
+reportART <- function(model, dv = "Testdependentvariable", write_to_clipboard = FALSE, sink_to = NULL,
+                      only_significant = FALSE) {
   # Check that the model and dependent variable are not empty
   not_empty(model)
   not_empty(dv)
@@ -246,7 +268,7 @@ reportART <- function(model, dv = "Testdependentvariable", write_to_clipboard = 
     message(paste0("No column ``Pr(>F)'' was found."))
   } else {
     # Check if any p-values are significant
-    if (!any(model$`Pr(>F)` < 0.05, na.rm = TRUE)) {
+    if (only_significant && !any(model$`Pr(>F)` < 0.05, na.rm = TRUE)) {
       message_to_write <- paste0("The ART found no significant effects on ", dv_tex, ". ")
       message(message_to_write)
       if (write_to_clipboard) {
@@ -278,7 +300,8 @@ reportART <- function(model, dv = "Testdependentvariable", write_to_clipboard = 
       Fvalues <- .f_values(model)
 
       for (i in seq_along(model$`Pr(>F)`)) {
-        if (!is.na(model$`Pr(>F)`[i]) && model$`Pr(>F)`[i] < 0.05) {
+        if (!is.na(model$`Pr(>F)`[i]) && (model$`Pr(>F)`[i] < 0.05 || !only_significant)) {
+          is_sig <- model$`Pr(>F)`[i] < 0.05
           # Raw values; rounding happens only at display time so the effect
           # size below is computed from the unrounded F statistic.
           Fvalue <- if (is.null(Fvalues)) NA_real_ else Fvalues[i]
@@ -288,12 +311,12 @@ reportART <- function(model, dv = "Testdependentvariable", write_to_clipboard = 
 
           # Partial eta squared with a two-sided 95% CI via
           # effectsize::F_to_eta2() (see .eta2p_text()).
-          effect_size_text <- .eta2p_text(Fvalue, numeratordf, denominatordf)
+          effect_size_text <- .eta2p_text(Fvalue, numeratordf, denominatordf, aligned_ranks = TRUE)
 
           # An interaction is a term whose raw name contains ":".
           effect_type <- if (.term_is_interaction(model$descriptions[i])) "interaction" else "main"
           stringtowrite <- paste0(
-            "The ART found a significant ",
+            if (is_sig) "The ART found a significant " else "The ART found no significant ",
             effect_type,
             " effect of ",
             .term_label(model$descriptions[i]),
@@ -376,13 +399,124 @@ reportART <- function(model, dv = "Testdependentvariable", write_to_clipboard = 
 }
 
 
+# Internal: the relative treatment effects (RTE) of an nparLD fit with a
+# two-sided confidence interval, as a data frame (label, rte, se, low, high), or
+# NULL when the object carries none.
+#
+# nparLD >= 2.3.0 stores them in `$effects`, one row per factor-level
+# combination, with the factor columns first and `RTE` and `Std.Error` among the
+# others; its default `CI.method = "logit"` and `alpha` are recorded in
+# `$.internal`. Older versions return `$RTE` (and `$Conf.Int` with the
+# bounds). A missing interval is computed as in Noguchi et al. (2012): on the
+# logit scale, logit(RTE) +/- z * SE / (RTE * (1 - RTE)), unless the fit used
+# the normal method.
+.nparld_rte <- function(model) {
+  if (!is.list(model)) {
+    return(NULL)
+  }
+  as_df <- function(x) if (is.null(x)) NULL else tryCatch(as.data.frame(x), error = function(e) NULL)
+  tab <- as_df(model$effects)
+  if (is.null(tab) || !any(grepl("^rte$", tolower(names(tab))))) {
+    tab <- as_df(model$RTE)
+  }
+  if (is.null(tab) || nrow(tab) == 0L) {
+    return(NULL)
+  }
+  nm <- tolower(gsub("[^A-Za-z]", "", names(tab)))
+  col <- function(pattern) {
+    j <- grep(pattern, nm)
+    if (length(j)) j[1] else NA_integer_
+  }
+  j_rte <- match("rte", nm)
+  if (is.na(j_rte)) j_rte <- col("^relativetreatmenteffect|^rte")
+  j_se <- col("^stderror|^se$|^stderr")
+  if (is.na(j_rte)) {
+    return(NULL)
+  }
+  rte <- suppressWarnings(as.numeric(tab[[j_rte]]))
+  se <- if (is.na(j_se)) rep(NA_real_, length(rte)) else suppressWarnings(as.numeric(tab[[j_se]]))
+
+  # labels: the factor columns that precede the counts, else the row names
+  j_stop <- col("^nsubj|^nobs|^lambda|^scoremean|^rankmean")
+  lab_cols <- if (!is.na(j_stop) && j_stop > 1L) seq_len(j_stop - 1L) else integer(0)
+  label <- if (length(lab_cols)) {
+    do.call(paste, c(lapply(lab_cols, function(j) as.character(tab[[j]])), sep = ":"))
+  } else {
+    rn <- rownames(tab)
+    if (is.null(rn)) as.character(seq_along(rte)) else rn
+  }
+
+  alpha <- tryCatch(model$.internal$alpha, error = function(e) NULL)
+  if (is.null(alpha) || !is.numeric(alpha)) alpha <- 0.05
+  method <- tryCatch(model$CI.method, error = function(e) NULL)
+  if (is.null(method)) method <- "logit"
+
+  low <- high <- rep(NA_real_, length(rte))
+  ci_old <- as_df(model$Conf.Int)
+  if (!is.null(ci_old) && nrow(ci_old) == length(rte)) {
+    nmc <- tolower(names(ci_old))
+    jl <- grep("lower|low", nmc)
+    ju <- grep("upper|up", nmc)
+    if (length(jl) && length(ju)) {
+      low <- as.numeric(ci_old[[jl[1]]])
+      high <- as.numeric(ci_old[[ju[1]]])
+    }
+  }
+  need <- is.na(low) | is.na(high)
+  if (any(need) && !all(is.na(se))) {
+    z <- stats::qnorm(1 - alpha / 2)
+    if (identical(method, "logit")) {
+      ok <- need & is.finite(rte) & rte > 0 & rte < 1 & is.finite(se)
+      lg <- stats::qlogis(rte[ok])
+      d <- z * se[ok] / (rte[ok] * (1 - rte[ok]))
+      low[ok] <- stats::plogis(lg - d)
+      high[ok] <- stats::plogis(lg + d)
+    } else {
+      low[need] <- pmax(rte[need] - z * se[need], 0)
+      high[need] <- pmin(rte[need] + z * se[need], 1)
+    }
+  }
+  out <- data.frame(label = label, rte = rte, se = se, low = low, high = high,
+                    stringsAsFactors = FALSE)
+  attr(out, "conf") <- 1 - alpha
+  out
+}
+
+# Internal: the RTE sentence of reportNparLD().
+.nparld_rte_sentence <- function(rte, dv_tex, conf = 0.95) {
+  if (is.null(rte) || nrow(rte) == 0L) {
+    return(character(0))
+  }
+  pct <- paste0(format(round(100 * conf, 1), trim = TRUE), "\\%")
+  items <- vapply(seq_len(nrow(rte)), function(i) {
+    ci <- if (is.na(rte$low[i]) || is.na(rte$high[i])) {
+      ""
+    } else {
+      paste0(", ", pct, " CI: [", .fmt_bounded(rte$low[i]), ", ", .fmt_bounded(rte$high[i]), "]")
+    }
+    paste0(latex_escape(rte$label[i]), ": ", .fmt_bounded(rte$rte[i]), ci)
+  }, character(1))
+  paste0(
+    "The relative treatment effects (RTE; the probability that a random observation of this ",
+    "condition is larger than one drawn from the pooled sample) on ", dv_tex, " were ",
+    paste(items, collapse = "; "), ". "
+  )
+}
+
+
 #' Report the model produced by nparLD. The model provided must be the model generated by the command 'nparLD' \code{\link[nparLD]{nparLD}} (see \url{https://CRAN.R-project.org/package=nparLD}).
 #'
 #' Only significant main and interaction effects of the ANOVA-type statistic
 #' (ATS) are reported, as \eqn{F(df, \infty)}{F(df, Inf)} with the estimated (fractional)
-#' numerator degrees of freedom. P-values are rounded for the third digit. No
-#' effect size is attached: the relative treatment effects 'nparLD' estimates
-#' describe factor-level combinations, not the terms of the ATS table.
+#' numerator degrees of freedom, one sentence per term (see `only_significant`).
+#' P-values are rounded for the third digit. The effect sizes of 'nparLD' are
+#' the relative treatment effects (RTE) of the factor-level combinations, which
+#' describe cells, not the terms of the ATS table; they are reported in a
+#' sentence of their own with a two-sided confidence interval (Noguchi et al.,
+#' 2012; the interval stored by 'nparLD' in older versions, otherwise a logit
+#' Wald interval from the standard error, or a normal one when the fit used
+#' `CI.method = "normal"`). Both the 'nparLD' >= 2.3.0 structure (`$effects`) and
+#' the older one (`$RTE`, `$Conf.Int`) are read.
 #' A term is reported as an interaction when its name contains \code{":"}.
 #' Attention: the independent variables of the formula and the term specifying the participant must be factors (i.e., use as.factor()).
 #'
@@ -395,9 +529,18 @@ reportART <- function(model, dv = "Testdependentvariable", write_to_clipboard = 
 #' @param write_to_clipboard whether to write to the clipboard
 #' @param sink_to optional path of a \code{.tex} file to write the sentences to,
 #'   so a manuscript can \code{\\input{}} them
+#' @param only_significant if `FALSE` (default) non-significant terms are
+#'   reported too, with their statistics; `TRUE` reports significant terms only
+#'   (the behaviour up to version 0.3.2).
+#' @param rte whether to append the sentence with the relative treatment
+#'   effects and their confidence intervals (default `TRUE`).
 #'
 #' @return Invisibly returns the reported sentence(s) as a character vector;
 #'   the text is also emitted via \code{message()}.
+#' @references Noguchi, K., Gel, Y. R., Brunner, E., & Konietschke, F. (2012).
+#'   nparLD: An R software package for the nonparametric analysis of
+#'   longitudinal data in factorial experiments. \emph{Journal of Statistical
+#'   Software}, 50(12), 1--23.
 #' @export
 #'
 #' @examples \donttest{
@@ -418,15 +561,21 @@ reportART <- function(model, dv = "Testdependentvariable", write_to_clipboard = 
 #'   reportNparLD(model, dv = "TLX1")
 #' }
 #' }
-reportNparLD <- function(model, dv = "Testdependentvariable", write_to_clipboard = FALSE, sink_to = NULL) {
+reportNparLD <- function(model, dv = "Testdependentvariable", write_to_clipboard = FALSE, sink_to = NULL,
+                         only_significant = FALSE, rte = TRUE) {
   not_empty(model)
   not_empty(dv)
   dv_tex <- latex_escape(dv)
 
+  # relative treatment effects first: the ANOVA-type table below replaces `model`
+  rte_tab <- if (isTRUE(rte)) .nparld_rte(model) else NULL
+  rte_conf <- if (is.null(rte_tab)) 0.95 else attr(rte_tab, "conf")
+  if (is.null(rte_conf)) rte_conf <- 0.95
+
   # first retrieve relevant subset
   model <- .nparld_anova_table(model)
 
-  if (!any(model$`p-value` < 0.05, na.rm = TRUE)) {
+  if (only_significant && !any(model$`p-value` < 0.05, na.rm = TRUE)) {
     no_effect_msg <- paste0("The nparLD analysis found no significant effects on ", dv_tex, ". ")
     message(no_effect_msg)
     if (write_to_clipboard) {
@@ -449,7 +598,8 @@ reportNparLD <- function(model, dv = "Testdependentvariable", write_to_clipboard
 
   for (i in seq_along(model$`p-value`)) {
     # Residuals have NA therefore we need this double check
-    if (!is.na(model$`p-value`[i]) && model$`p-value`[i] < 0.05) {
+    if (!is.na(model$`p-value`[i]) && (model$`p-value`[i] < 0.05 || !only_significant)) {
+      is_sig <- model$`p-value`[i] < 0.05
       Fvalue <- .fmt_num(model$`Statistic`[i])
       # The ATS numerator df is estimated from the data and is fractional
       # (e.g. 1.906913); rounding it to an integer misreports the test.
@@ -462,17 +612,24 @@ reportNparLD <- function(model, dv = "Testdependentvariable", write_to_clipboard
       # bare: "{$\infty$}" nested math mode and did not compile.
       effect_type <- if (.term_is_interaction(model$descriptions[i])) "interaction" else "main"
       stringtowrite <- paste0(
-        "The nparLD analysis found a significant ", effect_type, " effect of ",
+        if (is_sig) "The nparLD analysis found a significant " else "The nparLD analysis found no significant ",
+        effect_type, " effect of ",
         .term_label(model$descriptions[i]), " on ", dv_tex,
         " (\\F{", numeratordf, "}{\\infty}{", Fvalue, "}, ", pValue, "). "
       )
 
-      # No effect size is attached: nparLD's relative treatment effects belong
-      # to factor-level combinations, not to a term of the ANOVA-type table.
-
       message(stringtowrite)
       sentences <- c(sentences, stringtowrite)
     }
+  }
+
+  # The effect sizes of nparLD are the relative treatment effects of the
+  # factor-level combinations, not of the terms of the ATS table, so they are
+  # reported in a sentence of their own.
+  rte_sentence <- .nparld_rte_sentence(rte_tab, dv_tex, rte_conf)
+  if (length(rte_sentence) > 0) {
+    message(rte_sentence)
+    sentences <- c(sentences, rte_sentence)
   }
 
   if (write_to_clipboard && length(sentences) > 0) {
@@ -763,6 +920,15 @@ reportMeanAndSD <- function(data, iv = "testiv", dv = "testdv", sink_to = NULL, 
 #' it is reported as \eqn{BF_{10}} together with the evidence category of
 #' Jeffreys (1961), as classified by [effectsize::interpret_bf()].
 #'
+#' The effect size is followed by its confidence interval. statsExpressions
+#' returns one-sided intervals (upper bound 1) for eta, omega and epsilon
+#' squared and Kendall's W; these are never printed as two-sided intervals. For
+#' an F-based eta or omega squared the two-sided interval is recomputed with
+#' [effectsize::F_to_omega2()] / [effectsize::F_to_eta2()] when that reproduces
+#' the reported estimate; otherwise the one-sided lower bound is printed and
+#' labelled as such. Bootstrap intervals (rank-based tests) are not seeded:
+#' call `set.seed()` (or fix the seed when making the plot) for reproducibility.
+#'
 #' @param p the object returned by ggwithinstats or ggbetweenstats
 #' @param iv the independent variable
 #' @param dv the dependent variable
@@ -829,7 +995,15 @@ reportggstatsplot <- function(p, iv = "independent", dv = "Testdependentvariable
   # a t-test gives Hedges' g, a Wilcoxon a rank-biserial r, a Friedman test
   # Kendall's W. Read the name statsExpressions supplies and render the matching
   # symbol, so the sentence cannot call an unbounded g an "r".
-  effectTex <- .effect_size_tex(stat_col("effectsize"), stats$estimate)
+  # The interval comes from statsExpressions; one-sided intervals are turned
+  # into two-sided ones or labelled (see .effect_ci_text()).
+  f_stat <- if (!is.null(stat_col("df")) && !is.na(stat_col("df"))) stats$statistic else NULL
+  effectTex <- .effect_size_tex(
+    stat_col("effectsize"), stats$estimate,
+    low = stat_col("conf.low"), high = stat_col("conf.high"),
+    conf_level = stat_col("conf.level"),
+    f = f_stat, df = stat_col("df"), df_error = stat_col("df.error")
+  )
   effectPart <- if (nzchar(effectTex)) paste0(", ", effectTex) else ""
 
   # Create String. Method names come from statsExpressions, which uses the
@@ -1252,6 +1426,9 @@ reportggstatsplot <- function(p, iv = "independent", dv = "Testdependentvariable
 #'   within-subjects (`ggwithinstats()`) plot. When given, the descriptives and
 #'   any direction statistic are computed only from participants observed in
 #'   every level of `iv`, one row per participant and level.
+#' @param only_significant if `FALSE` (default) non-significant comparisons are
+#'   reported too, one sentence each with the statistics; `TRUE` reports
+#'   significant comparisons only (the behaviour up to version 0.3.2).
 #'
 #' @return Invisibly returns the reported sentence(s) as a character vector;
 #'   the text is also emitted via \code{message()}.
@@ -1275,7 +1452,8 @@ reportggstatsplot <- function(p, iv = "independent", dv = "Testdependentvariable
 #' )
 #' }
 reportggstatsplotPostHoc <- function(data, p, iv = "testiv", dv = "testdv", label_mappings = NULL, sink_to = NULL,
-                                     descriptives = c("auto", "mean", "median", "trimmed"), subject = NULL) {
+                                     descriptives = c("auto", "mean", "median", "trimmed"), subject = NULL,
+                                     only_significant = FALSE) {
   # Asserts to ensure non-empty inputs
   not_empty(data)
   not_empty(p)
@@ -1324,7 +1502,7 @@ reportggstatsplotPostHoc <- function(data, p, iv = "testiv", dv = "testdv", labe
   test_col <- if ("test" %in% names(stats)) stats$test else NULL
   adjust_col <- if ("p.adjust.method" %in% names(stats)) stats$p.adjust.method else NULL
 
-  if (!any(stats$p.value < 0.05, na.rm = TRUE)) {
+  if (only_significant && !any(stats$p.value < 0.05, na.rm = TRUE)) {
     # Written to sink_to as well: returning early used to leave whatever an
     # earlier run had written there, so a manuscript could keep reporting a
     # significant difference that no longer exists.
@@ -1391,7 +1569,8 @@ reportggstatsplotPostHoc <- function(data, p, iv = "testiv", dv = "testdv", labe
   sentences <- character(0)
 
   for (i in seq_along(stats$p.value)) {
-    if (!is.na(stats$p.value[i]) && stats$p.value[i] < 0.05) {
+    if (!is.na(stats$p.value[i]) && (stats$p.value[i] < 0.05 || !only_significant)) {
+      is_sig <- stats$p.value[i] < 0.05
       # Format p-value. A table that explicitly reports "None" as its
       # correction carries raw p-values, which must not be labelled p_adj; an
       # absent column says nothing either way, so p_adj stays the default.
@@ -1443,7 +1622,13 @@ reportggstatsplotPostHoc <- function(data, p, iv = "testiv", dv = "testdv", labe
         scores[[firstCondition]] - scores[[secondCondition]]
       }
 
-      sentence <- if (is.na(diff) || diff == 0) {
+      sentence <- if (!is_sig) {
+        paste0(
+          .posthoc_test_phrase(test_col[i], rowAdjust), " found no significant difference for ",
+          dv_tex, " between ", firstLabel, firstStats, ") and ", secondLabel, secondStats,
+          "; ", pValue, "). "
+        )
+      } else if (is.na(diff) || diff == 0) {
         warning(
           "The direction of the difference between '", firstCondition, "' and '",
           secondCondition, "' could not be determined from `data`; it is ",

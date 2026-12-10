@@ -89,7 +89,7 @@ test_that("reportART reports no significant effects when appropriate", {
   )
 
   expect_message(
-    reportART(model, dv = "mental demand"),
+    reportART(model, dv = "mental demand", only_significant = TRUE),
     "no significant effects on mental demand"
   )
 })
@@ -438,7 +438,7 @@ test_that("reportggstatsplotPostHoc names the test when nothing is significant",
   expect_message(
     reportggstatsplotPostHoc(
       df, fake_pwc_plot("Dunn", "Holm", p.value = 0.9),
-      iv = "grp", dv = "val"
+      iv = "grp", dv = "val", only_significant = TRUE
     ),
     "Dunn post-hoc test \\(Holm-adjusted\\) found no significant differences"
   )
@@ -1158,7 +1158,7 @@ test_that("reportNparLD writes a compilable F(df, infinity) with the fractional 
   ats_df <- as.data.frame(colleyRstats:::.nparld_anova_table(model))$df[1]
   expect_false(ats_df == round(ats_df))
 
-  result <- suppressMessages(reportNparLD(model, dv = "tlx_mental"))
+  result <- suppressMessages(reportNparLD(model, dv = "tlx_mental", rte = FALSE))
   # was "\F{2}{$\infty$}{...}": a rounded df, and nested math inside \F
   expect_match(result, paste0("\\F{", round(ats_df, 2), "}{\\infty}{"), fixed = TRUE)
   expect_false(grepl("$\\infty$", result, fixed = TRUE))
@@ -1172,7 +1172,7 @@ test_that("reportNparLD escapes the dv in its no-effects message", {
   ))
   rownames(model$ANOVA.test) <- "Time"
   expect_message(
-    reportNparLD(model, dv = "tlx_mental"),
+    reportNparLD(model, dv = "tlx_mental", only_significant = TRUE),
     "no significant effects on tlx\\\\_mental"
   )
 })
@@ -1296,7 +1296,7 @@ test_that("reportggstatsplotPostHoc overwrites sink_to when nothing is significa
 
   result <- suppressMessages(reportggstatsplotPostHoc(
     df, fake_pwc_plot("Games-Howell", "Holm", p.value = 0.4),
-    iv = "grp", dv = "val", sink_to = path
+    iv = "grp", dv = "val", sink_to = path, only_significant = TRUE
   ))
   expect_equal(readLines(path), result)
   expect_match(result, "found no significant differences for val")
@@ -1351,7 +1351,7 @@ test_that("reportggstatsplotPostHoc describes Yuen's test with trimmed means", {
     score = c(stats::rnorm(20), stats::rnorm(20, 0.8), stats::rnorm(20, 1.6))
   )
   plt <- ggstatsplot::ggbetweenstats(df, condition, score, type = "robust")
-  result <- suppressMessages(reportggstatsplotPostHoc(df, plt, iv = "condition", dv = "score"))
+  result <- suppressMessages(reportggstatsplotPostHoc(df, plt, iv = "condition", dv = "score", only_significant = TRUE))
 
   trimmed_c <- mean(df$score[df$condition == "C"], trim = 0.2)
   expect_match(result, "^A Yuen's trimmed means post-hoc test")

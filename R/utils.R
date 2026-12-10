@@ -481,7 +481,72 @@ expand_latex_macros <- function(x) {
 # Unrecognised names are printed verbatim rather than guessed at. The robust
 # tests in particular return long descriptive names ("Explanatory measure of
 # effect size") that already read as English.
-.effect_size_tex <- function(name, value, digits = 2) {
+.effect_size_tex <- function(name, value, digits = 2, low = NULL, high = NULL,
+                             conf_level = 0.95, f = NULL, df = NULL, df_error = NULL) {
+  base <- .effect_size_tex_point(name, value, digits)
+  if (!nzchar(base)) {
+    return(base)
+  }
+  paste0(base, .effect_ci_text(name, value, low, high, conf_level, f, df, df_error, digits))
+}
+
+# Internal: the confidence interval that follows an effect size, always
+# two-sided or explicitly labelled.
+#
+# statsExpressions returns one-sided intervals (upper bound fixed at 1) for the
+# eta, omega and epsilon squared and Kendall's W of its ANOVA-type and rank
+# tests (effectsize's default `alternative = "greater"`); printing such a
+# bound as "95% CI: [low, 1.00]" misstates it. For an F-based eta or omega
+# squared the two-sided interval is recomputed with effectsize::F_to_*(...,
+# alternative = "two.sided") from the test's F and df, provided that reproduces
+# the reported point estimate; otherwise (and for the rank-based coefficients)
+# the one-sided lower bound is printed and named as such.
+.effect_ci_text <- function(name, value, low, high, conf_level = 0.95,
+                            f = NULL, df = NULL, df_error = NULL, digits = 2) {
+  num <- function(x) if (is.null(x) || length(x) == 0L) NA_real_ else suppressWarnings(as.numeric(x)[1])
+  est <- num(value)
+  lo <- num(low)
+  hi <- num(high)
+  cl <- num(conf_level)
+  if (is.na(cl)) cl <- 0.95
+  if (is.na(lo) || is.na(hi)) {
+    return("")
+  }
+  key <- tolower(if (is.null(name) || length(name) == 0L || is.na(name[1])) "" else as.character(name)[1])
+  pct <- paste0(format(round(100 * cl, 1), trim = TRUE), "\\%")
+  squared_or_w <- grepl("eta2|omega2|epsilon2|kendall's w|cramer|cohen's w|pearson's c", key)
+  bounded <- squared_or_w || grepl("rank biserial", key, fixed = TRUE)
+  fmt <- if (bounded) .fmt_bounded else .fmt_num
+
+  if (squared_or_w && is.finite(hi) && hi >= 1 - 1e-8) {
+    # one-sided interval
+    fn <- if (grepl("omega2", key)) {
+      effectsize::F_to_omega2
+    } else if (grepl("eta2", key)) {
+      effectsize::F_to_eta2
+    } else {
+      NULL
+    }
+    fv <- num(f)
+    d1 <- num(df)
+    d2 <- num(df_error)
+    if (!is.null(fn) && all(is.finite(c(fv, d1, d2)))) {
+      two <- tryCatch(
+        as.data.frame(fn(f = fv, df = d1, df_error = d2, ci = cl, alternative = "two.sided")),
+        error = function(e) NULL
+      )
+      if (!is.null(two) && all(c("CI_low", "CI_high") %in% names(two)) &&
+          is.finite(est) && abs(two[[1]][1] - est) < 0.005) {
+        return(paste0(", ", pct, " CI: [", fmt(two$CI_low[1], digits), ", ",
+                      fmt(two$CI_high[1], digits), "]"))
+      }
+    }
+    return(paste0(", lower bound of the one-sided ", pct, " CI: ", fmt(lo, digits)))
+  }
+  paste0(", ", pct, " CI: [", fmt(lo, digits), ", ", fmt(hi, digits), "]")
+}
+
+.effect_size_tex_point <- function(name, value, digits = 2) {
   num <- suppressWarnings(as.numeric(value)[1])
   if (length(num) == 0L || is.na(num)) {
     return("")

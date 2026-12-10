@@ -18,7 +18,8 @@ generateMoboPlot2(
   horizontalLinePosY = 0.75,
   horizontalLineDistToText = 0.3,
   fillLabels = NULL,
-  annotationTextSize = 5
+  annotationTextSize = 5,
+  seed = NULL
 )
 
 plot_mobo2(
@@ -34,7 +35,8 @@ plot_mobo2(
   horizontalLinePosY = 0.75,
   horizontalLineDistToText = 0.3,
   fillLabels = NULL,
-  annotationTextSize = 5
+  annotationTextSize = 5,
+  seed = NULL
 )
 }
 \arguments{
@@ -63,6 +65,8 @@ plot_mobo2(
 \item{fillLabels}{An optional named character vector mapping raw factor levels to display labels for the fill/colour legend (e.g. \code{c("value_only" = "Value Only", "llm_only" = "LLM Only")}). If \code{NULL} (default), the original factor levels are used as-is.}
 
 \item{annotationTextSize}{numeric. The font size for embedded text annotations inside the plot (e.g., "Sampling", "Optimization" labels, and the regression equations). Default is \code{5.0}.}
+
+\item{seed}{optional single number making the bootstrap error bars reproducible (see \code{\link[=generateEffectPlot]{generateEffectPlot()}}); \code{NULL} (default) leaves them unseeded.}
 }
 \value{
 A \code{ggplot} object representing the multi-objective optimization plot, ready to be rendered.

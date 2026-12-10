@@ -3,7 +3,8 @@
 \name{reportNPAV}
 \alias{reportNPAV}
 \title{Generate the Latex-text based on the NPAV by Lüpsen (see \url{https://www.uni-koeln.de/~luepsen/R/}).
-Only significant main and interaction effects are reported.
+Every main and interaction effect is reported, one sentence per term with
+its statistics (see \code{only_significant}).
 P-values are rounded for the third digit and partial eta squared values,
 with a two-sided 95\% confidence interval, are provided when possible.
 A term is reported as an interaction when its name contains \code{":"}.
@@ -13,7 +14,8 @@ reportNPAV(
   model,
   dv = "Testdependentvariable",
   write_to_clipboard = FALSE,
-  sink_to = NULL
+  sink_to = NULL,
+  only_significant = FALSE
 )
 }
 \arguments{
@@ -25,6 +27,11 @@ reportNPAV(
 
 \item{sink_to}{optional path of a \code{.tex} file to write the sentences to,
 so a manuscript can \code{\\input{}} them}
+
+\item{only_significant}{if \code{FALSE} (default) non-significant terms are
+reported too ("found no significant main effect of ..." with F, df, p and
+effect size); \code{TRUE} reports significant terms only (the behaviour up to
+version 0.3.2).}
 }
 \value{
 Invisibly returns the reported sentence(s) as a character vector;

@@ -706,9 +706,11 @@ expand_latex_macros <- function(x) {
 #'     \item{\code{dropped_subjects}}{within subjects: the participants left
 #'       out for lacking a condition.}
 #'   }
-#'   For a group with more than 5000 values, Shapiro-Wilk is computed on a
-#'   random sample of 5000 (a warning is emitted), so the result is only
-#'   reproducible with a seed set beforehand.
+#'   For a group with more than 5000 values (the limit of
+#'   [stats::shapiro.test()]), Shapiro-Wilk is computed on 5000 evenly spaced
+#'   values in data order (a warning is emitted). The subset is deterministic,
+#'   so the result is reproducible without a seed (until 0.3.2 it was a
+#'   random sample).
 #' @export
 #' @examples
 #' set.seed(1)
@@ -742,7 +744,8 @@ check_normality_by_group <- function(data, x, y, subject = NULL, p_adjust = "hol
 }
 
 # Internal: Shapiro-Wilk on one vector, or NA when it cannot be run (n < 3 or
-# no variance). Samples 5000 values beyond Shapiro-Wilk's limit.
+# no variance). Beyond Shapiro-Wilk's limit a deterministic, evenly spaced
+# subset of 5000 values is tested, so no seed is needed.
 .shapiro_row <- function(group, values) {
   values <- values[!is.na(values)]
   n <- length(values)
@@ -750,7 +753,7 @@ check_normality_by_group <- function(data, x, y, subject = NULL, p_adjust = "hol
   testable <- n >= 3 && diff(range(values)) >= 1e-10
   W <- p <- NA_real_
   if (testable) {
-    if (n > 5000) values <- sample(values, size = 5000)
+    if (n > 5000) values <- values[unique(round(seq(1, n, length.out = 5000L)))]
     tst <- stats::shapiro.test(values)
     W <- unname(tst$statistic)
     p <- tst$p.value
@@ -761,7 +764,7 @@ check_normality_by_group <- function(data, x, y, subject = NULL, p_adjust = "hol
 
 .normality_result <- function(tests, method, p_adjust, extra = list()) {
   if (any(tests$n > 5000)) {
-    warning("Groups with n > 5000 were tested using a random sample of 5000 observations.", call. = FALSE)
+    warning("Groups with n > 5000 were tested using 5000 evenly spaced observations.", call. = FALSE)
   }
   tests$p_adjusted <- NA_real_
   ok <- tests$testable

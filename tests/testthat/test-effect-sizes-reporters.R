@@ -237,3 +237,37 @@ test_that("D7: reportMeanAndSD offers median/IQR and trimmed descriptives", {
   tr <- suppressMessages(reportMeanAndSD(d, "g", "y", descriptives = "trimmed"))
   expect_match(tr[1], paste0("$M_{t}$=", colleyRstats:::.fmt_num(mean(d$y[1:10], trim = 0.2))), fixed = TRUE)
 })
+
+test_that("D3: the Shapiro-Wilk subset above 5000 values is deterministic", {
+  set.seed(1)
+  df <- data.frame(group = rep("A", 5200), value = stats::rnorm(5200))
+  r1 <- suppressWarnings(check_normality_by_group(df, "group", "value"))
+  set.seed(99)
+  r2 <- suppressWarnings(check_normality_by_group(df, "group", "value"))
+  expect_equal(attr(r1, "tests")$W, attr(r2, "tests")$W)
+  # independent computation on the evenly spaced subset
+  idx <- unique(round(seq(1, 5200, length.out = 5000L)))
+  expect_equal(attr(r1, "tests")$W, unname(stats::shapiro.test(df$value[idx])$statistic))
+})
+
+test_that("D3: seeded bootstrap error bars are reproducible and leave the RNG alone", {
+  skip_if_not_installed("Hmisc")
+  set.seed(3)
+  d <- data.frame(
+    s = factor(rep(c("A", "B"), each = 20)),
+    e = factor(rep(c("H", "S"), times = 20)),
+    y = stats::rnorm(40)
+  )
+  bars <- function(seed) {
+    p <- generateEffectPlot(d, "s", "y", "e", seed = seed)
+    b <- ggplot2::ggplot_build(p)
+    do.call(rbind, lapply(b$data, function(l) if ("ymin" %in% names(l) && "width" %in% names(l)) l[, c("ymin", "ymax")]))
+  }
+  set.seed(10); a <- bars(42)
+  set.seed(11); b <- bars(42)
+  expect_equal(a, b)
+  set.seed(5); s1 <- stats::runif(1)
+  set.seed(5); invisible(bars(42)); s2 <- stats::runif(1)
+  expect_equal(s1, s2)
+  expect_error(generateEffectPlot(d, "s", "y", "e", seed = "a") |> ggplot2::ggplot_build(), "seed")
+})

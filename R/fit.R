@@ -336,6 +336,73 @@
 }
 
 
+# Internal: check the proportional-odds assumption of a cumulative link model.
+# For a CLMM the fixed-effects counterpart (ordinal::clm, same fixed part and
+# data) is fitted, because ordinal::nominal_test() and scale_test() exist only
+# for clm. Returns list(note, violated, nominal, scale); NULL when the check
+# cannot be run.
+.po_check <- function(data, outcome, predictors, interaction, alpha = 0.05) {
+  if (!requireNamespace("ordinal", quietly = TRUE) || length(predictors) == 0L) {
+    return(NULL)
+  }
+  fml <- .fit_formula(outcome, predictors, NULL, interaction = interaction)
+  # nominal_test()/scale_test() refit via update(), which re-evaluates the
+  # call: the data go into it as a value, not as a name that may not resolve.
+  m <- tryCatch(
+    suppressWarnings(do.call(ordinal::clm, list(formula = fml, data = data))),
+    error = function(e) NULL
+  )
+  if (is.null(m)) {
+    return(NULL)
+  }
+  grab <- function(fun) {
+    tab <- tryCatch(suppressWarnings(as.data.frame(fun(m))), error = function(e) NULL)
+    if (is.null(tab)) {
+      return(NULL)
+    }
+    tab <- tab[!rownames(tab) %in% "<none>" & !is.na(tab[["Pr(>Chi)"]]), , drop = FALSE]
+    if (nrow(tab) == 0L) NULL else tab
+  }
+  nom <- grab(ordinal::nominal_test)
+  sca <- grab(ordinal::scale_test)
+  if (is.null(nom) && is.null(sca)) {
+    return(NULL)
+  }
+  bad <- function(tab) if (is.null(tab)) character(0) else rownames(tab)[tab[["Pr(>Chi)"]] < alpha]
+  nom_bad <- bad(nom)
+  sca_bad <- bad(sca)
+  pmin_txt <- function(tab) if (is.null(tab)) "NA" else format.pval(min(tab[["Pr(>Chi)"]]), digits = 2, eps = 0.001)
+  note <- paste0(
+    "The proportional-odds assumption was checked on the fixed-effects cumulative link model ",
+    "(`ordinal::nominal_test` for nominal effects, `ordinal::scale_test` for scale effects): "
+  )
+  note <- if (length(nom_bad) + length(sca_bad) == 0L) {
+    paste0(
+      note, "no term showed evidence of non-proportional odds or of scale effects (smallest p = ",
+      pmin_txt(nom), " and ", pmin_txt(sca), ")."
+    )
+  } else {
+    paste0(
+      note,
+      if (length(nom_bad)) {
+        paste0("evidence of non-proportional odds for ", paste0("`", nom_bad, "`", collapse = ", "), " (p < ", alpha, "). ")
+      } else {
+        ""
+      },
+      if (length(sca_bad)) {
+        paste0("evidence of scale effects for ", paste0("`", sca_bad, "`", collapse = ", "), " (p < ", alpha, "). ")
+      } else {
+        ""
+      },
+      "The proportional-odds model may misdescribe these data; consider a partial proportional-odds ",
+      "model (`ordinal::clm(..., nominal = ~ ", if (length(nom_bad)) nom_bad[[1]] else predictors[[1]],
+      ")`) or a rank-based repeated-measures analysis (nparLD)."
+    )
+  }
+  list(note = note, violated = length(nom_bad) + length(sca_bad) > 0L, nominal = nom, scale = sca)
+}
+
+
 # Internal: validate a significance level.
 .check_alpha <- function(alpha) {
   if (!is.numeric(alpha) || length(alpha) != 1L || is.na(alpha) || alpha <= 0 || alpha >= 1) {
@@ -1593,6 +1660,14 @@ fit_recommended <- function(data, outcome, predictors = NULL, cluster = NULL,
   rec$methods_tex <- .methods_tex(rec$methods_text)
 
   notes <- fit$notes
+  po <- NULL
+  if (fit$engine %in% c("clmm", "clm")) {
+    po <- .po_check(data, outcome, predictors, interaction, alpha)
+    if (!is.null(po)) {
+      notes <- c(notes, po$note)
+      if (isTRUE(po$violated) && isTRUE(verbose)) message(po$note)
+    }
+  }
   if (isTRUE(fit$singular)) {
     notes <- c(notes, paste0(
       "The final random-effects structure `", gsub("`", "", fit$random, fixed = TRUE),
@@ -1633,6 +1708,7 @@ fit_recommended <- function(data, outcome, predictors = NULL, cluster = NULL,
     methods = methods,
     methods_tex = methods_tex,
     warnings = unique(fit$warnings),
+    proportional_odds = po,
     text = text,
     sentences = c(methods_tex, text)
   )

@@ -1016,3 +1016,35 @@ test_that("fit_recommended passes alpha to the sentences (D9)", {
   expect_match(lax$text[[2]], "was significant")
   expect_error(fit_recommended(d, "score", "cond", cluster = "id", alpha = 2), "between 0 and 1")
 })
+
+test_that("CLMM fits check the proportional-odds assumption (C12)", {
+  skip_if_not_installed("ordinal")
+  skip_if_not_installed("emmeans")
+  d <- make_study()
+  f <- suppressWarnings(suppressMessages(
+    fit_recommended(d, "rating", "cond", cluster = "id", verbose = FALSE)
+  ))
+  skip_if_not(identical(f$engine, "clmm"))
+  expect_match(f$methods, "proportional-odds assumption was checked", fixed = TRUE)
+  m <- do.call(ordinal::clm, list(formula = rating ~ cond, data = f$data))
+  st <- ordinal::scale_test(m)
+  expect_equal(f$proportional_odds$scale[["Pr(>Chi)"]], st[["Pr(>Chi)"]][-1], ignore_attr = TRUE)
+  # Independent computation of the nominal test on a dataset where it is defined.
+  w <- colleyRstats:::.po_check(ordinal::wine, "rating", c("temp", "contact"), FALSE)
+  nt <- ordinal::nominal_test(do.call(ordinal::clm, list(formula = rating ~ temp + contact, data = ordinal::wine)))
+  expect_equal(w$nominal[["Pr(>Chi)"]], nt[["Pr(>Chi)"]][-1], ignore_attr = TRUE)
+
+  # A violation is reported with the remedy: ratings whose spread depends on
+  # the condition.
+  set.seed(8)
+  n <- 120
+  v <- data.frame(id = factor(rep(1:40, 3)), cond = factor(rep(c("A", "B", "C"), each = 40)))
+  v$rating <- ordered(pmin(5, pmax(1, round(3 + c(A = 0, B = 0, C = 0)[as.character(v$cond)] +
+    stats::rnorm(n) * c(A = 0.3, B = 1.5, C = 4)[as.character(v$cond)] + rep(stats::rnorm(40, sd = .3), 3)))))
+  po <- colleyRstats:::.po_check(v, "rating", "cond", TRUE)
+  skip_if(is.null(po))
+  if (po$violated) {
+    expect_match(po$note, "partial proportional-odds", fixed = TRUE)
+    expect_match(po$note, "nparLD", fixed = TRUE)
+  }
+})

@@ -42,6 +42,14 @@
 #'   problem: normal but heteroscedastic data are sent to rank tests). See
 #'   [recommend_test()].
 #'
+#' @section Ordinal outcomes:
+#' The outcome is classified with [classify_outcome()]. A single rating item
+#' (an ordinal outcome) is still analysed here as a metric or rank-based
+#' variable, which can distort effect sizes and error rates (Liddell &
+#' Kruschke, 2018); a warning says so and points to
+#' \code{fit_recommended(..., outcome_type = "ordinal")}, which fits a cumulative
+#' link model. Routing is not changed.
+#'
 #' @return Invisibly returns a list with components \code{plot} (the ggplot),
 #'   \code{methods} (assumption-check sentence), \code{text} (omnibus result),
 #'   \code{posthoc} (post-hoc sentences, or \code{NULL} for two groups), and
@@ -87,6 +95,8 @@ analyze_and_report <- function(data, dv, iv, design = c("between", "within"), yl
     }
   }
 
+  .warn_if_ordinal(data[[dv]], dv)
+
   methods_note <- assumption_methods_text(
     data,
     x = iv, y = dv,
@@ -129,6 +139,26 @@ analyze_and_report <- function(data, dv, iv, design = c("between", "within"), yl
     posthoc = posthoc,
     sentences = sentences
   ))
+}
+
+
+# Internal: a single rating item is ordinal. The ggstatsplot pipeline tests it
+# as a metric variable (t-test, ANOVA) or by ranks, never as an ordinal
+# response (Liddell & Kruschke, 2018); fit_recommended() routes it to a
+# cumulative link model. Routing is unchanged here: this only warns.
+.warn_if_ordinal <- function(y, dv) {
+  type <- tryCatch(suppressMessages(classify_outcome(y)), error = function(e) NA_character_)
+  if (identical(type, "ordinal")) {
+    warning(
+      "`", dv, "` looks like an ordinal rating (few ordered levels). This pipeline tests it as a ",
+      "metric or rank-based variable, which can distort effect sizes and error rates ",
+      "(Liddell & Kruschke, 2018). For an ordinal model use ",
+      "fit_recommended(data, outcome = \"", dv, "\", ..., outcome_type = \"ordinal\") ",
+      "(cumulative link model) and plot_fit() for the figure.",
+      call. = FALSE
+    )
+  }
+  invisible(type)
 }
 
 
@@ -181,7 +211,8 @@ analyze_and_report <- function(data, dv, iv, design = c("between", "within"), yl
 #'   [recommend_test()].
 #'
 #' @details Each dependent variable is analysed on its own complete cases (see
-#'   [analyze_and_report()]), so in a within-subjects design a participant
+#'   [analyze_and_report()], which also warns about each ordinal dependent
+#'   variable and points to \code{fit_recommended(..., outcome_type = "ordinal")}), so in a within-subjects design a participant
 #'   missing one rating is left out of that dependent variable only. The
 #'   \code{p.holm} column corrects the omnibus p-values for the number of
 #'   dependent variables; the per-dv sentences report the uncorrected ones.

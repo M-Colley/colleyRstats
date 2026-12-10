@@ -77,6 +77,16 @@ message naming them; more than one row per participant and condition is an
 error). The methods sentence, the test, the figure and the means quoted in
 the post-hoc sentences therefore all describe the same participants.
 }
+\section{Ordinal outcomes}{
+
+The outcome is classified with \code{\link[=classify_outcome]{classify_outcome()}}. A single rating item
+(an ordinal outcome) is still analysed here as a metric or rank-based
+variable, which can distort effect sizes and error rates (Liddell &
+Kruschke, 2018); a warning says so and points to
+\code{fit_recommended(..., outcome_type = "ordinal")}, which fits a cumulative
+link model. Routing is not changed.
+}
+
 \examples{
 \donttest{
 result <- analyze_and_report(mtcars, dv = "mpg", iv = "cyl")

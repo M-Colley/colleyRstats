@@ -63,7 +63,8 @@ variables, plus -- when \pkg{patchwork} is installed -- a combined figure.
 }
 \details{
 Each dependent variable is analysed on its own complete cases (see
-\code{\link[=analyze_and_report]{analyze_and_report()}}), so in a within-subjects design a participant
+\code{\link[=analyze_and_report]{analyze_and_report()}}, which also warns about each ordinal dependent
+variable and points to \code{fit_recommended(..., outcome_type = "ordinal")}), so in a within-subjects design a participant
 missing one rating is left out of that dependent variable only. The
 \code{p.holm} column corrects the omnibus p-values for the number of
 dependent variables; the per-dv sentences report the uncorrected ones.

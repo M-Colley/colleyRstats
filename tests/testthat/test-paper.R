@@ -578,3 +578,26 @@ test_that("assumption_methods_text states an a priori choice by default (C1)", {
   txt_w <- suppressMessages(assumption_methods_text(d, x = "g", y = "v", subject = "id"))
   expect_match(txt_w, "Greenhouse", fixed = TRUE)
 })
+
+
+test_that("analyze_and_report and report_all warn about ordinal outcomes and leave routing unchanged (C5)", {
+  skip_if_not_installed("ggstatsplot")
+  set.seed(5)
+  d <- data.frame(
+    g = factor(rep(c("A", "B"), each = 25)),
+    item = rep(1:5, length.out = 50),
+    score = rnorm(50)
+  )
+  expect_warning(
+    res <- suppressMessages(analyze_and_report(d, dv = "item", iv = "g")),
+    "outcome_type = \"ordinal\"", fixed = TRUE
+  )
+  expect_s3_class(res$plot, "ggplot")
+  # continuous outcomes do not warn
+  expect_no_warning(suppressMessages(analyze_and_report(d, dv = "score", iv = "g")))
+  # report_all goes through analyze_and_report() for each outcome
+  expect_warning(
+    suppressMessages(report_all(d, dvs = c("item", "score"), iv = "g")),
+    "`item` looks like an ordinal rating"
+  )
+})

@@ -93,6 +93,12 @@
   treatment contrasts against the reference level, and only when the model has
   factor predictors (D6). `reportCLMM()` states that odds ratios above 1 mean
   higher odds of a higher rating (D5).
+- `analyze_and_report()` (and so `report_all()`) classifies each dependent
+  variable with `classify_outcome()` and warns for ordinal outcomes (single
+  rating items): the ggstatsplot pipeline tests them as metric or by ranks,
+  never as ordinal. The warning points to
+  `fit_recommended(..., outcome_type = "ordinal")` and `plot_fit()` (audit C5).
+  Routing and numbers are unchanged.
 - `fit_recommended()` gains `alpha` (D9). Its ART and nparLD sentences keep
   their fixed level.
 - `fit_recommended()` fits the `ordinal::clm` counterpart of CLM/CLMM models

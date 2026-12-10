@@ -22,17 +22,18 @@ test_that("classify_outcome maps common variable shapes to the right scale", {
   expect_identical(classify_outcome(sample(0:1, 50, TRUE)), "binary")
   expect_identical(classify_outcome(c(TRUE, FALSE, NA, TRUE)), "binary")
   expect_identical(classify_outcome(factor(c("a", "b", "c", "a"))), "nominal")
-  # Counts without zeros in a closed range are still counts, but loudly.
-  expect_identical(suppressWarnings(classify_outcome(rpois(50, 5) + 3L)), "count")
+  # Integers without zeros and many levels are not counts.
+  expect_identical(suppressMessages(classify_outcome(rpois(50, 5) + 3L + 0:49)), "continuous")
 })
 
 test_that("classify_outcome respects ordinal_max_levels", {
-  x <- sample(1:10, 100, replace = TRUE) # 10 distinct non-negative integers
-  expect_warning(
+  x <- rep(0:10, 10) # 11 levels, zeros present
+  expect_identical(classify_outcome(x), "ordinal") # 0-10 scale
+  expect_identical(classify_outcome(rep(1:11, 10)), "ordinal") # 1-11 scale
+  expect_message(
     expect_identical(classify_outcome(x, ordinal_max_levels = 7L), "count"),
-    "closed range"
+    "classified as a count"
   )
-  expect_identical(classify_outcome(x, ordinal_max_levels = 12L), "ordinal")
 })
 
 test_that("classify_outcome errors on an unclassifiable input", {
@@ -50,12 +51,15 @@ test_that("bounded rating scores are not silently classified as counts", {
     "NASA-TLX"
   )
 
-  # Whole-number 0-100 scores, summed Likert scales and 1-10 ratings stay
-  # "count" by the rules, but with a warning that names the override.
+  # Whole-number 0-100 scores and summed Likert scales (no zeros) are
+  # continuous, with a message naming the change.
   tlx_whole <- pmin(100, pmax(1, round(50 + rnorm(60, sd = 15))))
-  expect_warning(classify_outcome(tlx_whole), "outcome_type = \"continuous\"")
+  expect_message(
+    expect_identical(classify_outcome(tlx_whole), "continuous"),
+    "no longer imply a count"
+  )
   summed <- rowSums(matrix(sample(1:7, 4 * 60, TRUE), ncol = 4)) # 4 items, 4-28
-  expect_warning(classify_outcome(summed), "closed range without zeros")
+  expect_identical(suppressMessages(classify_outcome(summed)), "continuous")
 
   # A genuine count (zeros present) is still announced, as a message.
   expect_message(
@@ -105,8 +109,10 @@ test_that("recommend_test routes binary and count clustered outcomes to a GLMM",
   expect_identical(rb$reporter, "reportGLMM")
   expect_match(rb$family, "binomial")
 
-  rc <- suppressMessages(recommend_test(d, outcome = "cnt", predictors = "cond", cluster = "id"))
+  rc <- suppressMessages(recommend_test(d, outcome = "cnt", predictors = "cond", cluster = "id", outcome_type = "count"))
   expect_identical(rc$outcome_type, "count")
+  # With 11 or fewer levels, integers alone are never inferred as counts.
+  expect_identical(suppressMessages(recommend_test(d, outcome = "cnt", predictors = "cond", cluster = "id"))$outcome_type, "ordinal")
   expect_identical(rc$model_function, "lme4::glmer")
   expect_match(rc$family, "poisson")
   expect_false(rc$dispersion$overdispersed)
@@ -142,7 +148,7 @@ test_that("recommend_test picks a parametric test when normality holds and rank-
 
 test_that("recommend_test honours an explicit outcome_type override", {
   d <- make_mixed_df()
-  # 'cnt' would auto-classify as count; force it to be treated as continuous
+  # 'cnt' would auto-classify as ordinal; force it to be treated as continuous
   r <- recommend_test(d, outcome = "cnt", predictors = "cond", outcome_type = "continuous")
   expect_identical(r$outcome_type, "continuous")
 })

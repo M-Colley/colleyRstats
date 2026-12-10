@@ -1077,7 +1077,7 @@
 #'   \code{"count"}, \code{"nominal"} to override the classification. Pass it
 #'   when the automatic choice is wrong -- a 1-7 Likert item and a small count
 #'   are genuinely ambiguous from the data alone.
-#' @param ordinal_max_levels Passed to [classify_outcome()]. Default 7.
+#' @param ordinal_max_levels Passed to [classify_outcome()]. Default 11.
 #' @param interaction Logical. With more than one predictor, fit the full
 #'   factorial model (\code{TRUE}, default) or main effects only
 #'   (\code{FALSE}). The aligned rank transform always needs the full model, so
@@ -1148,7 +1148,7 @@ fit_recommended <- function(data, outcome, predictors = NULL, cluster = NULL,
                               "auto", "continuous", "ordinal",
                               "binary", "count", "nominal"
                             ),
-                            ordinal_max_levels = 7L,
+                            ordinal_max_levels = 11L,
                             interaction = TRUE, contrasts = TRUE,
                             adjust = "holm", sink_to = NULL, verbose = TRUE,
                             factors = NULL, random_slopes = NULL) {

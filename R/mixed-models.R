@@ -31,12 +31,13 @@
 #'   \item non-negative whole numbers that are all multiples of 5 within
 #'     \eqn{[0, 100]} (the shape of a raw NASA-TLX subscale or a 0--100 slider
 #'     in steps of 5) \eqn{\rightarrow} \code{"continuous"}, with a message;
-#'   \item any other non-negative whole numbers \eqn{\rightarrow}
-#'     \code{"count"}. This is always announced with a message that says how to
-#'     override it, and the message becomes a \emph{warning} when the values
-#'     lie in a closed range without zeros (\eqn{[1, 100]}) -- the typical
-#'     shape of a summed questionnaire score or a 1--10 rating, which a Poisson
-#'     model would misdescribe;
+#'   \item other non-negative whole numbers containing zeros (more than
+#'     \code{ordinal_max_levels} distinct values) \eqn{\rightarrow}
+#'     \code{"count"}, announced with a message that says how to override it;
+#'   \item other whole numbers without zeros (a summed questionnaire score)
+#'     \eqn{\rightarrow} \code{"continuous"}, with a message. Integer values
+#'     alone never imply a count; pass \code{outcome_type = "count"} for
+#'     counts without zeros;
 #'   \item any other numeric \eqn{\rightarrow} \code{"continuous"}.
 #' }
 #' The heuristics can never be perfect (a 1--7 Likert item and a small count are
@@ -45,7 +46,7 @@
 #'
 #' @param y The outcome vector.
 #' @param ordinal_max_levels Integer. Integer-valued numerics with at most this
-#'   many distinct values are treated as ordinal (Likert-like). Default 7.
+#'   many distinct values are treated as ordinal (Likert-like). Default 11 (covers 0-10 and 1-11 scales).
 #'
 #' @return A single string, one of \code{"continuous"}, \code{"ordinal"},
 #'   \code{"binary"}, \code{"count"}, or \code{"nominal"}.
@@ -56,7 +57,7 @@
 #' classify_outcome(factor(sample(1:5, 50, TRUE), ordered = TRUE)) # "ordinal"
 #' classify_outcome(sample(0:1, 50, TRUE)) # "binary"
 #' classify_outcome(rpois(50, 3)) # "count", with a message
-classify_outcome <- function(y, ordinal_max_levels = 7L) {
+classify_outcome <- function(y, ordinal_max_levels = 11L) {
   not_empty(y)
   .classify_outcome(y, ordinal_max_levels = ordinal_max_levels, name = NULL)
 }
@@ -65,7 +66,7 @@ classify_outcome <- function(y, ordinal_max_levels = 7L) {
 # Internal: the classifier behind classify_outcome(). `name` (the column name)
 # makes the messages say which outcome they are about when recommend_test()
 # classifies a column of a data frame.
-.classify_outcome <- function(y, ordinal_max_levels = 7L, name = NULL) {
+.classify_outcome <- function(y, ordinal_max_levels = 11L, name = NULL) {
   what <- if (is.null(name)) "The outcome" else paste0("`", name, "`")
 
   if (is.ordered(y)) {
@@ -122,25 +123,25 @@ classify_outcome <- function(y, ordinal_max_levels = 7L) {
         )
         return("continuous")
       }
-      msg <- paste0(
-        what, " holds non-negative whole numbers (", n_uniq, " distinct values, ",
-        range_txt, "), so it is classified as a count and modelled with a Poisson ",
-        "(or, if over-dispersed, negative-binomial) model. If it is a rating, a ",
-        "summed questionnaire score or another bounded scale rather than a count of ",
-        "events, pass outcome_type = \"continuous\" (or \"ordinal\")."
-      )
-      if (min(vals) >= 1 && max(vals) <= 100) {
-        # No zeros and a closed range: the signature of a summed Likert scale or
-        # a 1-10 rating. Still a count by the rules, but loudly.
-        warning(
-          msg, " Its values lie in a closed range without zeros, which is typical of ",
-          "rating and questionnaire scores.",
-          call. = FALSE
+      if (min(vals) == 0) {
+        # Zeros present and more distinct values than any rating item: no known
+        # upper scale limit, so the values are taken for event counts.
+        message(
+          what, " holds non-negative whole numbers including zeros (", n_uniq,
+          " distinct values, ", range_txt, "), so it is classified as a count and ",
+          "modelled with a Poisson (or, if over-dispersed, negative-binomial) model. ",
+          "If it is a summed questionnaire score or another bounded scale rather than ",
+          "a count of events, pass outcome_type = \"continuous\" (or \"ordinal\")."
         )
-      } else {
-        message(msg)
+        return("count")
       }
-      return("count")
+      message(
+        what, " holds whole numbers without zeros (", n_uniq, " distinct values, ",
+        range_txt, "). Integer values alone no longer imply a count: it is classified as ",
+        "continuous (a summed score or a long rating scale). Pass outcome_type = ",
+        "\"count\" if these are counts of events."
+      )
+      return("continuous")
     }
     return("continuous")
   }
@@ -608,7 +609,7 @@ classify_outcome <- function(y, ordinal_max_levels = 7L) {
 #' @param outcome_type One of \code{"auto"} (default; use [classify_outcome()])
 #'   or an explicit \code{"continuous"}, \code{"ordinal"}, \code{"binary"},
 #'   \code{"count"}, \code{"nominal"} to override the automatic classification.
-#' @param ordinal_max_levels Passed to [classify_outcome()]. Default 7.
+#' @param ordinal_max_levels Passed to [classify_outcome()]. Default 11 (covers 0-10 and 1-11 scales).
 #' @param factors Optional character vector naming the numeric predictors that
 #'   are categorical (condition codes). \code{NULL} (default) decides from the
 #'   data: a numeric predictor is categorical only when it looks like codes --
@@ -663,7 +664,7 @@ recommend_test <- function(data, outcome, predictors = NULL, cluster = NULL,
                              "auto", "continuous", "ordinal",
                              "binary", "count", "nominal"
                            ),
-                           ordinal_max_levels = 7L, factors = NULL, random_slopes = NULL) {
+                           ordinal_max_levels = 11L, factors = NULL, random_slopes = NULL) {
   not_empty(data)
   not_empty(outcome)
   design <- match.arg(design)

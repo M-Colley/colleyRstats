@@ -388,6 +388,30 @@ classify_outcome <- function(y, ordinal_max_levels = 11L) {
 # mirror images (+e, -e), so the per-participant differences are tested
 # instead (.paired_differences(), as check_normality_by_group() does), centred
 # within the groups of any between-subject factors.
+# Internal: fit a probe model quietly but keep what the fit said. Returns
+# list(model, converged, singular, warnings); model is NULL when the fit failed.
+.probe_fit <- function(expr) {
+  warns <- character(0)
+  model <- tryCatch(
+    withCallingHandlers(
+      expr,
+      warning = function(w) {
+        warns <<- c(warns, conditionMessage(w))
+        invokeRestart("muffleWarning")
+      },
+      message = function(m) invokeRestart("muffleMessage")
+    ),
+    error = function(e) NULL
+  )
+  singular <- !is.null(model) && isTRUE(tryCatch(.is_singular_fit(model), error = function(e) FALSE))
+  list(
+    model = model,
+    converged = !is.null(model) && .fit_converged(model, warns),
+    singular = singular,
+    warnings = unique(warns)
+  )
+}
+
 .residual_normality <- function(data, outcome, predictors, cluster, dsg) {
   w <- names(dsg$within)[dsg$within]
   if (isTRUE(dsg$clustered) && !is.null(cluster) && length(w) == 1L &&
@@ -411,17 +435,17 @@ classify_outcome <- function(y, ordinal_max_levels = 11L) {
   fixed <- paste(.bt(predictors), collapse = " * ")
   res <- NULL
   model_desc <- NULL
+  probe <- NULL
   if (isTRUE(dsg$clustered) && !is.null(cluster)) {
     if (requireNamespace("lme4", quietly = TRUE)) {
       for (re in unique(c(dsg$random$term, utils::tail(dsg$random$candidates, 1)))) {
         f <- stats::as.formula(paste(.bt(outcome), "~", fixed, "+", re))
-        m <- tryCatch(
-          suppressWarnings(suppressMessages(lme4::lmer(f, data = data))),
-          error = function(e) NULL
-        )
-        if (!is.null(m)) {
-          res <- stats::residuals(m)
+        pr <- .probe_fit(lme4::lmer(f, data = data))
+        if (!is.null(pr$model)) {
+          res <- stats::residuals(pr$model)
           model_desc <- "linear mixed model"
+          probe <- pr[c("converged", "singular", "warnings")]
+          probe$formula <- paste(deparse(f), collapse = " ")
           break
         }
       }
@@ -451,7 +475,8 @@ classify_outcome <- function(y, ordinal_max_levels = 11L) {
   list(
     normal = if (is.na(sw$p)) NA else sw$p >= 0.05,
     W = sw$W, p = sw$p, n = sw$n, model = model_desc,
-    tested = paste0("residuals of the ", model_desc)
+    tested = paste0("residuals of the ", model_desc),
+    probe = probe
   )
 }
 
@@ -530,15 +555,15 @@ classify_outcome <- function(y, ordinal_max_levels = 11L) {
 .count_dispersion <- function(data, outcome, predictors, cluster, dsg) {
   fixed <- if (length(predictors) > 0) paste(.bt(predictors), collapse = " * ") else "1"
   m <- NULL
+  probe <- NULL
   if (isTRUE(dsg$clustered) && !is.null(cluster)) {
     if (!requireNamespace("lme4", quietly = TRUE)) {
       return(NULL)
     }
     f <- stats::as.formula(paste(.bt(outcome), "~", fixed, "+ (1 |", .bt(cluster), ")"))
-    m <- tryCatch(
-      suppressWarnings(suppressMessages(lme4::glmer(f, data = data, family = stats::poisson()))),
-      error = function(e) NULL
-    )
+    pr <- .probe_fit(lme4::glmer(f, data = data, family = stats::poisson()))
+    m <- pr$model
+    probe <- pr[c("converged", "singular", "warnings")]
   } else {
     f <- stats::as.formula(paste(.bt(outcome), "~", fixed))
     m <- tryCatch(
@@ -549,7 +574,9 @@ classify_outcome <- function(y, ordinal_max_levels = 11L) {
   if (is.null(m)) {
     return(NULL)
   }
-  .overdispersion_test(m)
+  out <- .overdispersion_test(m)
+  out$probe <- probe
+  out
 }
 
 
@@ -760,7 +787,9 @@ recommend_test <- function(data, outcome, predictors = NULL, cluster = NULL,
     family = rec$family,
     assumptions = list(
       normal = normal, homogeneous = homogeneous,
-      normality = normality, homogeneity = homogeneity
+      normality = normality, homogeneity = homogeneity,
+      # Convergence/singularity of the probe fits that routing rests on.
+      probe = list(normality = normality$probe, dispersion = dispersion$probe)
     ),
     dispersion = dispersion,
     recommendation = rec$recommendation,

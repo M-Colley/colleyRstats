@@ -696,3 +696,23 @@ test_that("reportCLMM states the direction of odds ratios (D5)", {
   txt <- paste(suppressMessages(reportCLMM(m, dv = "wine rating")), collapse = " ")
   expect_match(txt, "Odds ratios above 1 indicate higher odds of a higher rating", fixed = TRUE)
 })
+
+test_that("probe-fit status is stored in $assumptions (D8)", {
+  skip_if_not_installed("lme4")
+  d <- make_mixed_df()
+  r <- suppressMessages(recommend_test(d, outcome = "score", predictors = "cond", cluster = "id"))
+  pr <- r$assumptions$probe$normality
+  expect_named(pr, c("converged", "singular", "warnings", "formula"), ignore.order = TRUE)
+  expect_true(is.logical(pr$converged) && is.logical(pr$singular))
+  # A degenerate cluster structure (no between-cluster variance) is flagged singular.
+  set.seed(2)
+  d0 <- data.frame(id = factor(rep(1:30, each = 2)), cond = factor(rep(c("A", "B"), 30)), y = rnorm(60))
+  r0 <- suppressMessages(recommend_test(d0, outcome = "y", predictors = "cond", cluster = "id"))
+  if (!is.null(r0$assumptions$probe$normality)) {
+    expect_identical(r0$assumptions$probe$normality$singular,
+      lme4::isSingular(suppressMessages(lme4::lmer(y ~ cond + (1 | id), d0)), tol = 1e-4))
+  }
+  rc <- suppressMessages(recommend_test(d, outcome = "cnt", predictors = "cond", cluster = "id",
+    outcome_type = "count"))
+  expect_named(rc$assumptions$probe$dispersion, c("converged", "singular", "warnings"), ignore.order = TRUE)
+})

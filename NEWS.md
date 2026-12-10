@@ -8,7 +8,9 @@
   more levels (summed questionnaire scores, 0-100 scores) are "continuous";
   "count" is inferred only when zeros are present and there are more than
   `ordinal_max_levels` distinct values, or when `outcome_type = "count"` is
-  given. A message names the rule applied. Outcomes that were previously
+  given. Whole numbers in [0, 100] with zeros and more than 20 distinct values
+  (0-100 sliders, visual analogue scales) are "continuous". A message names
+  the rule applied. Outcomes that were previously
   fitted with Poisson or negative-binomial models (e.g. MISC, 1-10 ratings,
   summed Likert scores) now go to an ordinal or linear model: re-run those
   analyses. Pass `outcome_type = "count"` or `ordinal_max_levels = 7L` for the

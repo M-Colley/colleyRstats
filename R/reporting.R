@@ -1495,7 +1495,7 @@ reportggstatsplotPostHoc <- function(data, p, iv = "testiv", dv = "testdv", labe
 
 #' Report dunnTest as text
 #'
-#' Reports the significant comparisons of an [FSA::dunnTest()] result as
+#' Reports the comparisons of an [FSA::dunnTest()] result as
 #' sentences such as "A Dunn post-hoc test (Holm-adjusted) found that ... for
 #' the Species virginica was significantly higher (Mdn=..., IQR=...) than for
 #' setosa (Mdn=..., IQR=...; p_adj<.001, r_rb=...)". The multiplicity
@@ -1521,6 +1521,10 @@ reportggstatsplotPostHoc <- function(data, p, iv = "testiv", dv = "testdv", labe
 #' \code{\\mdn}, \code{\\iqr}, \code{\\m}, \code{\\sd} and
 #' \code{\\newcommand{\\rankbiserial}[1]{$r_{rb} = #1$}}.
 #'
+#' The rank-biserial correlation is printed with its two-sided 95% confidence
+#' interval. Dunn's test assumes independent groups; pass `subject` to have the
+#' function stop when a subject occurs in more than one level of `iv`.
+#'
 #' @param d the dunn test object
 #' @param data the data frame
 #' @param iv independent variable
@@ -1531,6 +1535,14 @@ reportggstatsplotPostHoc <- function(data, p, iv = "testiv", dv = "testdv", labe
 #'   \code{"auto"} (default, median and IQR for this rank-based test),
 #'   \code{"mean"}, \code{"median"} or \code{"trimmed"} (20% trimmed mean and
 #'   20% winsorized SD).
+#' @param only_significant if `FALSE` (default) non-significant comparisons are
+#'   reported too, one sentence each with the statistics; `TRUE` restores the
+#'   earlier behaviour of reporting significant comparisons only.
+#' @param subject optional name of the participant column. If a subject
+#'   appears in more than one level of `iv`, the groups are not independent and
+#'   the function stops; use a Durbin-Conover test after a Friedman test
+#'   (`PMCMRplus::frdAllPairsConoverTest()`) or paired Wilcoxon tests with Holm
+#'   adjustment instead.
 #'
 #' @return Invisibly returns the reported sentence(s) as a character vector;
 #'   the text is also emitted via \code{message()}.
@@ -1557,13 +1569,15 @@ reportggstatsplotPostHoc <- function(data, p, iv = "testiv", dv = "testdv", labe
 #' }
 #' }
 reportDunnTest <- function(d, data, iv = "testiv", dv = "testdv", sink_to = NULL,
-                           descriptives = c("auto", "mean", "median", "trimmed")) {
+                           descriptives = c("auto", "mean", "median", "trimmed"),
+                           only_significant = FALSE, subject = NULL) {
   not_empty(data)
   not_empty(d)
   not_empty(iv)
   not_empty(dv)
   .check_columns(data, c(iv, dv))
   descriptives <- match.arg(descriptives)
+  .check_independent_groups(data, iv, subject)
   dv_tex <- latex_escape(dv)
   res <- .dunn_res(d)
 
@@ -1575,7 +1589,7 @@ reportDunnTest <- function(d, data, iv = "testiv", dv = "testdv", sink_to = NULL
 
   # Check for significance globally first
   # Note: res$P.adj can contain NAs, so we remove them for the check
-  if (!any(res$P.adj < 0.05, na.rm = TRUE)) {
+  if (only_significant && !any(res$P.adj < 0.05, na.rm = TRUE)) {
     no_diff_msg <- paste0(phrase, " found no significant differences for ", dv_tex, ". ")
     message(no_diff_msg)
     if (!is.null(sink_to)) {
@@ -1596,9 +1610,11 @@ reportDunnTest <- function(d, data, iv = "testiv", dv = "testdv", sink_to = NULL
 
   # 1. Collect all significant findings into a data frame/list
   findings <- list()
+  ns_sentences <- character(0)
 
   for (i in seq_along(res$P.adj)) {
-    if (!is.na(res$P.adj[i]) && res$P.adj[i] < 0.05) {
+    if (!is.na(res$P.adj[i]) && (res$P.adj[i] < 0.05 || !only_significant)) {
+      is_sig <- res$P.adj[i] < 0.05
       # --- P-Value Formatting ---
       pValueStr <- .fmt_p_macro(res$P.adj[i], macro = p_macro[1], minor_macro = p_macro[2])
 
@@ -1623,7 +1639,9 @@ reportDunnTest <- function(d, data, iv = "testiv", dv = "testdv", sink_to = NULL
       # few large outliers can have the larger mean and the lower mean rank.
       z <- if (!is.null(res$Z)) suppressWarnings(as.numeric(res$Z[i])) else NA_real_
       mr_diff <- mean_ranks[[condA]] - mean_ranks[[condB]]
-      if (is.na(z) || z == 0) {
+      if (!is_sig) {
+        first_higher <- TRUE
+      } else if (is.na(z) || z == 0) {
         if (is.na(mr_diff) || mr_diff == 0) {
           stop("The direction of comparison '", comparison, "' cannot be determined.", call. = FALSE)
         }
@@ -1639,15 +1657,17 @@ reportDunnTest <- function(d, data, iv = "testiv", dv = "testdv", sink_to = NULL
           )
         }
       }
-      .check_descriptive_direction(desc, condA, condB, first_higher, kind, "Dunn test",
-                                   forced = !identical(descriptives, "auto"))
+      if (is_sig) {
+        .check_descriptive_direction(desc, condA, condB, first_higher, kind, "Dunn test",
+                                     forced = !identical(descriptives, "auto"))
+      }
 
       # --- Calculate Effect Size ---
       esStr <- ""
       tryCatch(
         {
           rrb <- .art_con_effect_size(data, iv, dv, condA, condB, paired = FALSE)
-          esStr <- paste0(", \\rankbiserial{", .fmt_bounded(rrb), "}")
+          esStr <- paste0(", ", .rankbiserial_text(rrb))
         },
         error = function(e) {
           warning(
@@ -1660,14 +1680,17 @@ reportDunnTest <- function(d, data, iv = "testiv", dv = "testdv", sink_to = NULL
 
       winner <- if (first_higher) condA else condB
       loser <- if (first_higher) condB else condA
-      findings[[length(findings) + 1]] <- .posthoc_finding(
-        winner, loser, desc, kind, paste0("; ", pValueStr, esStr)
-      )
+      fnd <- .posthoc_finding(winner, loser, desc, kind, paste0("; ", pValueStr, esStr))
+      if (is_sig) {
+        findings[[length(findings) + 1]] <- fnd
+      } else {
+        ns_sentences <- c(ns_sentences, .posthoc_ns_sentence(fnd, phrase, dv_tex))
+      }
     }
   }
 
   # 2. Group findings by Winner and construct sentences
-  sentences <- .posthoc_winner_sentences(findings, phrase, dv_tex, iv)
+  sentences <- c(.posthoc_winner_sentences(findings, phrase, dv_tex, iv), ns_sentences)
 
   if (!is.null(sink_to) && length(sentences) > 0) {
     .write_tex(sentences, sink_to)
@@ -1688,6 +1711,39 @@ reportDunnTest <- function(d, data, iv = "testiv", dv = "testdv", sink_to = NULL
       .fmt_descriptives(desc[loser, "loc"], desc[loser, "disp"], kind), tail, ")"
     )
   )
+}
+
+# Internal: the sentence for a comparison that was not significant, with the
+# statistics, e.g. "A Dunn post-hoc test found no significant difference for
+# y between A (Mdn = 3) and B (Mdn = 4; p = .31, r_rb = .12, 95% CI: ...)."
+.posthoc_ns_sentence <- function(finding, phrase, dv_tex) {
+  out <- paste0(
+    phrase, " found no significant difference for ", dv_tex, " between ",
+    finding$winner, " ", finding$winnerStats, " and ", finding$loserString, ". "
+  )
+  message(out)
+  out
+}
+
+# Internal: Dunn's test assumes independent groups. When `subject` names the
+# participant column, stop if a subject contributes to more than one group.
+.check_independent_groups <- function(data, iv, subject) {
+  if (is.null(subject)) {
+    return(invisible(NULL))
+  }
+  .check_columns(data, c(iv, subject))
+  g <- tapply(as.character(data[[iv]]), data[[subject]], function(x) length(unique(x[!is.na(x)])))
+  if (any(g > 1, na.rm = TRUE)) {
+    stop(
+      "Dunn's test assumes independent groups, but ", sum(g > 1, na.rm = TRUE),
+      " value(s) of `", subject, "` appear in more than one level of `", iv, "`. ",
+      "For within-subject data use a Durbin-Conover test after a Friedman test ",
+      "(PMCMRplus::frdAllPairsConoverTest()) or paired Wilcoxon signed-rank ",
+      "tests with Holm adjustment.",
+      call. = FALSE
+    )
+  }
+  invisible(NULL)
 }
 
 # Internal: group findings by the level that was higher and write one sentence
@@ -1743,8 +1799,10 @@ reportDunnTest <- function(d, data, iv = "testiv", dv = "testdv", sink_to = NULL
 
 #' report Dunn test as a table. Customizable with sensible defaults.
 #'
-#' The table lists the significant comparisons with their \eqn{Z}, p-value and
-#' rank-biserial correlation. FSA's \eqn{Z} for "A - B" is positive when A has
+#' The table lists the comparisons with their \eqn{Z}, p-value,
+#' rank-biserial correlation and its 95% confidence interval; significance is
+#' marked in the `Sig.` column (unless `only_significant = TRUE`, which lists
+#' significant comparisons only). FSA's \eqn{Z} for "A - B" is positive when A has
 #' the higher mean rank, which the caption states. The p-value column is headed
 #' "p-adjusted" and the caption names the correction read from the test object;
 #' a test run with `method = "none"` gets the header "p" and a caption saying
@@ -1764,6 +1822,11 @@ reportDunnTest <- function(d, data, iv = "testiv", dv = "testdv", sink_to = NULL
 #'   \code{\\usepackage{booktabs}}).
 #' @param sink_to optional path of a \code{.tex} file to write the table to,
 #'   so a manuscript can \code{\\input{}} it
+#' @param only_significant if `FALSE` (default) all comparisons are listed and
+#'   the `Sig.` column marks the significant ones; `TRUE` lists significant
+#'   comparisons only.
+#' @param subject optional name of the participant column; the function stops
+#'   if a subject occurs in more than one level of `iv` (see [reportDunnTest()]).
 #'
 #' @return Invisibly returns the rendered LaTeX table as a string (or
 #'   \code{NULL} when xtable is unavailable); the table is also printed.
@@ -1789,12 +1852,14 @@ reportDunnTest <- function(d, data, iv = "testiv", dv = "testdv", sink_to = NULL
 #'   )
 #' }
 #' }
-reportDunnTestTable <- function(d = NULL, data, iv = "testiv", dv = "testdv", orderByP = FALSE, numberDigitsForPValue = 4, latexSize = "small", orderText = TRUE, style = c("hline", "booktabs"), sink_to = NULL) {
+reportDunnTestTable <- function(d = NULL, data, iv = "testiv", dv = "testdv", orderByP = FALSE, numberDigitsForPValue = 4, latexSize = "small", orderText = TRUE, style = c("hline", "booktabs"), sink_to = NULL,
+                               only_significant = FALSE, subject = NULL) {
   not_empty(data)
   not_empty(iv)
   not_empty(dv)
   .check_columns(data, c(iv, dv))
   style <- match.arg(style)
+  .check_independent_groups(data, iv, subject)
 
   # If d is not provided, calculate it
   if (is.null(d)) {
@@ -1821,10 +1886,15 @@ reportDunnTestTable <- function(d = NULL, data, iv = "testiv", dv = "testdv", or
     check.names = FALSE
   )
 
-  # only show significant ones
-  table <- table[!is.na(table$p) & table$p < 0.05, , drop = FALSE]
+  # only show significant ones when requested; otherwise every comparison is
+  # listed and significance is marked in a column
+  table <- table[!is.na(table$p), , drop = FALSE]
+  table$.sig <- table$p < 0.05
+  if (only_significant) {
+    table <- table[table$.sig, , drop = FALSE]
+  }
 
-  # Check if there are any significant results
+  # Check if there are any rows to report
   if (nrow(table) == 0) {
     no_diff_msg <- paste0(
       .posthoc_test_phrase("Dunn", adjust),
@@ -1842,7 +1912,8 @@ reportDunnTestTable <- function(d = NULL, data, iv = "testiv", dv = "testdv", or
   # label, which breaks on level names containing " - ".
   levs <- .iv_levels(data, iv)
   pair_lookup <- .contrast_pair_lookup(levs)
-  effectSizes <- numeric(nrow(table))
+  effectSizes <- rep(NA_real_, nrow(table))
+  effectLow <- effectHigh <- effectSizes
   for (i in seq_len(nrow(table))) {
     comparison <- as.character(table[i, "Comparison"])
     pair <- .match_contrast_pair(comparison, levs, lookup = pair_lookup)
@@ -1852,12 +1923,13 @@ reportDunnTestTable <- function(d = NULL, data, iv = "testiv", dv = "testdv", or
         if (is.null(pair)) {
           stop("it does not match two levels of `", iv, "` in `data`")
         }
-        effectSizes[i] <- .art_con_effect_size(data, iv, dv, pair[1], pair[2], paired = FALSE)
+        es <- .art_con_effect_size(data, iv, dv, pair[1], pair[2], paired = FALSE)
+        effectSizes[i] <- es$r
+        effectLow[i] <- es$low
+        effectHigh[i] <- es$high
       },
       error = function(e) {
-        # Super-assign so the failure is recorded in the enclosing vector;
-        # a plain `<-` here would only mutate a discarded local copy.
-        effectSizes[i] <<- NA
+        # The vectors start as NA, so a failure is simply left missing.
         warning(
           "Effect size could not be computed for '", comparison, "': ",
           conditionMessage(e),
@@ -1867,8 +1939,9 @@ reportDunnTestTable <- function(d = NULL, data, iv = "testiv", dv = "testdv", or
     )
   }
 
-  # Add effect size column
+  # Add effect size columns
   table$r <- effectSizes
+  table$ci <- .ci_cells(effectLow, effectHigh)
 
   # orderByP takes precedence: previously the alphabetical sort below ran
   # second and silently undid an explicitly requested p-value ordering.
@@ -1877,6 +1950,8 @@ reportDunnTestTable <- function(d = NULL, data, iv = "testiv", dv = "testdv", or
   } else if (orderText) {
     table <- table[order(table$Comparison), ]
   }
+  sig <- table$.sig
+  table$.sig <- NULL
 
   # Replace 0.000 with <0.001 automatically. Other p-values are never rounded
   # across .05/.01 (formatC printed 0.04996 as "0.0500" at 4 digits).
@@ -1886,7 +1961,11 @@ reportDunnTestTable <- function(d = NULL, data, iv = "testiv", dv = "testdv", or
   names(table)[names(table) == "p"] <- p_header
 
   # Format effect size
-  table$r <- formatC(table$r, digits = 2, format = "f")
+  table$r <- .fmt_bounded_vec(table$r)
+  names(table)[names(table) == "ci"] <- "95% CI"
+  if (!only_significant) {
+    table$`Sig.` <- ifelse(sig, "yes", "no")
+  }
 
   adjust_txt <- if (unadjusted) {
     " p-values are not adjusted for multiple comparisons."
@@ -1900,13 +1979,13 @@ reportDunnTestTable <- function(d = NULL, data, iv = "testiv", dv = "testdv", or
     " and dependent variable ", .tex_name(dv),
     ". Positive Z-values mean that the first-named level has the higher mean rank; for negative Z-values, the second-named level does.",
     adjust_txt,
-    " Effect size reported as rank-biserial correlation (r)."
+    " Effect size reported as rank-biserial correlation (r) with a two-sided 95\\% confidence interval."
   )
 
   # Adjust the xtable call to handle the modified columns
   if (requireNamespace("xtable", quietly = TRUE)) {
     xtable_obj <- xtable::xtable(table,
-      digits = c(0, 0, 4, 0, 0),
+      digits = c(0, 0, 4, rep(0, ncol(table) - 2L)),
       caption = caption_txt,
       label = .table_label("tab:posthoc", iv, dv)
     )
@@ -2029,16 +2108,88 @@ reportDunnTestTable <- function(d = NULL, data, iv = "testiv", dv = "testdv", or
 }
 
 
-# Internal: rank-biserial correlation for one pair of conditions, computed from
-# the raw data. For unpaired data the formula interface is used. For paired
-# (within-subjects) data we aggregate to one value per subject x condition
-# (mean of any replicate trials), align the two conditions by `id`, and use the
-# two-vector interface (the formula interface of effectsize does not support
-# `paired = TRUE`).
-.art_con_effect_size <- function(data, iv, dv, condA, condB, paired = FALSE, id = NULL) {
+# Internal: does the model behind an art.con() contrast describe repeated
+# measures? art.con() returns an emmGrid whose `model.info$call` is the call of
+# the model emmeans refits: lmer() for an ART model with a `(1 | id)` term,
+# aov() for one with an Error() term, lm() for a between-subjects model.
+# NA when the object carries no such information (e.g. a summary data frame).
+.art_con_is_repeated <- function(ac) {
+  if (!inherits(ac, "emmGrid")) {
+    return(NA)
+  }
+  cl <- tryCatch(ac@model.info$call, error = function(e) NULL)
+  if (is.null(cl) || !is.call(cl)) {
+    return(NA)
+  }
+  fn <- as.character(cl[[1]])
+  fn <- fn[length(fn)]
+  if (fn %in% c("lmer", "lme", "aov")) {
+    return(TRUE)
+  }
+  if (fn %in% c("lm", "glm")) {
+    return(FALSE)
+  }
+  NA
+}
+
+# Internal: fail early when the effect size would be computed on repeated
+# measures without a subject column (paired = NULL means "decide").
+.art_con_check_pairing <- function(ac, data, paired, id) {
+  if (!is.null(paired) || !is.null(id)) {
+    return(invisible(NULL))
+  }
+  if (isTRUE(.art_con_is_repeated(ac))) {
+    stop(
+      "The ART model contains a participant term (repeated measures), but `id` ",
+      "was not given. An unpaired rank-biserial correlation would not match ",
+      "the paired contrast test. Pass `id = \"<subject column>\"` (or ",
+      "`paired = FALSE` to request the unpaired effect size explicitly).",
+      call. = FALSE
+    )
+  }
+  invisible(NULL)
+}
+
+# Internal: rank-biserial correlation (absolute value) with its two-sided 95%
+# confidence interval for one pair of conditions, computed from the raw data.
+# Returns list(r, low, high, paired).
+#
+# `paired = NULL` decides from the data: paired when `id` is given and at least
+# one subject has a value in both conditions. For paired data we aggregate to
+# one value per subject x condition (mean of any replicate trials), keep the
+# subjects with both values and use effectsize::rank_biserial(Pair(x, y) ~ 1).
+# For unpaired data the formula interface (outcome ~ group) is used.
+.art_con_effect_size <- function(data, iv, dv, condA, condB, paired = NULL, id = NULL) {
   data_subset <- data |>
     dplyr::filter(!!rlang::sym(iv) %in% c(condA, condB)) |>
     droplevels()
+
+  if (isTRUE(paired) && (is.null(id) || !id %in% names(data))) {
+    stop("`paired = TRUE` requires `id` to name the subject/pairing column.")
+  }
+  if (is.null(paired)) {
+    paired <- FALSE
+    if (!is.null(id) && id %in% names(data)) {
+      ids_by_cond <- split(
+        as.character(data_subset[[id]][!is.na(data_subset[[dv]])]),
+        as.character(data_subset[[iv]][!is.na(data_subset[[dv]])])
+      )
+      paired <- length(intersect(ids_by_cond[[as.character(condA)]],
+                                 ids_by_cond[[as.character(condB)]])) > 0
+    }
+    if (paired) {
+      rlang::inform(
+        paste0(
+          "colleyRstats > 0.3.2 computes the ART-C / post hoc rank-biserial ",
+          "correlation as a matched-pairs effect size when `id` is given and ",
+          "subjects occur in both conditions. Values differ from those of ",
+          "version 0.3.2 and earlier; use `paired = FALSE` for the old ",
+          "behaviour."
+        ),
+        .frequency = "once", .frequency_id = "colleyRstats_art_paired"
+      )
+    }
+  }
 
   if (!paired) {
     # Backticks keep names such as "Mental Demand" intact in the formula.
@@ -2046,30 +2197,64 @@ reportDunnTestTable <- function(d = NULL, data, iv = "testiv", dv = "testdv", or
       stats::as.formula(paste(.bt(dv), "~", .bt(iv))),
       data = data_subset
     )
-    return(abs(es$r_rank_biserial))
+  } else {
+    wide <- data_subset |>
+      dplyr::group_by(!!rlang::sym(id), !!rlang::sym(iv)) |>
+      dplyr::summarise(.value = mean(!!rlang::sym(dv), na.rm = TRUE), .groups = "drop") |>
+      tidyr::pivot_wider(names_from = !!rlang::sym(iv), values_from = ".value")
+    pairs <- data.frame(
+      x = wide[[as.character(condA)]],
+      y = wide[[as.character(condB)]]
+    )
+    pairs <- pairs[stats::complete.cases(pairs), , drop = FALSE]
+    es <- effectsize::rank_biserial(Pair(x, y) ~ 1, data = pairs)
   }
-
-  if (is.null(id) || !id %in% names(data)) {
-    stop("`paired = TRUE` requires `id` to name the subject/pairing column.")
+  r <- es$r_rank_biserial
+  lo <- es$CI_low
+  hi <- es$CI_high
+  if (is.na(r)) {
+    stop("the rank-biserial correlation is undefined for these data")
   }
+  # Report the magnitude; the direction is given by the sentence or the table.
+  if (r < 0) {
+    tmp <- lo
+    lo <- -hi
+    hi <- -tmp
+    r <- -r
+  }
+  list(r = r, low = lo, high = hi, paired = paired)
+}
 
-  wide <- data_subset |>
-    dplyr::group_by(!!rlang::sym(id), !!rlang::sym(iv)) |>
-    dplyr::summarise(.value = mean(!!rlang::sym(dv), na.rm = TRUE), .groups = "drop") |>
-    tidyr::pivot_wider(names_from = !!rlang::sym(iv), values_from = ".value")
+# Internal: ", 95\\% CI: [low, high]" for a bounded effect size, or "" when no
+# interval is available. Two-sided by construction.
+.ci_text <- function(low, high, digits = 2) {
+  if (is.null(low) || is.null(high) || length(low) == 0L || anyNA(c(low, high))) {
+    return("")
+  }
+  paste0(", 95\\% CI: [", .fmt_bounded(low, digits), ", ", .fmt_bounded(high, digits), "]")
+}
 
-  x <- wide[[condA]]
-  y <- wide[[condB]]
-  keep <- stats::complete.cases(x, y)
-  es <- effectsize::rank_biserial(x[keep], y[keep], paired = TRUE)
-  abs(es$r_rank_biserial)
+# Internal: the rank-biserial correlation as report text, `\\rankbiserial{.xx}`
+# plus its interval.
+.rankbiserial_text <- function(es) {
+  paste0("\\rankbiserial{", .fmt_bounded(es$r), "}", .ci_text(es$low, es$high))
+}
+
+# Internal: "[low, high]" table cells ("" where unavailable) and a vectorised
+# bounded-number formatter ("" for NA).
+.ci_cells <- function(low, high, digits = 2) {
+  ifelse(is.na(low) | is.na(high), "",
+         paste0("[", .fmt_bounded_vec(low, digits), ", ", .fmt_bounded_vec(high, digits), "]"))
+}
+.fmt_bounded_vec <- function(x, digits = 2) {
+  ifelse(is.na(x), "", vapply(x, function(v) if (is.na(v)) "" else .fmt_bounded(v, digits), character(1)))
 }
 
 
 #' Report significant ART contrasts (art.con) as LaTeX text
 #'
 #' Companion to [reportDunnTest()] for aligned-rank-transform (ART) models. It
-#' extracts the significant pairwise comparisons produced by [ARTool::art.con()]
+#' extracts the pairwise comparisons produced by [ARTool::art.con()]
 #' (an \pkg{emmeans} contrast grid), describes the groups involved from the raw
 #' data, and prints LaTeX-formatted sentences such as "An ART-C post-hoc test
 #' (Holm-adjusted) found that ...".
@@ -2079,9 +2264,10 @@ reportDunnTestTable <- function(d = NULL, data, iv = "testiv", dv = "testdv", or
 #' that correction -- read from the contrast summary -- is named in the
 #' sentence. With `adjust = "none"` the p-values are emitted as
 #' \code{\\p{}}/\code{\\pminor{}} rather than as \eqn{p_{adj}}. The effect size
-#' is the rank-biserial correlation computed from the raw data. ART is most
-#' often used for within-subjects designs; pass `paired = TRUE` together with
-#' `id` (the subject column) to obtain the paired rank-biserial effect size.
+#' is the rank-biserial correlation computed from the raw data, reported with
+#' its two-sided 95% confidence interval. ART is most often used for
+#' within-subjects designs; pass `id` (the subject column) to obtain the
+#' matched-pairs rank-biserial effect size, which is then the default.
 #'
 #' Which level is "higher" follows the sign of the contrast estimate (first
 #' minus second level, on the aligned-rank scale). Until 0.3.0 it followed the
@@ -2108,9 +2294,20 @@ reportDunnTestTable <- function(d = NULL, data, iv = "testiv", dv = "testdv", or
 #' @param iv independent variable (the contrasted factor)
 #' @param dv dependent variable
 #' @param paired whether to compute the rank-biserial effect size for paired
-#'   (within-subjects) data. Defaults to `FALSE`. When `TRUE`, `id` is required.
-#' @param id the subject/pairing column, used only when `paired = TRUE`. Replicate
-#'   trials per subject and condition are averaged before pairing.
+#'   (within-subjects) data. `NULL` (default) decides from the data: the
+#'   matched-pairs rank-biserial correlation (`effectsize::rank_biserial(Pair(x, y) ~ 1)`)
+#'   is used when `id` is given and subjects occur in both conditions of a
+#'   contrast. If `id` is missing and the ART model has a participant term
+#'   (an `(1 | id)` or `Error()` term), the function stops and asks for `id`.
+#'   `TRUE` requires `id`; `FALSE` forces the independent-samples version
+#'   (the default up to version 0.3.2, which understates the effect size for
+#'   within-subjects data).
+#' @param id the subject/pairing column. Replicate trials per subject and
+#'   condition are averaged before pairing.
+#' @param only_significant if `FALSE` (default) every contrast is reported,
+#'   non-significant ones in a sentence (or table row) of their own with the
+#'   statistics; `TRUE` restores the earlier behaviour of reporting significant
+#'   contrasts only. Tables mark significance in a `Sig.` column.
 #' @param sink_to optional path of a \code{.tex} file to write the sentences to,
 #'   so a manuscript can \code{\\input{}} them
 #' @param descriptives which descriptives to print beside each level:
@@ -2137,17 +2334,19 @@ reportDunnTestTable <- function(d = NULL, data, iv = "testiv", dv = "testdv", or
 #'
 #'   m  <- ARTool::art(score ~ mode * prime + Error(UserID / mode), data = df)
 #'   ac <- ARTool::art.con(m, ~ mode, adjust = "holm")
-#'   reportArtCon(ac, data = df, iv = "mode", dv = "score", paired = TRUE, id = "UserID")
+#'   reportArtCon(ac, data = df, iv = "mode", dv = "score", id = "UserID")
 #' }
 #' }
-reportArtCon <- function(ac, data, iv = "testiv", dv = "testdv", paired = FALSE, id = NULL, sink_to = NULL,
-                         descriptives = c("auto", "mean", "median", "trimmed")) {
+reportArtCon <- function(ac, data, iv = "testiv", dv = "testdv", paired = NULL, id = NULL, sink_to = NULL,
+                         descriptives = c("auto", "mean", "median", "trimmed"),
+                         only_significant = FALSE) {
   not_empty(ac)
   not_empty(data)
   not_empty(iv)
   not_empty(dv)
   .check_columns(data, c(iv, dv))
   descriptives <- match.arg(descriptives)
+  .art_con_check_pairing(ac, data, paired, id)
   dv_tex <- latex_escape(dv)
 
   tbl <- .art_con_to_df(ac)
@@ -2158,7 +2357,7 @@ reportArtCon <- function(ac, data, iv = "testiv", dv = "testdv", paired = FALSE,
   phrase <- .posthoc_test_phrase("ART-C", adjust)
 
   # Check for significance globally first
-  if (!any(tbl$p.value < 0.05, na.rm = TRUE)) {
+  if (only_significant && !any(tbl$p.value < 0.05, na.rm = TRUE)) {
     no_diff_msg <- paste0(phrase, " found no significant differences for ", dv_tex, ". ")
     message(no_diff_msg)
     if (!is.null(sink_to)) {
@@ -2175,9 +2374,11 @@ reportArtCon <- function(ac, data, iv = "testiv", dv = "testdv", paired = FALSE,
 
   # 1. Collect all significant findings into a list
   findings <- list()
+  ns_sentences <- character(0)
 
   for (i in seq_along(tbl$p.value)) {
-    if (!is.na(tbl$p.value[i]) && tbl$p.value[i] < 0.05) {
+    if (!is.na(tbl$p.value[i]) && (tbl$p.value[i] < 0.05 || !only_significant)) {
+      is_sig <- tbl$p.value[i] < 0.05
       # --- P-Value Formatting ---
       pValueStr <- .fmt_p_macro(tbl$p.value[i], macro = p_macro[1], minor_macro = p_macro[2])
 
@@ -2200,19 +2401,21 @@ reportArtCon <- function(ac, data, iv = "testiv", dv = "testdv", paired = FALSE,
       if (is.na(est) || est == 0) {
         est <- suppressWarnings(as.numeric(tbl$statistic[i]))
       }
-      if (is.na(est) || est == 0) {
+      if (is_sig && (is.na(est) || est == 0)) {
         stop("The direction of contrast '", tbl$contrast[i], "' cannot be determined.", call. = FALSE)
       }
-      first_higher <- est > 0
-      .check_descriptive_direction(desc, condA, condB, first_higher, kind, "ART-C contrast",
-                                   forced = !identical(descriptives, "auto"))
+      first_higher <- if (is_sig) est > 0 else TRUE
+      if (is_sig) {
+        .check_descriptive_direction(desc, condA, condB, first_higher, kind, "ART-C contrast",
+                                     forced = !identical(descriptives, "auto"))
+      }
 
       # --- Calculate Effect Size (rank-biserial from the raw data) ---
       esStr <- ""
       tryCatch(
         {
           rrb <- .art_con_effect_size(data, iv, dv, condA, condB, paired = paired, id = id)
-          esStr <- paste0(", \\rankbiserial{", .fmt_bounded(rrb), "}")
+          esStr <- paste0(", ", .rankbiserial_text(rrb))
         },
         error = function(e) {
           warning(
@@ -2225,15 +2428,18 @@ reportArtCon <- function(ac, data, iv = "testiv", dv = "testdv", paired = FALSE,
 
       winner <- if (first_higher) condA else condB
       loser <- if (first_higher) condB else condA
-      findings[[length(findings) + 1]] <- .posthoc_finding(
-        winner, loser, desc, kind, paste0("; ", pValueStr, esStr)
-      )
+      fnd <- .posthoc_finding(winner, loser, desc, kind, paste0("; ", pValueStr, esStr))
+      if (is_sig) {
+        findings[[length(findings) + 1]] <- fnd
+      } else {
+        ns_sentences <- c(ns_sentences, .posthoc_ns_sentence(fnd, phrase, dv_tex))
+      }
     }
   }
 
   # 2. Group findings by Winner and construct sentences (same wording and
   # IV-name policy as reportDunnTest())
-  sentences <- .posthoc_winner_sentences(findings, phrase, dv_tex, iv)
+  sentences <- c(.posthoc_winner_sentences(findings, phrase, dv_tex, iv), ns_sentences)
 
   if (!is.null(sink_to) && length(sentences) > 0) {
     .write_tex(sentences, sink_to)
@@ -2245,7 +2451,8 @@ reportArtCon <- function(ac, data, iv = "testiv", dv = "testdv", paired = FALSE,
 #' Report ART contrasts (art.con) as a LaTeX table. Customizable with sensible
 #' defaults. Companion to [reportDunnTestTable()].
 #'
-#' The table lists the significant contrasts with their test statistic -- a
+#' The table lists the contrasts (all of them unless `only_significant = TRUE`;
+#' the `Sig.` column marks significance) with their test statistic -- a
 #' column headed \emph{t}, or \emph{z} when emmeans reports z ratios -- its
 #' degrees of freedom (fractional Kenward-Roger or Satterthwaite dfs are shown
 #' to two decimals, not rounded to integers; the column is omitted for z
@@ -2260,9 +2467,20 @@ reportArtCon <- function(ac, data, iv = "testiv", dv = "testdv", paired = FALSE,
 #' @param iv independent variable (the contrasted factor)
 #' @param dv dependent variable
 #' @param paired whether to compute the rank-biserial effect size for paired
-#'   (within-subjects) data. Defaults to `FALSE`. When `TRUE`, `id` is required.
-#' @param id the subject/pairing column, used only when `paired = TRUE`. Replicate
-#'   trials per subject and condition are averaged before pairing.
+#'   (within-subjects) data. `NULL` (default) decides from the data: the
+#'   matched-pairs rank-biserial correlation (`effectsize::rank_biserial(Pair(x, y) ~ 1)`)
+#'   is used when `id` is given and subjects occur in both conditions of a
+#'   contrast. If `id` is missing and the ART model has a participant term
+#'   (an `(1 | id)` or `Error()` term), the function stops and asks for `id`.
+#'   `TRUE` requires `id`; `FALSE` forces the independent-samples version
+#'   (the default up to version 0.3.2, which understates the effect size for
+#'   within-subjects data).
+#' @param id the subject/pairing column. Replicate trials per subject and
+#'   condition are averaged before pairing.
+#' @param only_significant if `FALSE` (default) every contrast is reported,
+#'   non-significant ones in a sentence (or table row) of their own with the
+#'   statistics; `TRUE` restores the earlier behaviour of reporting significant
+#'   contrasts only. Tables mark significance in a `Sig.` column.
 #' @param orderByP whether to order by the p value
 #' @param numberDigitsForPValue the number of digits to show
 #' @param latexSize which size for the text
@@ -2292,16 +2510,18 @@ reportArtCon <- function(ac, data, iv = "testiv", dv = "testdv", paired = FALSE,
 #'
 #'   m  <- ARTool::art(score ~ mode * prime + Error(UserID / mode), data = df)
 #'   ac <- ARTool::art.con(m, ~ mode, adjust = "holm")
-#'   reportArtConTable(ac, data = df, iv = "mode", dv = "score", paired = TRUE, id = "UserID")
+#'   reportArtConTable(ac, data = df, iv = "mode", dv = "score", id = "UserID")
 #' }
 #' }
-reportArtConTable <- function(ac, data, iv = "testiv", dv = "testdv", paired = FALSE, id = NULL, orderByP = FALSE, numberDigitsForPValue = 4, latexSize = "small", orderText = TRUE, style = c("hline", "booktabs"), sink_to = NULL) {
+reportArtConTable <- function(ac, data, iv = "testiv", dv = "testdv", paired = NULL, id = NULL, orderByP = FALSE, numberDigitsForPValue = 4, latexSize = "small", orderText = TRUE, style = c("hline", "booktabs"), sink_to = NULL,
+                              only_significant = FALSE) {
   not_empty(ac)
   not_empty(data)
   not_empty(iv)
   not_empty(dv)
   .check_columns(data, c(iv, dv))
   style <- match.arg(style)
+  .art_con_check_pairing(ac, data, paired, id)
 
   src <- .art_con_to_df(ac)
   adjust <- attr(src, "adjust")
@@ -2322,10 +2542,15 @@ reportArtConTable <- function(ac, data, iv = "testiv", dv = "testdv", paired = F
   table$.first <- pairs[, 1]
   table$.second <- pairs[, 2]
 
-  # only show significant ones
-  table <- table[!is.na(table$p) & table$p < 0.05, , drop = FALSE]
+  # only show significant ones when requested; otherwise every contrast is
+  # listed and significance is marked in a column
+  table <- table[!is.na(table$p), , drop = FALSE]
+  table$.sig <- table$p < 0.05
+  if (only_significant) {
+    table <- table[table$.sig, , drop = FALSE]
+  }
 
-  # Check if there are any significant results
+  # Check if there are any rows to report
   if (nrow(table) == 0) {
     no_diff_msg <- paste0(
       .posthoc_test_phrase("ART-C", adjust),
@@ -2339,7 +2564,8 @@ reportArtConTable <- function(ac, data, iv = "testiv", dv = "testdv", paired = F
   }
 
   # Calculate effect sizes for the significant comparisons
-  effectSizes <- numeric(nrow(table))
+  effectSizes <- rep(NA_real_, nrow(table))
+  effectLow <- effectHigh <- effectSizes
   for (i in seq_len(nrow(table))) {
     comparison <- as.character(table[i, "Comparison"])
 
@@ -2348,15 +2574,16 @@ reportArtConTable <- function(ac, data, iv = "testiv", dv = "testdv", paired = F
         if (is.na(table$.first[i]) || is.na(table$.second[i])) {
           stop("it does not compare two levels of `", iv, "` in `data`")
         }
-        effectSizes[i] <- .art_con_effect_size(
+        es <- .art_con_effect_size(
           data, iv, dv, table$.first[i], table$.second[i],
           paired = paired, id = id
         )
+        effectSizes[i] <- es$r
+        effectLow[i] <- es$low
+        effectHigh[i] <- es$high
       },
       error = function(e) {
-        # Super-assign so the failure is recorded in the enclosing vector;
-        # a plain `<-` here would only mutate a discarded local copy.
-        effectSizes[i] <<- NA
+        # The vectors start as NA, so a failure is simply left missing.
         warning(
           "Effect size could not be computed for '", comparison, "': ",
           conditionMessage(e),
@@ -2366,8 +2593,9 @@ reportArtConTable <- function(ac, data, iv = "testiv", dv = "testdv", paired = F
     )
   }
 
-  # Add effect size column
+  # Add effect size columns
   table$r <- effectSizes
+  table$ci <- .ci_cells(effectLow, effectHigh)
   table$.first <- NULL
   table$.second <- NULL
 
@@ -2378,6 +2606,8 @@ reportArtConTable <- function(ac, data, iv = "testiv", dv = "testdv", paired = F
   } else if (orderText) {
     table <- table[order(table$Comparison), ]
   }
+  sig <- table$.sig
+  table$.sig <- NULL
 
   # Replace 0.000 with <0.001 automatically. Other p-values are never rounded
   # across .05/.01.
@@ -2396,7 +2626,11 @@ reportArtConTable <- function(ac, data, iv = "testiv", dv = "testdv", paired = F
   }
 
   # Format effect size
-  table$r <- formatC(table$r, digits = 2, format = "f")
+  table$r <- .fmt_bounded_vec(table$r)
+  names(table)[names(table) == "ci"] <- "95% CI"
+  if (!only_significant) {
+    table$`Sig.` <- ifelse(sig, "yes", "no")
+  }
   names(table)[names(table) == "statistic"] <- stat_name
   names(table)[names(table) == "p"] <- p_header
 
@@ -2412,7 +2646,7 @@ reportArtConTable <- function(ac, data, iv = "testiv", dv = "testdv", paired = F
     " and dependent variable ", .tex_name(dv),
     ". Positive ", stat_name, "-values mean that the first-named level is higher than the second-named on the aligned-rank scale; for negative ", stat_name, "-values, the second-named level is.",
     adjust_txt,
-    " Effect size reported as rank-biserial correlation (r)."
+    " Effect size reported as rank-biserial correlation (r) with a two-sided 95\\% confidence interval."
   )
 
   if (requireNamespace("xtable", quietly = TRUE)) {

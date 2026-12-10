@@ -31,6 +31,9 @@
 #'   \item non-negative whole numbers that are all multiples of 5 within
 #'     \eqn{[0, 100]} (the shape of a raw NASA-TLX subscale or a 0--100 slider
 #'     in steps of 5) \eqn{\rightarrow} \code{"continuous"}, with a message;
+#'   \item whole numbers within \eqn{[0, 100]} with zeros and more than 20
+#'     distinct values (the shape of a 0--100 slider or visual analogue scale)
+#'     \eqn{\rightarrow} \code{"continuous"}, with a message;
 #'   \item other non-negative whole numbers containing zeros (more than
 #'     \code{ordinal_max_levels} distinct values) \eqn{\rightarrow}
 #'     \code{"count"}, announced with a message that says how to override it;
@@ -120,6 +123,17 @@ classify_outcome <- function(y, ordinal_max_levels = 11L) {
           " distinct values, ", range_txt, "), the shape of a bounded rating score such ",
           "as a raw NASA-TLX subscale, so it is treated as continuous rather than as a ",
           "count. Pass outcome_type = \"count\" if these are counts of events."
+        )
+        return("continuous")
+      }
+      if (min(vals) == 0 && max(vals) <= 100 && n_uniq > 20L) {
+        # Many distinct whole numbers within [0, 100], zeros included: the shape
+        # of a 0-100 slider or visual analogue scale, not of event counts.
+        message(
+          what, " holds whole numbers between 0 and 100 with many distinct values (",
+          n_uniq, " distinct values, ", range_txt, "), the shape of a 0-100 slider or ",
+          "visual analogue scale, so it is classified as continuous. Pass ",
+          "outcome_type = \"count\" if these are counts of events."
         )
         return("continuous")
       }

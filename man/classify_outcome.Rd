@@ -41,6 +41,9 @@ distinct values (a Likert-type item) \eqn{\rightarrow} \code{"ordinal"};
 \item non-negative whole numbers that are all multiples of 5 within
 \eqn{[0, 100]} (the shape of a raw NASA-TLX subscale or a 0--100 slider
 in steps of 5) \eqn{\rightarrow} \code{"continuous"}, with a message;
+\item whole numbers within \eqn{[0, 100]} with zeros and more than 20
+distinct values (the shape of a 0--100 slider or visual analogue scale)
+\eqn{\rightarrow} \code{"continuous"}, with a message;
 \item other non-negative whole numbers containing zeros (more than
 \code{ordinal_max_levels} distinct values) \eqn{\rightarrow}
 \code{"count"}, announced with a message that says how to override it;

@@ -61,6 +61,13 @@ test_that("bounded rating scores are not silently classified as counts", {
   summed <- rowSums(matrix(sample(1:7, 4 * 60, TRUE), ncol = 4)) # 4 items, 4-28
   expect_identical(suppressMessages(classify_outcome(summed)), "continuous")
 
+  # A 0-100 slider with zeros is continuous, not a count.
+  slider <- c(0, 100, sample(0:100, 58, replace = TRUE))
+  expect_message(
+    expect_identical(classify_outcome(slider), "continuous"),
+    "0-100 slider"
+  )
+
   # A genuine count (zeros present) is still announced, as a message.
   expect_message(
     expect_identical(classify_outcome(c(0:12, rpois(40, 3))), "count"),

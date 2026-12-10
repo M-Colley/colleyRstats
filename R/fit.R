@@ -262,6 +262,251 @@
 }
 
 
+# Internal: the random-slope terms of a design as term labels ("A", "B",
+# "A:B") plus the term matrix, for stepwise reduction. The interaction slope
+# terms are present only when the design supports them and the fixed part has
+# the interaction.
+.re_slope_terms <- function(slopes, slope_interaction, interaction) {
+  if (length(slopes) == 0L) {
+    return(NULL)
+  }
+  sep <- if (isTRUE(slope_interaction) && isTRUE(interaction) && length(slopes) > 1L) " * " else " + "
+  stats::terms(stats::as.formula(paste("~", paste(.bt(slopes), collapse = sep))))
+}
+
+
+# Internal: the random-effect formula term for a set of slope term labels.
+.re_term_string <- function(labels, cluster, correlated = TRUE) {
+  paste0(
+    "(1", if (length(labels)) paste0(" + ", paste(labels, collapse = " + ")) else "",
+    if (correlated) " | " else " || ", .bt(cluster), ")"
+  )
+}
+
+
+# Internal: did an lme4 fit converge (no optimizer warning, optimizer code 0)?
+.merMod_converged <- function(m) {
+  length(unlist(m@optinfo$conv$lme4$messages)) == 0L && isTRUE(m@optinfo$conv$opt == 0)
+}
+
+
+# Internal: mean variance of each slope term, from the variance components of
+# a fitted mixed model, matched to the columns of the slope design matrix by
+# position (the intercept comes first in a lme4 fit, with or without `||`).
+# NULL when the components cannot be matched.
+.re_term_variances <- function(model, tt, data) {
+  vc <- tryCatch(as.data.frame(lme4::VarCorr(model)), error = function(e) NULL)
+  if (is.null(vc)) {
+    return(NULL)
+  }
+  v <- vc$vcov[vc$grp != "Residual" & is.na(vc$var2)][-1L]
+  mm <- stats::model.matrix(tt, data)
+  assign <- attr(mm, "assign")
+  assign <- assign[assign > 0L]
+  if (length(v) != length(assign)) {
+    return(NULL)
+  }
+  stats::setNames(
+    vapply(seq_along(attr(tt, "term.labels")), function(j) mean(v[assign == j]), numeric(1)),
+    attr(tt, "term.labels")
+  )
+}
+
+
+# Internal: fit a (generalized) linear mixed model with a stepwise random-effects
+# reduction instead of the all-or-nothing candidate list. The full structure is
+# fitted first; a convergence failure first earns the optimizers of
+# lme4::allFit(); a singular fit is replaced by the uncorrelated model
+# (afex::lmer_alt() / afex::mixed() with `expand_re = TRUE`, which expands
+# factors so that `||` removes the correlations between their dummy columns);
+# if that is singular too, the random slope term with the smallest variance is
+# removed (terms contained in a retained interaction term are kept, to respect
+# marginality) and the procedure repeats, one term at a time. The by-cluster
+# random intercept is never removed (Bates et al., 2015; Matuschek et al.,
+# 2017). Returns what .fit_mixed() returns plus `steps` (one row per fit) and
+# the call string of the final model.
+.fit_mixed_stepwise <- function(fun, fun_chr, outcome, predictors, cluster, data,
+                                slopes, slope_interaction, interaction = TRUE,
+                                extra = list(), extra_str = NULL, retry_control = NULL,
+                                full_term = NULL) {
+  conv_bad <- function(w) any(grepl(.conv_pattern, w, ignore.case = TRUE))
+  glmer <- !is.null(extra$family)
+  tt <- .re_slope_terms(slopes, slope_interaction, interaction)
+  labels <- if (is.null(tt)) character(0) else attr(tt, "term.labels")
+  fac <- if (is.null(tt)) NULL else attr(tt, "factors")
+  steps <- list()
+  record <- function(step, fml_txt, fit) {
+    steps[[length(steps) + 1L]] <<- data.frame(
+      step = step, formula = fml_txt,
+      singular = if (is.null(fit$model)) NA else fit$singular,
+      converged = if (is.null(fit$model)) NA else fit$converged,
+      stringsAsFactors = FALSE
+    )
+  }
+  fixed_txt <- function() paste(deparse(.fit_formula(outcome, predictors, NULL, interaction), width.cutoff = 500L), collapse = " ")
+
+  try_fit <- function(S, correlated) {
+    re <- if (correlated && !is.null(full_term) && identical(S, labels)) {
+      full_term
+    } else {
+      .re_term_string(S, cluster, correlated)
+    }
+    fml <- .fit_formula(outcome, predictors, cluster, interaction, random = re)
+    fml_txt <- paste(deparse(fml, width.cutoff = 500L), collapse = " ")
+    used_fun <- fun_chr
+    call_str <- .call_string(fun_chr, fml, extra_str)
+    res <- tryCatch(
+      {
+        if (correlated) {
+          r <- do.call(.fit_eval, c(list(fun, fml, data), extra))
+          if (conv_bad(r$warnings) && !is.null(retry_control)) {
+            retry <- tryCatch(
+              do.call(.fit_eval, c(list(fun, fml, data), extra, list(control = retry_control))),
+              error = function(e) NULL
+            )
+            if (!is.null(retry) && !conv_bad(retry$warnings)) r <- retry
+          }
+          r
+        } else if (glmer) {
+          used_fun <- "afex::mixed"
+          call_str <- .call_string(
+            "afex::mixed", fml,
+            c(extra_str, "expand_re = TRUE", "method = \"LRT\"", "return = \"merMod\"")
+          )
+          do.call(.fit_eval, c(
+            list(quote(afex::mixed), fml, data), extra,
+            list(expand_re = TRUE, method = "LRT", return = "merMod")
+          ))
+        } else {
+          used_fun <- "afex::lmer_alt"
+          call_str <- .call_string("afex::lmer_alt", fml, "expand_re = TRUE")
+          .fit_eval(quote(afex::lmer_alt), fml, data, expand_re = TRUE)
+        }
+      },
+      error = function(e) list(error = conditionMessage(e))
+    )
+    res$random <- re
+    res$formula_txt <- fml_txt
+    res$fun <- used_fun
+    res$call_str <- call_str
+    res$optimizer <- NULL
+    if (is.null(res$error)) {
+      res$converged <- !conv_bad(res$warnings)
+      res$singular <- isTRUE(tryCatch(.is_singular_fit(res$model), error = function(e) FALSE))
+      if (!res$converged && inherits(res$model, "merMod")) {
+        ff <- tryCatch(
+          suppressWarnings(suppressMessages(lme4::allFit(res$model, verbose = FALSE))),
+          error = function(e) NULL
+        )
+        ok <- Filter(function(m) inherits(m, "merMod") && .merMod_converged(m), as.list(ff))
+        if (length(ok) > 0L) {
+          sing <- vapply(ok, function(m) isTRUE(tryCatch(.is_singular_fit(m), error = function(e) FALSE)), logical(1))
+          pick <- if (any(!sing)) which(!sing)[[1L]] else 1L
+          res$model <- ok[[pick]]
+          res$optimizer <- names(ok)[[pick]]
+          res$warnings <- character(0)
+          res$converged <- TRUE
+          res$singular <- sing[[pick]]
+        }
+      }
+    }
+    res
+  }
+  fit_ok <- function(f) is.null(f$error) && isTRUE(f$converged) && !isTRUE(f$singular)
+  step_label <- function(base, f) {
+    if (!is.null(f$optimizer)) paste0(base, " (after allFit: ", f$optimizer, ")") else base
+  }
+
+  S <- labels
+  first_label <- "full model"
+  attempts <- list()
+  final <- NULL
+  repeat {
+    fc <- try_fit(S, TRUE)
+    record(step_label(first_label, fc), if (is.null(fc$error)) fc$formula_txt else paste(fixed_txt(), "+", fc$random), fc)
+    attempts[[length(attempts) + 1L]] <- fc
+    if (fit_ok(fc)) {
+      final <- fc
+      break
+    }
+    fu <- NULL
+    if (length(S) > 0L && requireNamespace("afex", quietly = TRUE)) {
+      fu <- try_fit(S, FALSE)
+      record(step_label(paste0(first_label, ", uncorrelated"), fu),
+        if (is.null(fu$error)) fu$formula_txt else paste(fixed_txt(), "+", fu$random), fu)
+      attempts[[length(attempts) + 1L]] <- fu
+      if (fit_ok(fu)) {
+        final <- fu
+        break
+      }
+    }
+    if (length(S) == 0L) {
+      break
+    }
+    # Remove the highest-order slope term with the smallest variance.
+    removable <- S[vapply(S, function(t) {
+      !any(vapply(setdiff(S, t), function(o) all(fac[, t] <= fac[, o]), logical(1)))
+    }, logical(1))]
+    src <- if (!is.null(fu) && is.null(fu$error)) fu$model else if (is.null(fc$error)) fc$model else NULL
+    vars <- if (!is.null(src)) {
+      tryCatch(.re_term_variances(src, stats::terms(stats::as.formula(paste("~", paste(S, collapse = " + ")))), data),
+        error = function(e) NULL)
+    } else {
+      NULL
+    }
+    drop <- if (!is.null(vars)) {
+      cand <- vars[removable]
+      names(cand)[[length(cand) - which.min(rev(cand)) + 1L]]
+    } else {
+      removable[[length(removable)]]
+    }
+    first_label <- paste0(
+      "removed slope ", drop,
+      if (!is.null(vars)) paste0(" (variance ", .fmt_num(vars[[drop]], 3), ")") else ""
+    )
+    S <- setdiff(S, drop)
+  }
+
+  ok <- Filter(function(a) is.null(a$error), attempts)
+  if (length(ok) == 0L) {
+    stop(attempts[[length(attempts)]]$error, call. = FALSE)
+  }
+  # No clean fit: keep the last converged one, else the last that was estimated.
+  if (is.null(final)) {
+    conv <- Filter(function(a) isTRUE(a$converged), ok)
+    final <- if (length(conv) > 0L) conv[[length(conv)]] else ok[[length(ok)]]
+  }
+  first <- attempts[[1L]]
+  final$dropped <- if (identical(final$random, first$random)) {
+    NULL
+  } else if (!is.null(first$error)) {
+    "not estimable"
+  } else if (isTRUE(first$singular)) {
+    "singular (a variance component was estimated at zero or a correlation at +/-1)"
+  } else {
+    "not converged"
+  }
+  final$steps <- do.call(rbind, steps)
+  final
+}
+
+
+# Internal: the methods sentence for the steps of a stepwise random-effects
+# reduction.
+.re_steps_text <- function(steps) {
+  status <- ifelse(is.na(steps$converged), "could not be estimated",
+    ifelse(!steps$converged, "did not converge",
+      ifelse(steps$singular, "was singular", "converged without a singular fit")
+    )
+  )
+  term <- sub("^.*\\+ (\\(.*\\))$", "\\1", gsub("`", "", steps$formula))
+  paste0(
+    "The random-effects structure was reduced stepwise (Bates et al., 2015; Matuschek et al., 2017): ",
+    paste0(steps$step, ", `", term, "` ", status, collapse = "; "), "."
+  )
+}
+
+
 # Internal: the call that was run, as a string with the data argument shown as
 # `your_data`, e.g. "stats::glm(hit ~ cond, family = binomial, data = your_data)".
 .call_string <- function(fun, formula, extra = NULL) {
@@ -540,7 +785,7 @@
   invisible(NULL)
 }
 
-.fit_dispatch <- function(rec, data, interaction = TRUE, verbose = TRUE) {
+.fit_dispatch <- function(rec, data, interaction = TRUE, verbose = TRUE, re_reduction = "stepwise") {
   outcome <- rec$outcome
   predictors <- rec$predictors
   cluster <- if (isTRUE(rec$clustered)) rec$cluster else NULL
@@ -557,8 +802,8 @@
   result <- function(model, engine, reporter, fun, call_str, report_object = NULL,
                      anova = NULL, random = NULL, dropped = NULL, singular = FALSE,
                      converged = NULL, warnings = character(0), messages = character(0),
-                     name_map = NULL, notes = character(0), art_error = NULL) {
-    list(art_error = art_error,
+                     name_map = NULL, notes = character(0), art_error = NULL, re_steps = NULL) {
+    list(art_error = art_error, re_steps = re_steps,
       model = model, engine = engine, reporter = reporter, fun = fun,
       call_str = call_str, report_object = report_object, anova = anova,
       random = random, dropped = dropped, singular = singular,
@@ -569,6 +814,19 @@
   }
   mixed <- function(fun_chr, fun, extra = list(), extra_str = NULL, engine, reporter,
                     retry_control = NULL) {
+    if (identical(re_reduction, "stepwise") && engine %in% c("lmer", "glmer")) {
+      r <- .fit_mixed_stepwise(fun, fun_chr, outcome, predictors, cluster, data,
+        slopes = rec$random$slopes, slope_interaction = isTRUE(rec$random$slope_interaction),
+        interaction = interaction, extra = extra, extra_str = extra_str,
+        retry_control = retry_control, full_term = candidates[[1L]]
+      )
+      return(result(
+        r$model, engine, reporter, r$fun, r$call_str,
+        random = r$random, dropped = r$dropped, singular = r$singular,
+        converged = r$converged, warnings = r$warnings, messages = r$messages,
+        re_steps = r$steps
+      ))
+    }
     r <- .fit_mixed(fun, outcome, predictors, cluster, candidates, data,
       interaction = interaction, extra = extra, retry_control = retry_control
     )
@@ -1478,6 +1736,24 @@
 #'   0.3.2 random intercept \code{(1 | id)}). The result sentences name the
 #'   error term.
 #'
+#' @param re_reduction How the random-effects structure of a linear or
+#'   generalized linear mixed model (\pkg{lme4}) is reduced when the full
+#'   structure fails. \code{"stepwise"} (default): fit the full structure; on
+#'   non-convergence try the optimizers of \code{lme4::allFit()} and keep the
+#'   first converged, non-singular fit; if the fit is singular, fit the
+#'   uncorrelated model (\code{afex::lmer_alt(..., expand_re = TRUE)} for linear
+#'   models, \code{afex::mixed(..., expand_re = TRUE, method = "LRT")} for
+#'   generalized linear models); if that is singular too, remove the random
+#'   slope term with the smallest variance (terms contained in a retained
+#'   interaction slope are kept) and repeat, one term at a time. The random
+#'   intercept is never removed. Every step is recorded in
+#'   \code{$random_effects_steps} and \code{$methods}. \code{"legacy"} is the
+#'   0.3.2 rule: full structure, main-effect slopes only, then intercepts only,
+#'   which drops every slope when one variance component is degenerate and
+#'   inflates the type I error of the corresponding fixed effects (Barr et al.,
+#'   2013). Cumulative link mixed models and negative-binomial models always
+#'   use the legacy list.
+#'
 #' @return An object of class \code{"colley_fit"}: a list with
 #'   \code{recommendation} (the [recommend_test()] object, updated to record
 #'   the function, call and random effects actually used), \code{formula},
@@ -1485,7 +1761,10 @@
 #'   with model coercions and any incomplete-participant exclusions applied),
 #'   \code{engine}, \code{model_function} (the function actually called, e.g.
 #'   \code{"lmerTest::lmer"}),
-#'   \code{random} (the random-effects term kept), \code{singular} and
+#'   \code{random} (the random-effects term kept), \code{random_effects_steps}
+#'   (a data frame with one row per random-effects fit tried: \code{step},
+#'   \code{formula}, \code{singular}, \code{converged}; \code{NULL} for
+#'   other routes), \code{singular} and
 #'   \code{converged} (flags), \code{anova} (the omnibus table: term, df1, df2,
 #'   statistic, stat_name, p), \code{emmeans} (a named list of the estimated
 #'   marginal means grids) and \code{contrasts} (a data frame with one row per
@@ -1532,7 +1811,8 @@ fit_recommended <- function(data, outcome, predictors = NULL, cluster = NULL,
                             adjust = "holm", sink_to = NULL, verbose = TRUE,
                             factors = NULL, random_slopes = NULL, alpha = 0.05,
                             selection = c("prespecified", "pretest"),
-                            rm_method = c("anova", "lmm"), art_error = c("strata", "mixed")) {
+                            rm_method = c("anova", "lmm"), art_error = c("strata", "mixed"),
+                            re_reduction = c("stepwise", "legacy")) {
   not_empty(data)
   not_empty(outcome)
   .check_alpha(alpha)
@@ -1541,6 +1821,7 @@ fit_recommended <- function(data, outcome, predictors = NULL, cluster = NULL,
   selection <- match.arg(selection)
   rm_method <- match.arg(rm_method)
   art_error <- match.arg(art_error)
+  re_reduction <- match.arg(re_reduction)
   .check_columns(data, c(outcome, predictors, cluster))
 
   # recommend_test() accepts this combination and writes a `cluster_id`
@@ -1634,7 +1915,7 @@ fit_recommended <- function(data, outcome, predictors = NULL, cluster = NULL,
     outcome_type = rec$outcome_type, categorical = rec$categorical, verbose = verbose
   )
 
-  fit <- .fit_dispatch(rec, data, interaction = interaction, verbose = verbose)
+  fit <- .fit_dispatch(rec, data, interaction = interaction, verbose = verbose, re_reduction = re_reduction)
   if (isTRUE(verbose)) {
     message("Fitted: ", rec$recommendation, " -- ", fit$call_str)
   }
@@ -1784,6 +2065,9 @@ fit_recommended <- function(data, outcome, predictors = NULL, cluster = NULL,
   rec$methods_tex <- .methods_tex(rec$methods_text)
 
   notes <- fit$notes
+  if (!is.null(fit$re_steps) && nrow(fit$re_steps) > 1L) {
+    notes <- c(notes, .re_steps_text(fit$re_steps))
+  }
   po <- NULL
   if (fit$engine %in% c("clmm", "clm")) {
     po <- .po_check(data, outcome, predictors, interaction, alpha)
@@ -1824,6 +2108,7 @@ fit_recommended <- function(data, outcome, predictors = NULL, cluster = NULL,
     model_function = fit$fun,
     reporter = fit$reporter,
     random = fit$random,
+    random_effects_steps = fit$re_steps,
     singular = isTRUE(fit$singular),
     converged = isTRUE(fit$converged),
     anova = omni,

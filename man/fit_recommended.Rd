@@ -22,7 +22,8 @@ fit_recommended(
   alpha = 0.05,
   selection = c("prespecified", "pretest"),
   rm_method = c("anova", "lmm"),
-  art_error = c("strata", "mixed")
+  art_error = c("strata", "mixed"),
+  re_reduction = c("stepwise", "legacy")
 )
 }
 \arguments{
@@ -107,6 +108,24 @@ within-subjects design with one value per participant and cell:
 \code{"strata"} (default, \code{Error(id/(A*B))}) or \code{"mixed"} (the
 0.3.2 random intercept \code{(1 | id)}). The result sentences name the
 error term.}
+
+\item{re_reduction}{How the random-effects structure of a linear or
+generalized linear mixed model (\pkg{lme4}) is reduced when the full
+structure fails. \code{"stepwise"} (default): fit the full structure; on
+non-convergence try the optimizers of \code{lme4::allFit()} and keep the
+first converged, non-singular fit; if the fit is singular, fit the
+uncorrelated model (\code{afex::lmer_alt(..., expand_re = TRUE)} for linear
+models, \code{afex::mixed(..., expand_re = TRUE, method = "LRT")} for
+generalized linear models); if that is singular too, remove the random
+slope term with the smallest variance (terms contained in a retained
+interaction slope are kept) and repeat, one term at a time. The random
+intercept is never removed. Every step is recorded in
+\code{$random_effects_steps} and \code{$methods}. \code{"legacy"} is the
+0.3.2 rule: full structure, main-effect slopes only, then intercepts only,
+which drops every slope when one variance component is degenerate and
+inflates the type I error of the corresponding fixed effects (Barr et al.,
+2013). Cumulative link mixed models and negative-binomial models always
+use the legacy list.}
 }
 \value{
 An object of class \code{"colley_fit"}: a list with
@@ -116,7 +135,10 @@ the function, call and random effects actually used), \code{formula},
 with model coercions and any incomplete-participant exclusions applied),
 \code{engine}, \code{model_function} (the function actually called, e.g.
 \code{"lmerTest::lmer"}),
-\code{random} (the random-effects term kept), \code{singular} and
+\code{random} (the random-effects term kept), \code{random_effects_steps}
+(a data frame with one row per random-effects fit tried: \code{step},
+\code{formula}, \code{singular}, \code{converged}; \code{NULL} for
+other routes), \code{singular} and
 \code{converged} (flags), \code{anova} (the omnibus table: term, df1, df2,
 statistic, stat_name, p), \code{emmeans} (a named list of the estimated
 marginal means grids) and \code{contrasts} (a data frame with one row per

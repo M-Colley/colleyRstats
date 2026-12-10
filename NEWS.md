@@ -60,6 +60,21 @@
   `selection = "pretest", rm_method = "lmm", art_error = "mixed"`. Only purely
   within designs are affected; mixed designs (a between factor plus a within
   factor) still use the mixed model.
+- The random-effects reduction of `fit_recommended()` for `lmer` and `glmer`
+  models is stepwise instead of all-or-nothing (audit C2):
+  full structure, then `lme4::allFit()` on non-convergence, then the
+  uncorrelated model (`afex::lmer_alt(..., expand_re = TRUE)`, or
+  `afex::mixed(..., expand_re = TRUE, method = "LRT")` for `glmer`), then
+  removal of the slope term with the smallest variance, one term at a time;
+  the random intercept is never removed. Every step is in `$methods` and in the
+  new `$random_effects_steps`. The old rule (full, main-effect slopes,
+  intercepts only) dropped all slopes when one component was degenerate; in a
+  simulation (12 participants, 2 x 3 within, 3 trials per cell, a true slope for
+  B) it ended at `(1 | id)` in 53% of runs, and the type I error for B was 0.20
+  against 0.06 for the correct model. New argument `re_reduction =
+  c("stepwise", "legacy")`; `"legacy"` reproduces 0.3.2. Cumulative link and
+  negative-binomial mixed models keep the legacy list. Df, F and p-values of
+  fixed effects change for repeated-trials designs: re-run them.
 
 ## NEW FEATURES
 

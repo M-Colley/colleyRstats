@@ -1181,3 +1181,92 @@ test_that("a factorial within design and the ART error term follow the design (C
     expect_false(isTRUE(all.equal(art_m$anova$df2, art_s$anova$df2)))
   }
 })
+
+
+# Data of the audit simulation (v7): 12 participants, 2 x 3 within, 3 trials per
+# cell, a true by-participant slope for B only.
+make_slope_study <- function(seed, N = 12) {
+  set.seed(seed)
+  d <- expand.grid(trial = 1:3, id = factor(1:N), A = factor(c("a1", "a2")), B = factor(c("b1", "b2", "b3")))
+  u0 <- stats::rnorm(N)
+  uB <- matrix(stats::rnorm(N * 2, 0, 0.8), N)
+  d$y <- u0[d$id] + ifelse(d$B == "b2", uB[d$id, 1], 0) + ifelse(d$B == "b3", uB[d$id, 2], 0) +
+    stats::rnorm(nrow(d))
+  d
+}
+
+test_that("stepwise random-effects reduction keeps the slope that legacy drops (C2)", {
+  skip_if_not_installed("lme4")
+  skip_if_not_installed("lmerTest")
+  skip_if_not_installed("afex")
+  d <- make_slope_study(1)
+  fit <- function(...) suppressWarnings(suppressMessages(fit_recommended(
+    d, "y", c("A", "B"), cluster = "id", verbose = FALSE, contrasts = FALSE, ...
+  )))
+  legacy <- fit(re_reduction = "legacy")
+  step <- fit()
+  expect_identical(legacy$random, "(1 | id)")
+  expect_null(legacy$random_effects_steps)
+  expect_identical(step$random, "(1 + B | id)")
+  expect_false(step$singular)
+  st <- step$random_effects_steps
+  expect_named(st, c("step", "formula", "singular", "converged"))
+  expect_identical(st$formula[[1]], "y ~ A * B + (1 + A * B | id)")
+  expect_true(st$singular[[1]])
+  expect_false(st$singular[[nrow(st)]])
+  expect_match(st$step[[2]], "uncorrelated", fixed = TRUE)
+  expect_true(any(grepl("^removed slope A:B", st$step)))
+  expect_match(step$methods, "reduced stepwise", fixed = TRUE)
+  expect_match(step$methods, "`(1 + B | id)` converged without a singular fit", fixed = TRUE)
+  # same test as the correctly specified model
+  ref <- stats::anova(lmerTest::lmer(y ~ A * B + (1 + B | id), data = d))
+  expect_equal(step$anova$p[step$anova$term == "B"], ref["B", "Pr(>F)"], tolerance = 1e-6)
+  # the intercept-only model tests B against trial-level residuals
+  expect_gt(legacy$anova$df2[legacy$anova$term == "B"], 100)
+  expect_lt(step$anova$df2[step$anova$term == "B"], 20)
+})
+
+test_that("a singular correlated fit falls back to the uncorrelated model (C2)", {
+  skip_if_not_installed("lme4")
+  skip_if_not_installed("lmerTest")
+  skip_if_not_installed("afex")
+  skip_if_not_installed("emmeans")
+  d <- make_slope_study(2)
+  step <- suppressWarnings(suppressMessages(fit_recommended(
+    d, "y", c("A", "B"), cluster = "id", verbose = FALSE
+  )))
+  expect_identical(step$random, "(1 + A + B || id)")
+  expect_identical(step$model_function, "afex::lmer_alt")
+  expect_false(step$singular)
+  ref <- eval(bquote(afex::lmer_alt(y ~ A * B + (1 + A + B || id), data = .(d), expand_re = TRUE)))
+  ra <- stats::anova(ref)
+  expect_equal(step$anova$p[step$anova$term == "B"], ra["B", "Pr(>F)"], tolerance = 1e-6)
+  expect_false(is.null(step$contrasts))
+  expect_true(length(step$text) > 0L)
+})
+
+test_that("a singular generalized mixed model falls back to afex::mixed with expand_re (C2)", {
+  skip_on_cran()
+  skip_if_not_installed("lme4")
+  skip_if_not_installed("afex")
+  skip_if_not_installed("emmeans")
+  N <- 14
+  set.seed(3)
+  d <- expand.grid(trial = 1:4, id = factor(1:N), A = factor(c("a1", "a2")), B = factor(c("b1", "b2", "b3")))
+  u0 <- stats::rnorm(N)
+  uA <- stats::rnorm(N, 0, 0.6)
+  uB <- matrix(stats::rnorm(N * 2, 0, 0.6), N)
+  invisible(stats::rnorm(nrow(d))) # the continuous outcome of the simulation this seed was chosen on
+  d$z <- stats::rbinom(nrow(d), 1, stats::plogis(u0[d$id] + (d$A == "a2") * uA[d$id] * 1.2 +
+    ifelse(d$B == "b2", uB[d$id, 1], 0)))
+  f <- suppressWarnings(suppressMessages(fit_recommended(
+    d, "z", c("A", "B"), cluster = "id", verbose = FALSE, contrasts = FALSE
+  )))
+  expect_identical(f$engine, "glmer")
+  expect_match(f$random, "||", fixed = TRUE)
+  expect_match(f$recommendation$fit_call, "afex::mixed", fixed = TRUE)
+  expect_match(f$recommendation$fit_call, "expand_re = TRUE", fixed = TRUE)
+  expect_false(f$singular)
+  expect_true(nrow(f$random_effects_steps) >= 2L)
+  expect_true(length(f$text) > 0L)
+})

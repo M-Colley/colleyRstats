@@ -99,6 +99,12 @@
   never as ordinal. The warning points to
   `fit_recommended(..., outcome_type = "ordinal")` and `plot_fit()` (audit C5).
   Routing and numbers are unchanged.
+- `fit_recommended()` gains `omnibus_test = c("Wald", "LRT")` (audit C8; default
+  unchanged). `"LRT"` gives Type III likelihood-ratio tests for `glmer` models
+  (`afex::mixed(method = "LRT")`) and Type II likelihood-ratio tests from
+  refitted models for `clmm` models, labelled as such in the sentences and
+  `$methods`. Wald chi-square tests are liberal with few clusters; p-values
+  change only when `"LRT"` is chosen.
 - `fit_recommended()` gains `alpha` (D9). Its ART and nparLD sentences keep
   their fixed level.
 - `fit_recommended()` fits the `ordinal::clm` counterpart of CLM/CLMM models

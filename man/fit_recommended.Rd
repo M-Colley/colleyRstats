@@ -23,7 +23,8 @@ fit_recommended(
   selection = c("prespecified", "pretest"),
   rm_method = c("anova", "lmm"),
   art_error = c("strata", "mixed"),
-  re_reduction = c("stepwise", "legacy")
+  re_reduction = c("stepwise", "legacy"),
+  omnibus_test = c("Wald", "LRT")
 )
 }
 \arguments{
@@ -126,6 +127,16 @@ which drops every slope when one variance component is degenerate and
 inflates the type I error of the corresponding fixed effects (Barr et al.,
 2013). Cumulative link mixed models and negative-binomial models always
 use the legacy list.}
+
+\item{omnibus_test}{\code{"Wald"} (default) or \code{"LRT"}. For generalized
+linear mixed models (\code{glmer}) \code{"LRT"} gives Type III
+likelihood-ratio tests (\code{afex::mixed(..., method = "LRT")}, sum-to-zero
+contrasts); for cumulative link mixed models (\code{clmm}) Type II
+likelihood-ratio tests from refitted models (for each term, the model
+without the term and its higher-order terms against the model with it).
+Wald chi-square tests are liberal with few clusters (Bolker et al., 2009).
+The tests are labelled in the sentences and in \code{$methods}. Other
+engines are unaffected. LRT refits one model per term, which is slower.}
 }
 \value{
 An object of class \code{"colley_fit"}: a list with

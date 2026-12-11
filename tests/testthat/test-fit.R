@@ -1270,3 +1270,44 @@ test_that("a singular generalized mixed model falls back to afex::mixed with exp
   expect_true(nrow(f$random_effects_steps) >= 2L)
   expect_true(length(f$text) > 0L)
 })
+
+
+test_that("omnibus_test = 'LRT' gives likelihood-ratio tests for GLMMs and CLMMs (C8)", {
+  skip_if_not_installed("lme4")
+  skip_if_not_installed("afex")
+  skip_if_not_installed("ordinal")
+  skip_if_not_installed("emmeans")
+  N <- 20
+  set.seed(1)
+  d <- expand.grid(trial = 1:3, id = factor(1:N), A = factor(c("a1", "a2")), B = factor(c("b1", "b2", "b3")))
+  u0 <- stats::rnorm(N)
+  d$z <- stats::rbinom(nrow(d), 1, stats::plogis(u0[d$id] + 0.5 * (d$A == "a2")))
+  fw <- suppressWarnings(suppressMessages(fit_recommended(d, "z", c("A", "B"), cluster = "id",
+    verbose = FALSE, contrasts = FALSE, random_slopes = character(0))))
+  fl <- suppressWarnings(suppressMessages(fit_recommended(d, "z", c("A", "B"), cluster = "id",
+    verbose = FALSE, contrasts = FALSE, random_slopes = character(0), omnibus_test = "LRT")))
+  expect_identical(unique(fw$anova$method), "Wald")
+  expect_identical(unique(fl$anova$method), "LRT")
+  m1 <- lme4::glmer(z ~ A * B + (1 | id), data = d, family = stats::binomial)
+  m0 <- lme4::glmer(z ~ A + B + (1 | id), data = d, family = stats::binomial)
+  ref <- stats::anova(m0, m1)
+  expect_equal(fl$anova$statistic[fl$anova$term == "A:B"], ref$Chisq[[2]], tolerance = 1e-4)
+  expect_equal(fl$anova$p[fl$anova$term == "A:B"], ref[["Pr(>Chisq)"]][[2]], tolerance = 1e-4)
+  expect_match(fl$methods, "likelihood-ratio", fixed = TRUE)
+  expect_true(any(grepl("likelihood-ratio", fl$text)))
+
+  # CLMM: Type II LRT against a direct anova()
+  set.seed(2)
+  d$r <- ordered(sample(1:5, nrow(d), TRUE) + as.integer(d$A == "a2"))
+  cl <- suppressWarnings(suppressMessages(fit_recommended(d, "r", c("A", "B"), cluster = "id",
+    verbose = FALSE, contrasts = FALSE, outcome_type = "ordinal", random_slopes = character(0),
+    omnibus_test = "LRT")))
+  c1 <- ordinal::clmm(r ~ A * B + (1 | id), data = d)
+  cA <- ordinal::clmm(r ~ B + A + (1 | id), data = d)
+  cB <- ordinal::clmm(r ~ B + (1 | id), data = d)
+  cAB <- ordinal::clmm(r ~ A + B + (1 | id), data = d)
+  expect_identical(unique(cl$anova$method), "LRT-II")
+  expect_equal(cl$anova$statistic[cl$anova$term == "A:B"], 2 * (as.numeric(stats::logLik(c1)) - as.numeric(stats::logLik(cAB))), tolerance = 1e-4)
+  expect_equal(cl$anova$statistic[cl$anova$term == "A"], 2 * (as.numeric(stats::logLik(cA)) - as.numeric(stats::logLik(cB))), tolerance = 1e-4)
+  expect_match(cl$methods, "Type II likelihood-ratio", fixed = TRUE)
+})

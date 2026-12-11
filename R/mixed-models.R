@@ -2037,9 +2037,17 @@ print.colley_recommendation <- function(x, ...) {
   )
   df_txt <- if (!is.null(ci_method)) paste0(", using ", .df_method_label(ci_method)) else ""
   if (!is.null(omni) && nrow(omni) > 0) {
-    test <- if (all(omni$stat_name == "F")) "$F$-tests" else "Wald $\\chi^2$ tests"
+    lrt <- "method" %in% names(omni) && all(omni$method %in% c("LRT", "LRT-II"))
+    test <- if (lrt) {
+      "likelihood-ratio $\\chi^2$ tests"
+    } else if (all(omni$stat_name == "F")) {
+      "$F$-tests"
+    } else {
+      "Wald $\\chi^2$ tests"
+    }
     s <- paste0(
-      s, " Model terms were tested with Type III ", test,
+      s, " Model terms were tested with ",
+      if (lrt && all(omni$method == "LRT-II")) "Type II " else "Type III ", test,
       if (!is.null(ci_method) && all(omni$stat_name == "F")) paste0(" and coefficients with $t$-tests", df_txt) else "",
       "."
     )
@@ -2164,7 +2172,11 @@ print.colley_recommendation <- function(x, ...) {
   )
 
   omni <- NULL
-  if (isTRUE(omnibus)) {
+  override <- getOption("colleyRstats.omnibus_override")
+  if (isTRUE(omnibus) && is.data.frame(override)) {
+    # fit_recommended(omnibus_test = "LRT") hands over its likelihood-ratio table.
+    omni <- override
+  } else if (isTRUE(omnibus)) {
     omni <- tryCatch(.omnibus_table(model, info), error = function(e) {
       message(
         "Type III omnibus tests could not be computed (", conditionMessage(e),

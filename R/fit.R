@@ -491,6 +491,73 @@
 }
 
 
+# Internal: likelihood-ratio omnibus tests for a generalized linear mixed model
+# (Type III, afex::mixed(method = "LRT"), sum-to-zero contrasts) or a cumulative
+# link mixed model (Type II: for each term, the model with all terms that do not
+# contain it against that model plus the term, refitted with ordinal::clmm and
+# compared with anova()). Same table shape as .omnibus_table(); the random
+# structure is the one of the fitted model. `method` is "LRT" (Type III) or
+# "LRT-II".
+.omnibus_lrt <- function(fit, rec, data, interaction = TRUE) {
+  outcome <- rec$outcome
+  predictors <- rec$predictors
+  cluster <- rec$cluster
+  re <- fit$random
+  if (is.null(re) || length(predictors) == 0L) {
+    stop("the model has no fixed terms or no random-effects structure to refit", call. = FALSE)
+  }
+  empty <- data.frame(term = character(0), df1 = numeric(0), df2 = numeric(0),
+                      statistic = numeric(0), stat_name = character(0), p = numeric(0),
+                      method = character(0), stringsAsFactors = FALSE)
+  if (identical(fit$engine, "glmer")) {
+    .fit_need("afex", "likelihood-ratio tests of a generalized linear mixed model")
+    binary <- identical(rec$outcome_type, "binary")
+    fml <- .fit_formula(outcome, predictors, cluster, interaction, random = re)
+    r <- .fit_eval(quote(afex::mixed), fml, data,
+      family = if (binary) quote(stats::binomial()) else quote(stats::poisson()),
+      method = "LRT", type = 3, expand_re = grepl("||", re, fixed = TRUE), progress = FALSE
+    )
+    a <- as.data.frame(stats::anova(r$model))
+    return(data.frame(
+      term = gsub("`", "", rownames(a)), df1 = a[["Chi Df"]], df2 = NA_real_,
+      statistic = a[["Chisq"]], stat_name = "chisq", p = a[["Pr(>Chisq)"]],
+      method = "LRT", stringsAsFactors = FALSE
+    ))
+  }
+  if (identical(fit$engine, "clmm")) {
+    .fit_need("ordinal", "likelihood-ratio tests of a cumulative link mixed model")
+    tt <- stats::terms(stats::as.formula(paste(
+      "~", paste(.bt(predictors), collapse = if (interaction) " * " else " + ")
+    )))
+    labs <- attr(tt, "term.labels")
+    fac <- attr(tt, "factors")
+    fit_terms <- function(keep) {
+      rhs <- if (length(keep)) paste(keep, collapse = " + ") else "1"
+      f <- stats::as.formula(paste(.bt(outcome), "~", rhs, "+", re))
+      .fit_eval(quote(ordinal::clmm), f, data)$model
+    }
+    rows <- lapply(labs, function(t) {
+      contains <- vapply(labs, function(o) all(fac[, t] <= fac[, o]), logical(1))
+      base <- labs[!contains]
+      # The likelihood-ratio statistic that anova.clmm() reports; anova() itself
+      # re-evaluates the model calls and fails on models fitted inside a function.
+      l0 <- stats::logLik(fit_terms(base))
+      l1 <- stats::logLik(fit_terms(c(base, t)))
+      stat <- 2 * (as.numeric(l1) - as.numeric(l0))
+      df <- attr(l1, "df") - attr(l0, "df")
+      data.frame(
+        term = gsub("`", "", t), df1 = df, df2 = NA_real_,
+        statistic = stat, stat_name = "chisq",
+        p = stats::pchisq(stat, df, lower.tail = FALSE),
+        method = "LRT-II", stringsAsFactors = FALSE
+      )
+    })
+    return(do.call(rbind, c(list(empty), rows)))
+  }
+  stop("likelihood-ratio omnibus tests are implemented for glmer and clmm fits", call. = FALSE)
+}
+
+
 # Internal: the methods sentence for the steps of a stepwise random-effects
 # reduction.
 .re_steps_text <- function(steps) {
@@ -1754,6 +1821,16 @@
 #'   2013). Cumulative link mixed models and negative-binomial models always
 #'   use the legacy list.
 #'
+#' @param omnibus_test \code{"Wald"} (default) or \code{"LRT"}. For generalized
+#'   linear mixed models (\code{glmer}) \code{"LRT"} gives Type III
+#'   likelihood-ratio tests (\code{afex::mixed(..., method = "LRT")}, sum-to-zero
+#'   contrasts); for cumulative link mixed models (\code{clmm}) Type II
+#'   likelihood-ratio tests from refitted models (for each term, the model
+#'   without the term and its higher-order terms against the model with it).
+#'   Wald chi-square tests are liberal with few clusters (Bolker et al., 2009).
+#'   The tests are labelled in the sentences and in \code{$methods}. Other
+#'   engines are unaffected. LRT refits one model per term, which is slower.
+#'
 #' @return An object of class \code{"colley_fit"}: a list with
 #'   \code{recommendation} (the [recommend_test()] object, updated to record
 #'   the function, call and random effects actually used), \code{formula},
@@ -1812,7 +1889,8 @@ fit_recommended <- function(data, outcome, predictors = NULL, cluster = NULL,
                             factors = NULL, random_slopes = NULL, alpha = 0.05,
                             selection = c("prespecified", "pretest"),
                             rm_method = c("anova", "lmm"), art_error = c("strata", "mixed"),
-                            re_reduction = c("stepwise", "legacy")) {
+                            re_reduction = c("stepwise", "legacy"),
+                            omnibus_test = c("Wald", "LRT")) {
   not_empty(data)
   not_empty(outcome)
   .check_alpha(alpha)
@@ -1822,6 +1900,7 @@ fit_recommended <- function(data, outcome, predictors = NULL, cluster = NULL,
   rm_method <- match.arg(rm_method)
   art_error <- match.arg(art_error)
   re_reduction <- match.arg(re_reduction)
+  omnibus_test <- match.arg(omnibus_test)
   .check_columns(data, c(outcome, predictors, cluster))
 
   # recommend_test() accepts this combination and writes a `cluster_id`
@@ -1945,6 +2024,39 @@ fit_recommended <- function(data, outcome, predictors = NULL, cluster = NULL,
     })
   }
 
+  # Likelihood-ratio omnibus tests (opt-in): Wald chi-square tests of GLMMs and
+  # CLMMs are liberal with few clusters (Bolker et al., 2009).
+  lrt_note <- NULL
+  if (identical(omnibus_test, "LRT")) {
+    if (fit$engine %in% c("glmer", "clmm")) {
+      lrt <- tryCatch(.omnibus_lrt(fit, rec, data, interaction), error = function(e) {
+        warning(
+          "Likelihood-ratio omnibus tests could not be computed (", conditionMessage(e),
+          "); reporting Wald tests.",
+          call. = FALSE
+        )
+        NULL
+      })
+      if (!is.null(lrt)) {
+        omni <- lrt
+        lrt_note <- if (identical(fit$engine, "glmer")) {
+          paste0(
+            "Omnibus tests are Type III likelihood-ratio tests (`afex::mixed(..., method = \"LRT\")`, ",
+            "sum-to-zero contrasts), not Wald chi-square tests."
+          )
+        } else {
+          paste0(
+            "Omnibus tests are Type II likelihood-ratio tests: for each term, the model with all terms ",
+            "not containing it was compared with the same model plus the term (`ordinal::clmm`, `anova()`)."
+          )
+        }
+      }
+    } else if (isTRUE(verbose)) {
+      message("`omnibus_test = \"LRT\"` applies to generalized and cumulative link mixed models; ",
+              "the omnibus tests of this ", fit$engine, " fit are unchanged.")
+    }
+  }
+
   con <- NULL
   emm <- NULL
   simple <- character(0)
@@ -1979,7 +2091,7 @@ fit_recommended <- function(data, outcome, predictors = NULL, cluster = NULL,
     # Names as plain text, as in every other sentence fit_recommended() writes:
     # $sentences and sink_to are standalone LaTeX with no \providecommand stubs,
     # so a name macro such as \B{} would be an undefined control sequence.
-    op <- options(colleyRstats.name_macros = FALSE)
+    op <- options(colleyRstats.name_macros = FALSE, colleyRstats.omnibus_override = if (!is.null(lrt_note)) omni)
     text <- tryCatch(
       suppressMessages(do.call(fit$reporter, c(
         list(report_object, dv = outcome),
@@ -2064,7 +2176,7 @@ fit_recommended <- function(data, outcome, predictors = NULL, cluster = NULL,
   rec$methods_text <- .recommendation_methods_text(rec)
   rec$methods_tex <- .methods_tex(rec$methods_text)
 
-  notes <- fit$notes
+  notes <- c(fit$notes, lrt_note)
   if (!is.null(fit$re_steps) && nrow(fit$re_steps) > 1L) {
     notes <- c(notes, .re_steps_text(fit$re_steps))
   }

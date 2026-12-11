@@ -1273,3 +1273,44 @@ test_that("coding-shift warnings need the range to be the assumed one shifted by
   tlx21 <- data.frame(tlx_1 = 13, tlx_2 = 4, tlx_3 = 17, tlx_4 = 8, tlx_5 = 2, tlx_6 = 11)
   expect_warning(suppressMessages(score_questionnaire(tlx21, "nasa_tlx", prefix = "tlx_")), "21-point")
 })
+
+test_that("D10: score_reliability adds Feldt and omega intervals", {
+  skip_if_not_installed("psych")
+  skip_if_not_installed("MBESS")
+  d <- sus_reliability_data()
+  rel <- score_reliability(d, "sus", prefix = "sus_")
+  expect_true(all(c("alpha_ci_low", "alpha_ci_high", "omega_ci_low", "omega_ci_high") %in% names(rel)))
+
+  x <- colleyRstats:::.q_prepare(d, colleyRstats:::.q_get("sus"), paste0("sus_", 1:10))
+  ref <- psych::alpha(x, check.keys = FALSE, warnings = FALSE)$feldt
+  tot <- rel[rel$subscale == "SUS", ]
+  expect_equal(tot$alpha_ci_low, ref$lower.ci$raw_alpha, ignore_attr = TRUE)
+  expect_equal(tot$alpha_ci_high, ref$upper.ci$raw_alpha, ignore_attr = TRUE)
+  # independent Feldt interval (Feldt, Woodruff & Salih, 1987)
+  n <- sum(stats::complete.cases(x)); k <- ncol(x)
+  a <- tot$alpha
+  expect_equal(tot$alpha_ci_low, 1 - (1 - a) * stats::qf(0.025, n - 1, (n - 1) * (k - 1), lower.tail = FALSE))
+  expect_equal(tot$alpha_ci_high, 1 - (1 - a) * stats::qf(0.025, n - 1, (n - 1) * (k - 1)))
+  expect_lt(tot$alpha_ci_low, tot$alpha)
+  expect_gt(tot$alpha_ci_high, tot$alpha)
+  expect_true(tot$omega_ci_low < tot$omega_ci_high)
+  # two-item scale: no omega, no omega interval
+  expect_true(is.na(rel$omega_ci_low[rel$subscale == "Learnability"]))
+
+  plain <- score_reliability(d, "sus", prefix = "sus_", ci = FALSE)
+  expect_false("alpha_ci_low" %in% names(plain))
+  expect_equal(plain$alpha, rel$alpha)
+})
+
+test_that("D10: ordinal alpha and omega come from the polychoric matrix", {
+  skip_if_not_installed("psych")
+  d <- sus_reliability_data()
+  rel <- score_reliability(d, "sus", prefix = "sus_", ci = FALSE, ordinal = TRUE)
+  x <- colleyRstats:::.q_prepare(d, colleyRstats:::.q_get("sus"), paste0("sus_", 1:10))
+  rho <- suppressWarnings(suppressMessages(psych::polychoric(as.data.frame(x), smooth = TRUE)$rho))
+  k <- ncol(rho)
+  rbar <- mean(rho[upper.tri(rho)])
+  tot <- rel[rel$subscale == "SUS", ]
+  expect_equal(tot$alpha_ordinal, k * rbar / (1 + (k - 1) * rbar), tolerance = 1e-8)
+  expect_true(is.finite(tot$omega_ordinal))
+})

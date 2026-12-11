@@ -2,7 +2,7 @@
 % Please edit documentation in R/utils.R
 \name{rFromWilcox}
 \alias{rFromWilcox}
-\title{Calculation based on Rosenthal's formula (1994). N stands for the \emph{number of measurements}.}
+\title{Calculation based on Rosenthal's formula (1994). N stands for the \emph{number of observations}.}
 \usage{
 rFromWilcox(wilcoxModel, N)
 }
@@ -10,7 +10,9 @@ rFromWilcox(wilcoxModel, N)
 \item{wilcoxModel}{the Wilcox model (an \code{htest} object from
 \code{\link[stats:wilcox.test]{stats::wilcox.test()}}); its \code{alternative} is taken into account.}
 
-\item{N}{number of measurements in the experiment}
+\item{N}{number of observations (see Details: for paired tests the
+convention of Field et al. (2012) is N = 2n, which is not comparable to the
+matched-pairs rank-biserial correlation)}
 }
 \value{
 Invisibly returns a list with components:
@@ -21,14 +23,29 @@ Invisibly returns a list with components:
 }
 }
 \description{
+The conversion \eqn{r = |z| / \sqrt{N}} is the convention of Rosenthal (1994) and Field, Miles and
+Field (2012). It is superseded by \code{\link[effectsize:rank_biserial]{effectsize::rank_biserial()}}, which also
+returns a confidence interval; \code{rFromWilcox()} is soft-deprecated.
+}
+\details{
+\strong{What N is.} For an independent-samples test (Mann-Whitney) N is the total
+number of observations. For a paired test (Wilcoxon signed-rank) the
+convention of Field et al. (2012) is N = 2n, the number of \emph{measurements}
+(n pairs, two conditions); this treats the dependent observations as
+independent units. The resulting r is therefore \strong{not comparable} to the
+matched-pairs rank-biserial correlation
+(\code{effectsize::rank_biserial(x, y, paired = TRUE)}), which the other
+reporters of this package print for the same comparison, and it is smaller
+than r computed with N = n. For a paired comparison report
+\code{\link[effectsize:rank_biserial]{effectsize::rank_biserial()}} instead.
+
 Computes \eqn{r = |z| / \sqrt{N}}, recovering \eqn{z} from the test's
 p-value. A two-sided p-value splits its probability over both tails, so
 \eqn{z = \Phi^{-1}(p/2)}; a one-sided test (\code{alternative = "less"} or
 \code{"greater"}, read from the test object) has it all in one tail, so
 \eqn{z = \Phi^{-1}(p)}. Halving a one-sided p-value, as this function did
 before 0.3.0, overstates \eqn{|z|} and therefore \eqn{r}.
-}
-\details{
+
 \eqn{r} is returned as a magnitude (non-negative); read the direction of the
 effect from the data. With an exact p-value (small samples without ties) the
 recovered \eqn{z} is the normal deviate matching that p-value rather than
@@ -47,4 +64,7 @@ rFromWilcox(w, N = nrow(d))
 Rosenthal, R. (1994). Parametric measures of effect size. In
 H. Cooper & L. V. Hedges (Eds.), \emph{The handbook of research
 synthesis} (pp. 231--244). Russell Sage Foundation.
+
+Field, A., Miles, J., & Field, Z. (2012). \emph{Discovering statistics
+using R}. Sage.
 }

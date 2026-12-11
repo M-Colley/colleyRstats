@@ -11,14 +11,15 @@ reportArtConTable(
   data,
   iv = "testiv",
   dv = "testdv",
-  paired = FALSE,
+  paired = NULL,
   id = NULL,
   orderByP = FALSE,
   numberDigitsForPValue = 4,
   latexSize = "small",
   orderText = TRUE,
   style = c("hline", "booktabs"),
-  sink_to = NULL
+  sink_to = NULL,
+  only_significant = FALSE
 )
 
 report_art_con_table(
@@ -26,14 +27,15 @@ report_art_con_table(
   data,
   iv = "testiv",
   dv = "testdv",
-  paired = FALSE,
+  paired = NULL,
   id = NULL,
   orderByP = FALSE,
   numberDigitsForPValue = 4,
   latexSize = "small",
   orderText = TRUE,
   style = c("hline", "booktabs"),
-  sink_to = NULL
+  sink_to = NULL,
+  only_significant = FALSE
 )
 }
 \arguments{
@@ -46,10 +48,17 @@ report_art_con_table(
 \item{dv}{dependent variable}
 
 \item{paired}{whether to compute the rank-biserial effect size for paired
-(within-subjects) data. Defaults to \code{FALSE}. When \code{TRUE}, \code{id} is required.}
+(within-subjects) data. \code{NULL} (default) decides from the data: the
+matched-pairs rank-biserial correlation (\code{effectsize::rank_biserial(Pair(x, y) ~ 1)})
+is used when \code{id} is given and subjects occur in both conditions of a
+contrast. If \code{id} is missing and the ART model has a participant term
+(an \code{(1 | id)} or \code{Error()} term), the function stops and asks for \code{id}.
+\code{TRUE} requires \code{id}; \code{FALSE} forces the independent-samples version
+(the default up to version 0.3.2, which understates the effect size for
+within-subjects data).}
 
-\item{id}{the subject/pairing column, used only when \code{paired = TRUE}. Replicate
-trials per subject and condition are averaged before pairing.}
+\item{id}{the subject/pairing column. Replicate trials per subject and
+condition are averaged before pairing.}
 
 \item{orderByP}{whether to order by the p value}
 
@@ -65,13 +74,19 @@ trials per subject and condition are averaged before pairing.}
 
 \item{sink_to}{optional path of a \code{.tex} file to write the table to,
 so a manuscript can \code{\\input{}} it}
+
+\item{only_significant}{if \code{FALSE} (default) every contrast is reported,
+non-significant ones in a sentence (or table row) of their own with the
+statistics; \code{TRUE} restores the earlier behaviour of reporting significant
+contrasts only. Tables mark significance in a \code{Sig.} column.}
 }
 \value{
 Invisibly returns the rendered LaTeX table as a string (or
 \code{NULL} when xtable is unavailable); the table is also printed.
 }
 \description{
-The table lists the significant contrasts with their test statistic -- a
+The table lists the contrasts (all of them unless \code{only_significant = TRUE};
+the \code{Sig.} column marks significance) with their test statistic -- a
 column headed \emph{t}, or \emph{z} when emmeans reports z ratios -- its
 degrees of freedom (fractional Kenward-Roger or Satterthwaite dfs are shown
 to two decimals, not rounded to integers; the column is omitted for z
@@ -108,7 +123,7 @@ if (requireNamespace("ARTool", quietly = TRUE) &&
 
   m  <- ARTool::art(score ~ mode * prime + Error(UserID / mode), data = df)
   ac <- ARTool::art.con(m, ~ mode, adjust = "holm")
-  reportArtConTable(ac, data = df, iv = "mode", dv = "score", paired = TRUE, id = "UserID")
+  reportArtConTable(ac, data = df, iv = "mode", dv = "score", id = "UserID")
 }
 }
 }

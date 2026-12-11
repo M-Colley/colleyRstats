@@ -1,3 +1,6 @@
+# The soft deprecations of rFromWilcox()/rFromNPAV() would warn in every call below.
+withr::local_options(lifecycle_verbosity = "quiet")
+
 test_that("normalize scales values correctly", {
   # Test standard scaling 1-5 to 0-1
   input <- c(1, 2, 3, 4, 5)
@@ -677,6 +680,8 @@ test_that("the single-row shortcut still validates the direction", {
 # -------------------------------------------------------------------------
 
 test_that(".fmt_p_number never rounds a p-value across a significance boundary", {
+  # these checks pin the number format; the default (no leading zero) is tested in test-paper.R
+  withr::local_options(colleyRstats.leading_zero = TRUE)
   expect_identical(
     .fmt_p_number(c(0.0496, 0.04996, 0.00996, 0.0995, 0.0501)),
     c("0.0496", "0.04996", "0.00996", "0.0995", "0.050")
@@ -686,6 +691,8 @@ test_that(".fmt_p_number never rounds a p-value across a significance boundary",
 })
 
 test_that(".fmt_p_macro uses the boundary-safe number and the minor macro", {
+  # these checks pin the number format; the default (no leading zero) is tested in test-paper.R
+  withr::local_options(colleyRstats.leading_zero = TRUE)
   expect_identical(.fmt_p_macro(0.0496), "\\p{0.0496}")
   expect_identical(.fmt_p_macro(0.0004), "\\pminor{0.001}")
   expect_identical(.fmt_p_macro(0.02, macro = "padj", minor_macro = "padjminor"), "\\padj{0.020}")
@@ -693,6 +700,8 @@ test_that(".fmt_p_macro uses the boundary-safe number and the minor macro", {
 })
 
 test_that("a p-value just below .05 gets a star and is printed below .05", {
+  # these checks pin the number format; the default (no leading zero) is tested in test-paper.R
+  withr::local_options(colleyRstats.leading_zero = TRUE)
   # The asterisk and the printed value must tell the same story: "0.050" next
   # to a "*" reads as a significant result at p = .05.
   expect_identical(.p_to_asterisk(0.04996), "*")
@@ -1290,6 +1299,8 @@ test_that("every within-subjects entry point analyses the same participants", {
 })
 
 test_that(".fmt_p_number truncates when 8 digits still round onto a boundary", {
+  # these checks pin the number format; the default (no leading zero) is tested in test-paper.R
+  withr::local_options(colleyRstats.leading_zero = TRUE)
   expect_identical(.fmt_p_number(0.0499999999), "0.04999999")
   expect_identical(.fmt_p_number(0.00999999999), "0.00999999")
   expect_identical(.fmt_p_number(0.05), "0.050")

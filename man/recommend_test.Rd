@@ -12,7 +12,7 @@ recommend_test(
   cluster = NULL,
   design = c("auto", "between", "within"),
   outcome_type = c("auto", "continuous", "ordinal", "binary", "count", "nominal"),
-  ordinal_max_levels = 7L,
+  ordinal_max_levels = 11L,
   factors = NULL,
   random_slopes = NULL
 )
@@ -24,7 +24,7 @@ recommend_analysis(
   cluster = NULL,
   design = c("auto", "between", "within"),
   outcome_type = c("auto", "continuous", "ordinal", "binary", "count", "nominal"),
-  ordinal_max_levels = 7L,
+  ordinal_max_levels = 11L,
   factors = NULL,
   random_slopes = NULL
 )
@@ -50,7 +50,7 @@ Repeated rows per cluster are modelled with a random effect even with
 or an explicit \code{"continuous"}, \code{"ordinal"}, \code{"binary"},
 \code{"count"}, \code{"nominal"} to override the automatic classification.}
 
-\item{ordinal_max_levels}{Passed to \code{\link[=classify_outcome]{classify_outcome()}}. Default 7.}
+\item{ordinal_max_levels}{Passed to \code{\link[=classify_outcome]{classify_outcome()}}. Default 11 (covers 0-10 and 1-11 scales).}
 
 \item{factors}{Optional character vector naming the numeric predictors that
 are categorical (condition codes). \code{NULL} (default) decides from the

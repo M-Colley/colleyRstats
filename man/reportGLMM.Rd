@@ -13,7 +13,9 @@ reportGLMM(
   conf_level = 0.95,
   write_to_clipboard = FALSE,
   sink_to = NULL,
-  omnibus = TRUE
+  omnibus = TRUE,
+  alpha = 0.05,
+  coefficients = TRUE
 )
 
 report_glmm(
@@ -24,7 +26,9 @@ report_glmm(
   conf_level = 0.95,
   write_to_clipboard = FALSE,
   sink_to = NULL,
-  omnibus = TRUE
+  omnibus = TRUE,
+  alpha = 0.05,
+  coefficients = TRUE
 )
 }
 \arguments{
@@ -50,6 +54,16 @@ so a manuscript can \code{\\input{}} them.}
 \item{omnibus}{Logical. Report the Type III omnibus test of every model term
 before the coefficients. Default \code{TRUE}; needs \pkg{lmerTest} (linear
 mixed models) or \pkg{emmeans} (all other models).}
+
+\item{alpha}{Significance level used for "was significant" in the sentences.
+Default 0.05.}
+
+\item{coefficients}{Logical. Report one sentence per fixed-effect
+coefficient. Default \code{TRUE}; these are unadjusted tests, and factor
+coefficients are contrasts against the reference level, not pairwise
+comparisons. \code{FALSE} keeps the omnibus tests and the slopes of numeric
+covariates; \code{\link[=fit_recommended]{fit_recommended()}} uses it and writes the pairwise sentences
+from its multiplicity-adjusted post hoc contrasts instead.}
 }
 \value{
 Invisibly returns the reported sentence(s) as a character vector; the

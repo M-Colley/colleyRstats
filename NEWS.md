@@ -2,6 +2,25 @@
 
 ## BREAKING CHANGES
 
+- `classify_outcome()` and `recommend_test()` no longer infer "count" from
+  integer values alone (audit C4). The ordinal threshold `ordinal_max_levels`
+  is now 11 (it covers 0-10 and 1-11 scales); whole numbers without zeros and
+  more levels (summed questionnaire scores, 0-100 scores) are "continuous";
+  "count" is inferred only when zeros are present and there are more than
+  `ordinal_max_levels` distinct values, or when `outcome_type = "count"` is
+  given. Whole numbers in [0, 100] with zeros and more than 20 distinct values
+  (0-100 sliders, visual analogue scales) are "continuous". A message names
+  the rule applied. Outcomes that were previously
+  fitted with Poisson or negative-binomial models (e.g. MISC, 1-10 ratings,
+  summed Likert scores) now go to an ordinal or linear model: re-run those
+  analyses. Pass `outcome_type = "count"` or `ordinal_max_levels = 7L` for the
+  old behaviour.
+- `fit_recommended()` result sentences for mixed models no longer contain the
+  unadjusted treatment-coded coefficient tests (audit B4). The pairwise
+  sentences are now written from the multiplicity-adjusted `$contrasts`
+  (with confidence intervals and the adjustment named), so every pairwise
+  comparison appears and the p-values match the post hoc table. Re-generate
+  pasted result text; omnibus statistics are unchanged.
 - Bounded statistics (p, r, eta squared, omega squared, epsilon squared,
   rank-biserial r, Kendall's W) are printed without the leading zero by
   default (APA 7, sec. 6.36): `.03` instead of `0.03`. The option
@@ -18,8 +37,63 @@
   earlier output. No numbers change; the text gets longer, so re-run reports
   and check manuscript length.
 
+## NEW FEATURES
+
+- `fit_recommended()` result sentences carry effect sizes with two-sided 95%
+  confidence intervals (audit B1): partial eta squared from the F statistic
+  (labelled approximate for Satterthwaite, asymptotic and HC3 tests),
+  generalized eta squared for afex models with within factors, omega squared
+  for Welch's test, rank epsilon squared (seeded bootstrap CI) for
+  Kruskal-Wallis and the rank-biserial correlation for the Wilcoxon test.
+  p-values are unchanged.
+- `reportGLMM()` and `reportCLMM()` add the number of observations and
+  clusters, Nakagawa's marginal and conditional R squared, the adjusted ICC,
+  and random-effect SDs and correlations with Wald intervals (audit C9), and
+  gain `alpha` (D9) and `coefficients` (B4; `FALSE` keeps omnibus tests and
+  numeric slopes only). The coefficient sentences are labelled as unadjusted
+  treatment contrasts against the reference level, and only when the model has
+  factor predictors (D6). `reportCLMM()` states that odds ratios above 1 mean
+  higher odds of a higher rating (D5).
+- `fit_recommended()` gains `alpha` (D9). Its ART and nparLD sentences keep
+  their fixed level.
+- `fit_recommended()` fits the `ordinal::clm` counterpart of CLM/CLMM models
+  and runs `ordinal::nominal_test()` and `ordinal::scale_test()`; the result is
+  in `$methods` and `$proportional_odds`, with a remedy on violation (C12).
+- `recommend_test()` stores the convergence and singularity status of the
+  probe fits behind the normality and dispersion decisions in
+  `$assumptions$probe` (D8).
+- `reportNparLD()` appends the relative treatment effects with confidence
+  intervals (`rte = TRUE`); nparLD 2.3.4 (`$effects`) and older result
+  structures are read.
+- `reportDunnTest()` and `reportDunnTestTable()` take `subject`; they stop if a
+  subject occurs in more than one group (Dunn's test assumes independent
+  groups) and point to Durbin-Conover or paired Wilcoxon tests with Holm.
+- `reportMeanAndSD()` gains `descriptives = c("mean", "median", "trimmed")`.
+- `generateEffectPlot()`, `generateMoboPlot()` and `generateMoboPlot2()` gain
+  `seed` for reproducible bootstrap error bars (`withr::with_seed()`; default
+  `NULL` keeps them unseeded). 'withr' moved from Suggests to Imports.
+- `score_reliability()` adds Feldt confidence intervals for alpha
+  (`psych::alpha.ci()`) and robust-ML intervals for omega
+  (`MBESS::ci.reliability()`; 'MBESS' added to Suggests), plus optional ordinal
+  alpha and omega from polychoric correlations (`ordinal = TRUE`). New columns
+  only; existing columns are unchanged. `ci = FALSE` skips the intervals.
+
 ## BUG FIXES
 
+- ART fits in `fit_recommended()` now run ARTool's alignment check
+  (`summary()` of the art object): an error stops the fit, a warning is
+  recorded in `$warnings` and `$methods` (C7). Valid fits are unchanged.
+- Post hoc `emmeans` comparisons of linear mixed models use Satterthwaite
+  degrees of freedom, as the omnibus test does (previously Kenward-Roger), and
+  the methods text says so (D4). Contrast df, CIs and p-values can change
+  slightly; re-run `fit_recommended()` for LMMs.
+- Marginal contrasts of a factor that is part of a significant interaction are
+  flagged in a new `note` column of `$contrasts` and are not written out as
+  sentences; emmeans' "misleading due to involvement in interactions" message
+  is passed on instead of suppressed (B5). Simple effects carry the follow-up.
+- CLM/CLMM contrasts in `$contrasts` are labelled `"log odds (latent)"`
+  instead of `"difference"`, and the sentences give the odds ratio as well
+  (D5).
 - `reportArtCon()` and `reportArtConTable()` computed the rank-biserial effect
   size of within-subject ART-C contrasts as an independent-samples statistic
   (`paired = FALSE` was the default), which understated it (0.23 and 0.18
@@ -53,24 +127,6 @@
   is a deterministic, evenly spaced subset instead of a random sample, so the
   decision no longer depends on the random seed. Results for groups above 5000
   values can change once; below that nothing changes.
-
-## NEW FEATURES
-
-- `reportNparLD()` appends the relative treatment effects with confidence
-  intervals (`rte = TRUE`); nparLD 2.3.4 (`$effects`) and older result
-  structures are read.
-- `reportDunnTest()` and `reportDunnTestTable()` take `subject`; they stop if a
-  subject occurs in more than one group (Dunn's test assumes independent
-  groups) and point to Durbin-Conover or paired Wilcoxon tests with Holm.
-- `reportMeanAndSD()` gains `descriptives = c("mean", "median", "trimmed")`.
-- `generateEffectPlot()`, `generateMoboPlot()` and `generateMoboPlot2()` gain
-  `seed` for reproducible bootstrap error bars (`withr::with_seed()`; default
-  `NULL` keeps them unseeded). 'withr' moved from Suggests to Imports.
-- `score_reliability()` adds Feldt confidence intervals for alpha
-  (`psych::alpha.ci()`) and robust-ML intervals for omega
-  (`MBESS::ci.reliability()`; 'MBESS' added to Suggests), plus optional ordinal
-  alpha and omega from polychoric correlations (`ordinal = TRUE`). New columns
-  only; existing columns are unchanged. `ci = FALSE` skips the intervals.
 
 # colleyRstats 0.3.2
 

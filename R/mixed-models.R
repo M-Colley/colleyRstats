@@ -31,12 +31,16 @@
 #'   \item non-negative whole numbers that are all multiples of 5 within
 #'     \eqn{[0, 100]} (the shape of a raw NASA-TLX subscale or a 0--100 slider
 #'     in steps of 5) \eqn{\rightarrow} \code{"continuous"}, with a message;
-#'   \item any other non-negative whole numbers \eqn{\rightarrow}
-#'     \code{"count"}. This is always announced with a message that says how to
-#'     override it, and the message becomes a \emph{warning} when the values
-#'     lie in a closed range without zeros (\eqn{[1, 100]}) -- the typical
-#'     shape of a summed questionnaire score or a 1--10 rating, which a Poisson
-#'     model would misdescribe;
+#'   \item whole numbers within \eqn{[0, 100]} with zeros and more than 20
+#'     distinct values (the shape of a 0--100 slider or visual analogue scale)
+#'     \eqn{\rightarrow} \code{"continuous"}, with a message;
+#'   \item other non-negative whole numbers containing zeros (more than
+#'     \code{ordinal_max_levels} distinct values) \eqn{\rightarrow}
+#'     \code{"count"}, announced with a message that says how to override it;
+#'   \item other whole numbers without zeros (a summed questionnaire score)
+#'     \eqn{\rightarrow} \code{"continuous"}, with a message. Integer values
+#'     alone never imply a count; pass \code{outcome_type = "count"} for
+#'     counts without zeros;
 #'   \item any other numeric \eqn{\rightarrow} \code{"continuous"}.
 #' }
 #' The heuristics can never be perfect (a 1--7 Likert item and a small count are
@@ -45,7 +49,7 @@
 #'
 #' @param y The outcome vector.
 #' @param ordinal_max_levels Integer. Integer-valued numerics with at most this
-#'   many distinct values are treated as ordinal (Likert-like). Default 7.
+#'   many distinct values are treated as ordinal (Likert-like). Default 11 (covers 0-10 and 1-11 scales).
 #'
 #' @return A single string, one of \code{"continuous"}, \code{"ordinal"},
 #'   \code{"binary"}, \code{"count"}, or \code{"nominal"}.
@@ -56,7 +60,7 @@
 #' classify_outcome(factor(sample(1:5, 50, TRUE), ordered = TRUE)) # "ordinal"
 #' classify_outcome(sample(0:1, 50, TRUE)) # "binary"
 #' classify_outcome(rpois(50, 3)) # "count", with a message
-classify_outcome <- function(y, ordinal_max_levels = 7L) {
+classify_outcome <- function(y, ordinal_max_levels = 11L) {
   not_empty(y)
   .classify_outcome(y, ordinal_max_levels = ordinal_max_levels, name = NULL)
 }
@@ -65,7 +69,7 @@ classify_outcome <- function(y, ordinal_max_levels = 7L) {
 # Internal: the classifier behind classify_outcome(). `name` (the column name)
 # makes the messages say which outcome they are about when recommend_test()
 # classifies a column of a data frame.
-.classify_outcome <- function(y, ordinal_max_levels = 7L, name = NULL) {
+.classify_outcome <- function(y, ordinal_max_levels = 11L, name = NULL) {
   what <- if (is.null(name)) "The outcome" else paste0("`", name, "`")
 
   if (is.ordered(y)) {
@@ -122,25 +126,36 @@ classify_outcome <- function(y, ordinal_max_levels = 7L) {
         )
         return("continuous")
       }
-      msg <- paste0(
-        what, " holds non-negative whole numbers (", n_uniq, " distinct values, ",
-        range_txt, "), so it is classified as a count and modelled with a Poisson ",
-        "(or, if over-dispersed, negative-binomial) model. If it is a rating, a ",
-        "summed questionnaire score or another bounded scale rather than a count of ",
-        "events, pass outcome_type = \"continuous\" (or \"ordinal\")."
-      )
-      if (min(vals) >= 1 && max(vals) <= 100) {
-        # No zeros and a closed range: the signature of a summed Likert scale or
-        # a 1-10 rating. Still a count by the rules, but loudly.
-        warning(
-          msg, " Its values lie in a closed range without zeros, which is typical of ",
-          "rating and questionnaire scores.",
-          call. = FALSE
+      if (min(vals) == 0 && max(vals) <= 100 && n_uniq > 20L) {
+        # Many distinct whole numbers within [0, 100], zeros included: the shape
+        # of a 0-100 slider or visual analogue scale, not of event counts.
+        message(
+          what, " holds whole numbers between 0 and 100 with many distinct values (",
+          n_uniq, " distinct values, ", range_txt, "), the shape of a 0-100 slider or ",
+          "visual analogue scale, so it is classified as continuous. Pass ",
+          "outcome_type = \"count\" if these are counts of events."
         )
-      } else {
-        message(msg)
+        return("continuous")
       }
-      return("count")
+      if (min(vals) == 0) {
+        # Zeros present and more distinct values than any rating item: no known
+        # upper scale limit, so the values are taken for event counts.
+        message(
+          what, " holds non-negative whole numbers including zeros (", n_uniq,
+          " distinct values, ", range_txt, "), so it is classified as a count and ",
+          "modelled with a Poisson (or, if over-dispersed, negative-binomial) model. ",
+          "If it is a summed questionnaire score or another bounded scale rather than ",
+          "a count of events, pass outcome_type = \"continuous\" (or \"ordinal\")."
+        )
+        return("count")
+      }
+      message(
+        what, " holds whole numbers without zeros (", n_uniq, " distinct values, ",
+        range_txt, "). Integer values alone no longer imply a count: it is classified as ",
+        "continuous (a summed score or a long rating scale). Pass outcome_type = ",
+        "\"count\" if these are counts of events."
+      )
+      return("continuous")
     }
     return("continuous")
   }
@@ -387,6 +402,30 @@ classify_outcome <- function(y, ordinal_max_levels = 7L) {
 # mirror images (+e, -e), so the per-participant differences are tested
 # instead (.paired_differences(), as check_normality_by_group() does), centred
 # within the groups of any between-subject factors.
+# Internal: fit a probe model quietly but keep what the fit said. Returns
+# list(model, converged, singular, warnings); model is NULL when the fit failed.
+.probe_fit <- function(expr) {
+  warns <- character(0)
+  model <- tryCatch(
+    withCallingHandlers(
+      expr,
+      warning = function(w) {
+        warns <<- c(warns, conditionMessage(w))
+        invokeRestart("muffleWarning")
+      },
+      message = function(m) invokeRestart("muffleMessage")
+    ),
+    error = function(e) NULL
+  )
+  singular <- !is.null(model) && isTRUE(tryCatch(.is_singular_fit(model), error = function(e) FALSE))
+  list(
+    model = model,
+    converged = !is.null(model) && .fit_converged(model, warns),
+    singular = singular,
+    warnings = unique(warns)
+  )
+}
+
 .residual_normality <- function(data, outcome, predictors, cluster, dsg) {
   w <- names(dsg$within)[dsg$within]
   if (isTRUE(dsg$clustered) && !is.null(cluster) && length(w) == 1L &&
@@ -410,17 +449,17 @@ classify_outcome <- function(y, ordinal_max_levels = 7L) {
   fixed <- paste(.bt(predictors), collapse = " * ")
   res <- NULL
   model_desc <- NULL
+  probe <- NULL
   if (isTRUE(dsg$clustered) && !is.null(cluster)) {
     if (requireNamespace("lme4", quietly = TRUE)) {
       for (re in unique(c(dsg$random$term, utils::tail(dsg$random$candidates, 1)))) {
         f <- stats::as.formula(paste(.bt(outcome), "~", fixed, "+", re))
-        m <- tryCatch(
-          suppressWarnings(suppressMessages(lme4::lmer(f, data = data))),
-          error = function(e) NULL
-        )
-        if (!is.null(m)) {
-          res <- stats::residuals(m)
+        pr <- .probe_fit(lme4::lmer(f, data = data))
+        if (!is.null(pr$model)) {
+          res <- stats::residuals(pr$model)
           model_desc <- "linear mixed model"
+          probe <- pr[c("converged", "singular", "warnings")]
+          probe$formula <- paste(deparse(f), collapse = " ")
           break
         }
       }
@@ -450,7 +489,8 @@ classify_outcome <- function(y, ordinal_max_levels = 7L) {
   list(
     normal = if (is.na(sw$p)) NA else sw$p >= 0.05,
     W = sw$W, p = sw$p, n = sw$n, model = model_desc,
-    tested = paste0("residuals of the ", model_desc)
+    tested = paste0("residuals of the ", model_desc),
+    probe = probe
   )
 }
 
@@ -529,15 +569,15 @@ classify_outcome <- function(y, ordinal_max_levels = 7L) {
 .count_dispersion <- function(data, outcome, predictors, cluster, dsg) {
   fixed <- if (length(predictors) > 0) paste(.bt(predictors), collapse = " * ") else "1"
   m <- NULL
+  probe <- NULL
   if (isTRUE(dsg$clustered) && !is.null(cluster)) {
     if (!requireNamespace("lme4", quietly = TRUE)) {
       return(NULL)
     }
     f <- stats::as.formula(paste(.bt(outcome), "~", fixed, "+ (1 |", .bt(cluster), ")"))
-    m <- tryCatch(
-      suppressWarnings(suppressMessages(lme4::glmer(f, data = data, family = stats::poisson()))),
-      error = function(e) NULL
-    )
+    pr <- .probe_fit(lme4::glmer(f, data = data, family = stats::poisson()))
+    m <- pr$model
+    probe <- pr[c("converged", "singular", "warnings")]
   } else {
     f <- stats::as.formula(paste(.bt(outcome), "~", fixed))
     m <- tryCatch(
@@ -548,7 +588,9 @@ classify_outcome <- function(y, ordinal_max_levels = 7L) {
   if (is.null(m)) {
     return(NULL)
   }
-  .overdispersion_test(m)
+  out <- .overdispersion_test(m)
+  out$probe <- probe
+  out
 }
 
 
@@ -608,7 +650,7 @@ classify_outcome <- function(y, ordinal_max_levels = 7L) {
 #' @param outcome_type One of \code{"auto"} (default; use [classify_outcome()])
 #'   or an explicit \code{"continuous"}, \code{"ordinal"}, \code{"binary"},
 #'   \code{"count"}, \code{"nominal"} to override the automatic classification.
-#' @param ordinal_max_levels Passed to [classify_outcome()]. Default 7.
+#' @param ordinal_max_levels Passed to [classify_outcome()]. Default 11 (covers 0-10 and 1-11 scales).
 #' @param factors Optional character vector naming the numeric predictors that
 #'   are categorical (condition codes). \code{NULL} (default) decides from the
 #'   data: a numeric predictor is categorical only when it looks like codes --
@@ -663,7 +705,7 @@ recommend_test <- function(data, outcome, predictors = NULL, cluster = NULL,
                              "auto", "continuous", "ordinal",
                              "binary", "count", "nominal"
                            ),
-                           ordinal_max_levels = 7L, factors = NULL, random_slopes = NULL) {
+                           ordinal_max_levels = 11L, factors = NULL, random_slopes = NULL) {
   not_empty(data)
   not_empty(outcome)
   design <- match.arg(design)
@@ -759,7 +801,9 @@ recommend_test <- function(data, outcome, predictors = NULL, cluster = NULL,
     family = rec$family,
     assumptions = list(
       normal = normal, homogeneous = homogeneous,
-      normality = normality, homogeneity = homogeneity
+      normality = normality, homogeneity = homogeneity,
+      # Convergence/singularity of the probe fits that routing rests on.
+      probe = list(normality = normality$probe, dispersion = dispersion$probe)
     ),
     dispersion = dispersion,
     recommendation = rec$recommendation,
@@ -1648,8 +1692,32 @@ print.colley_recommendation <- function(x, ...) {
     } else {
       "was not significant"
     }
-    paste0("The ", what, " of ", name, " on ", dv_tex, " ", verdict, " (", stat, ", ", p_macro, ").")
+    paste0(
+      "The ", what, " of ", name, " on ", dv_tex, " ", verdict, " (", stat, ", ", p_macro,
+      .omnibus_effect_size(r), ")."
+    )
   }, character(1))
+}
+
+
+# Internal: effect size clause of one omnibus row: partial eta squared with a
+# two-sided 95% CI from the F statistic (exact for classical ANOVA tables,
+# labelled approximate for Satterthwaite, asymptotic and robust F tests), plus
+# generalized eta squared when the table carries it (afex, within designs).
+# Wald chi-square rows have no such effect size; their coefficients carry odds
+# or rate ratios instead.
+.omnibus_effect_size <- function(r) {
+  if (!identical(r$stat_name, "F") || !is.finite(r$df2)) {
+    return("")
+  }
+  out <- .eta2p_text(r$statistic, r$df1, r$df2)
+  if (nzchar(out) && !is.null(r$method) && !is.na(r$method) && !r$method %in% c("F", "Wald")) {
+    out <- sub(", \\$", ", approximate $", out)
+  }
+  if (!is.null(r$ges) && !is.na(r$ges)) {
+    out <- paste0(out, .es_clause("\\eta_{G}^{2}", r$ges, r$ges_low, r$ges_high))
+  }
+  out
 }
 
 
@@ -1793,12 +1861,15 @@ print.colley_recommendation <- function(x, ...) {
       out[[gsub("`", "", key)]] <- list(label = .coef_label_text(comp), cond = cond)
     }
   }
+  attr(out, "has_factor") <- any(vapply(coding[vars %in% unlist(lapply(labels, function(t) vars[fac[, t] > 0]))],
+    function(z) identical(z$type, "factor"), logical(1)))
   out
 }
 
 
 # Internal: the opening sentence -- what was fitted and how it was tested.
-.report_intro <- function(info, dv_tex, omni, label, exponentiate, ci_method, labelled) {
+.report_intro <- function(info, dv_tex, omni, label, exponentiate, ci_method, labelled,
+                          coefficients = TRUE) {
   s <- paste0(
     "A ", info$kind, if (!is.null(info$family_desc)) paste0(" (", info$family_desc, ")") else "",
     " was fitted for ", dv_tex, "."
@@ -1814,6 +1885,13 @@ print.colley_recommendation <- function(x, ...) {
   } else if (nzchar(df_txt)) {
     s <- paste0(s, " Coefficients were tested with $t$-tests", df_txt, ".")
   }
+  if (!isTRUE(coefficients)) {
+    return(paste0(s, if (isTRUE(info$is_cumulative) && exponentiate) {
+      paste0(" Odds ratios above 1 indicate higher odds of a higher rating.")
+    } else {
+      ""
+    }))
+  }
   coef_txt <- if (exponentiate && identical(label, info$effect_label) && !is.null(info$effect_long)) {
     paste0(" are reported as ", info$effect_long, " (", label, ")")
   } else if (exponentiate) {
@@ -1826,18 +1904,97 @@ print.colley_recommendation <- function(x, ...) {
   if (labelled) {
     coef_txt <- paste0(
       coef_txt, if (nzchar(coef_txt)) " and" else "",
-      " are treatment contrasts against each factor's reference level"
+      " are unadjusted treatment contrasts against each factor's reference level"
     )
   }
   if (nzchar(coef_txt)) s <- paste0(s, " Coefficients", coef_txt, ".")
+  if (isTRUE(info$is_cumulative) && exponentiate) {
+    s <- paste0(s, " Odds ratios above 1 indicate higher odds of a higher rating.")
+  }
   s
+}
+
+
+# Internal: model-level reporting for mixed models: Nakagawa's marginal and
+# conditional R squared (performance::r2_nakagawa), the ICC
+# (performance::icc), random-effect SDs and correlations with Wald intervals
+# (parameters::model_parameters(effects = "random")), and the number of
+# observations and clusters. Each part is dropped silently when the package
+# cannot compute it for the model class.
+.mixed_summary_sentences <- function(model, info) {
+  if (!isTRUE(info$has_random)) {
+    return(character(0))
+  }
+  out <- character(0)
+  nobs <- tryCatch(insight::n_obs(model), error = function(e) NA)
+  ng <- tryCatch(as.data.frame(insight::n_grouplevels(model)), error = function(e) NULL)
+  if (!is.na(nobs)) {
+    grp <- if (!is.null(ng) && nrow(ng) > 0L) {
+      paste0(
+        " from ", paste0(ng$N_levels, " levels of \\textit{", latex_escape(ng$Group), "}", collapse = " and ")
+      )
+    } else {
+      ""
+    }
+    out <- c(out, paste0("The model was based on ", nobs, " observations", grp, "."))
+  }
+  # performance warns and returns NA for singular fits; those parts are dropped.
+  quiet <- function(expr) {
+    out <- NULL
+    utils::capture.output(utils::capture.output(
+      out <- tryCatch(suppressWarnings(suppressMessages(as.data.frame(expr))), error = function(e) NULL),
+      type = "message"
+    ))
+    out
+  }
+  r2 <- quiet(performance::r2_nakagawa(model))
+  icc <- quiet(performance::icc(model))
+  fit_txt <- character(0)
+  if (!is.null(r2) && all(c("R2_marginal", "R2_conditional") %in% names(r2)) &&
+      !anyNA(c(r2$R2_marginal[[1]], r2$R2_conditional[[1]]))) {
+    fit_txt <- c(fit_txt, paste0(
+      "marginal $R^2$ = ", .fmt_bounded(r2$R2_marginal[[1]]),
+      " and conditional $R^2$ = ", .fmt_bounded(r2$R2_conditional[[1]]),
+      " (Nakagawa's method)"
+    ))
+  }
+  if (!is.null(icc) && "ICC_adjusted" %in% names(icc) && !is.na(icc$ICC_adjusted[[1]])) {
+    fit_txt <- c(fit_txt, paste0("an adjusted intraclass correlation of ", .fmt_bounded(icc$ICC_adjusted[[1]])))
+  }
+  if (length(fit_txt)) {
+    out <- c(out, paste0("The model had ", paste(fit_txt, collapse = " and "), "."))
+  }
+  rp <- quiet(parameters::model_parameters(model, effects = "random"))
+  if (!is.null(rp) && nrow(rp) > 0L && "Coefficient" %in% names(rp)) {
+    one <- vapply(seq_len(nrow(rp)), function(i) {
+      nm <- gsub("~", " and ", sub("^(SD|Cor) \\((.*)\\)$", "\\2", rp$Parameter[[i]]), fixed = TRUE)
+      grp <- if ("Group" %in% names(rp)) as.character(rp$Group[[i]]) else ""
+      kind <- if (startsWith(rp$Parameter[[i]], "Cor")) "correlation" else "SD"
+      if (identical(grp, "Residual") || identical(nm, "Observations")) {
+        nm <- "residual"
+        grp <- ""
+      }
+      ci <- if (all(c("CI_low", "CI_high") %in% names(rp)) && !anyNA(c(rp$CI_low[[i]], rp$CI_high[[i]]))) {
+        paste0(", 95\\% CI $[", .fmt_num(rp$CI_low[[i]]), ", ", .fmt_num(rp$CI_high[[i]]), "]$")
+      } else {
+        ""
+      }
+      paste0(
+        kind, " ", if (identical(nm, "residual")) "of the residuals" else latex_escape(nm),
+        if (nzchar(grp) && !is.na(grp)) paste0(" (", latex_escape(grp), ")") else "",
+        " = ", .fmt_num(rp$Coefficient[[i]]), ci
+      )
+    }, character(1))
+    out <- c(out, paste0("The random effects had ", paste(one, collapse = "; "), "."))
+  }
+  out
 }
 
 
 # Internal: shared workhorse for reportGLMM()/reportCLMM().
 .report_mixed <- function(model, dv, info, exponentiate, include_intercept,
                           conf_level, alpha, write_to_clipboard, sink_to,
-                          omnibus = TRUE) {
+                          omnibus = TRUE, coefficients = TRUE) {
   ci_method <- .coef_ci_method(model, info)
   eff <- .mixed_fixed_effects(
     model,
@@ -1865,7 +2022,8 @@ print.colley_recommendation <- function(x, ...) {
     "\\exp(b)"
   }
   label_map <- .coef_label_map(model)
-  intro <- .report_intro(info, dv_tex, omni, label, exponentiate, ci_method, labelled = !is.null(label_map))
+  intro <- .report_intro(info, dv_tex, omni, label, exponentiate, ci_method, labelled = !is.null(label_map) && isTRUE(attr(label_map, "has_factor")),
+    coefficients = coefficients)
 
   if (nrow(eff) == 0L && (is.null(omni) || nrow(omni) == 0L)) {
     intro <- paste0("A ", info$kind, " was fitted for ", dv_tex, ". No fixed-effect terms were available to report.")
@@ -1877,6 +2035,15 @@ print.colley_recommendation <- function(x, ...) {
 
   ci_pct <- format(round(conf_level * 100))
   sentences <- .omnibus_sentences(omni, dv_tex, alpha)
+  if (!isTRUE(coefficients)) {
+    # Omnibus tests only, plus the slopes of numeric covariates (no factor
+    # contrasts: those come from adjusted post hoc comparisons).
+    mf <- .model_frame(model)
+    is_slope <- vapply(gsub("`", "", eff$Parameter), function(v) {
+      !is.null(mf) && v %in% names(mf) && is.numeric(mf[[v]]) && is.null(dim(mf[[v]]))
+    }, logical(1))
+    eff <- eff[is_slope, , drop = FALSE]
+  }
   for (i in seq_len(nrow(eff))) {
     row <- eff[i, ]
     est <- .fmt_num(row$Coefficient)
@@ -1912,7 +2079,7 @@ print.colley_recommendation <- function(x, ...) {
     sentences <- c(sentences, sentence)
   }
 
-  all_sentences <- c(intro, sentences)
+  all_sentences <- c(intro, sentences, .mixed_summary_sentences(model, info))
   for (s in all_sentences) message(s)
   if (write_to_clipboard) .write_clipboard(paste(all_sentences, collapse = " "))
   if (!is.null(sink_to)) .write_tex(all_sentences, sink_to)
@@ -1975,6 +2142,14 @@ print.colley_recommendation <- function(x, ...) {
 #' @param omnibus Logical. Report the Type III omnibus test of every model term
 #'   before the coefficients. Default \code{TRUE}; needs \pkg{lmerTest} (linear
 #'   mixed models) or \pkg{emmeans} (all other models).
+#' @param alpha Significance level used for "was significant" in the sentences.
+#'   Default 0.05.
+#' @param coefficients Logical. Report one sentence per fixed-effect
+#'   coefficient. Default \code{TRUE}; these are unadjusted tests, and factor
+#'   coefficients are contrasts against the reference level, not pairwise
+#'   comparisons. \code{FALSE} keeps the omnibus tests and the slopes of numeric
+#'   covariates; [fit_recommended()] uses it and writes the pairwise sentences
+#'   from its multiplicity-adjusted post hoc contrasts instead.
 #'
 #' @return Invisibly returns the reported sentence(s) as a character vector; the
 #'   text is also emitted via \code{message()}.
@@ -1990,9 +2165,11 @@ print.colley_recommendation <- function(x, ...) {
 #' }
 reportGLMM <- function(model, dv = "Testdependentvariable", exponentiate = "auto",
                        include_intercept = FALSE, conf_level = 0.95,
-                       write_to_clipboard = FALSE, sink_to = NULL, omnibus = TRUE) {
+                       write_to_clipboard = FALSE, sink_to = NULL, omnibus = TRUE,
+                       alpha = 0.05, coefficients = TRUE) {
   not_empty(model)
   not_empty(dv)
+  .check_alpha(alpha)
   if (!requireNamespace("parameters", quietly = TRUE)) {
     stop("Package 'parameters' is required for reportGLMM(). Please install it.", call. = FALSE)
   }
@@ -2003,8 +2180,8 @@ reportGLMM <- function(model, dv = "Testdependentvariable", exponentiate = "auto
   .report_mixed(
     model = model, dv = dv, info = info, exponentiate = exp,
     include_intercept = include_intercept, conf_level = conf_level,
-    alpha = 0.05, write_to_clipboard = write_to_clipboard, sink_to = sink_to,
-    omnibus = omnibus
+    alpha = alpha, write_to_clipboard = write_to_clipboard, sink_to = sink_to,
+    omnibus = omnibus, coefficients = coefficients
   )
 }
 
@@ -2031,6 +2208,14 @@ reportGLMM <- function(model, dv = "Testdependentvariable", exponentiate = "auto
 #' @param sink_to Optional path of a \code{.tex} file to write the sentences to.
 #' @param omnibus Logical. Report the Type III omnibus test of every model term
 #'   before the coefficients. Default \code{TRUE}; needs \pkg{emmeans}.
+#' @param alpha Significance level used for "was significant" in the sentences.
+#'   Default 0.05.
+#' @param coefficients Logical. Report one sentence per fixed-effect
+#'   coefficient. Default \code{TRUE}; these are unadjusted tests, and factor
+#'   coefficients are contrasts against the reference level, not pairwise
+#'   comparisons. \code{FALSE} keeps the omnibus tests and the slopes of numeric
+#'   covariates; [fit_recommended()] uses it and writes the pairwise sentences
+#'   from its multiplicity-adjusted post hoc contrasts instead.
 #'
 #' @details Only the location coefficients are reported: the thresholds
 #'   (cut-points, including the \code{threshold.1}/\code{spacing} parameters of
@@ -2052,9 +2237,11 @@ reportGLMM <- function(model, dv = "Testdependentvariable", exponentiate = "auto
 #' }
 reportCLMM <- function(model, dv = "Testdependentvariable", exponentiate = "auto",
                        conf_level = 0.95,
-                       write_to_clipboard = FALSE, sink_to = NULL, omnibus = TRUE) {
+                       write_to_clipboard = FALSE, sink_to = NULL, omnibus = TRUE,
+                       alpha = 0.05, coefficients = TRUE) {
   not_empty(model)
   not_empty(dv)
+  .check_alpha(alpha)
   if (!inherits(model, c("clmm", "clm", "clmm2"))) {
     stop(
       "reportCLMM() expects an ordinal::clmm or ordinal::clm model; ",
@@ -2073,7 +2260,7 @@ reportCLMM <- function(model, dv = "Testdependentvariable", exponentiate = "auto
   .report_mixed(
     model = model, dv = dv, info = info, exponentiate = exp,
     include_intercept = FALSE, conf_level = conf_level,
-    alpha = 0.05, write_to_clipboard = write_to_clipboard, sink_to = sink_to,
-    omnibus = omnibus
+    alpha = alpha, write_to_clipboard = write_to_clipboard, sink_to = sink_to,
+    omnibus = omnibus, coefficients = coefficients
   )
 }

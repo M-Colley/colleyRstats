@@ -207,7 +207,8 @@ test_that("the stored recommendation describes the model actually fitted", {
   d$id <- factor(d$id); d$a <- factor(d$a); d$b <- factor(d$b)
   d$y <- stats::rnorm(nrow(d)) + stats::rnorm(20)[as.integer(d$id)]
 
-  fit <- fit_recommended(d, "y", c("a", "b"), cluster = "id", verbose = FALSE)
+  # rm_method = "lmm": this test is about the mixed-model formula.
+  fit <- fit_recommended(d, "y", c("a", "b"), cluster = "id", verbose = FALSE, rm_method = "lmm")
 
   expect_equal(deparse(fit$formula), deparse(stats::formula(fit$model)))
   expect_match(fit$recommendation$fit_call, "a * b", fixed = TRUE)
@@ -546,7 +547,7 @@ test_that("repeated trials are fitted with random slopes, simplified when singul
   d <- expand.grid(a = factor(c("a1", "a2")), b = factor(c("b1", "b2")), id = factor(1:20))
   d$y <- stats::rnorm(nrow(d)) + stats::rnorm(20)[as.integer(d$id)]
   expect_message(
-    f2 <- fit_recommended(d, "y", c("a", "b"), cluster = "id"),
+    f2 <- fit_recommended(d, "y", c("a", "b"), cluster = "id", rm_method = "lmm"),
     "simplified"
   )
   expect_identical(f2$random, "(1 | id)")
@@ -994,7 +995,7 @@ test_that("marginal contrasts of a factor in a significant interaction are flagg
     ifelse(d$a == "a1", 1, -1) * ifelse(d$b == "b1", 2, -2)
   msgs <- character(0)
   f <- withCallingHandlers(
-    fit_recommended(d, "y", c("a", "b"), cluster = "id", verbose = TRUE),
+    fit_recommended(d, "y", c("a", "b"), cluster = "id", verbose = TRUE, rm_method = "lmm"),
     message = function(m) {
       msgs <<- c(msgs, conditionMessage(m))
       invokeRestart("muffleMessage")
@@ -1356,4 +1357,104 @@ test_that("equivalence_bounds add TOST results next to the contrasts (C10)", {
     equivalence_bounds = c(-0.5, 1)), "symmetric")
   expect_error(fit_recommended(w, "y", "cond", cluster = "id", verbose = FALSE,
     equivalence_bounds = -1), "positive")
+})
+
+test_that("mixed designs use a split-plot repeated-measures ANOVA (C3)", {
+  skip_if_not_installed("afex")
+  skip_if_not_installed("MASS")
+  set.seed(42)
+  n <- 20
+  S <- matrix(c(1, .8, .2, .8, 1, .5, .2, .5, 1), 3) * 4
+  Y <- MASS::mvrnorm(n, c(0, .5, 1), S)
+  d <- data.frame(
+    id = factor(rep(1:n, 3)), grp = factor(rep(rep(c("ctrl", "trt"), each = n / 2), 3)),
+    cond = factor(rep(c("a", "b", "c"), each = n)), y = as.vector(Y)
+  )
+  d$y <- d$y + ifelse(d$grp == "trt", 1, 0)
+
+  rec <- recommend_test(d, "y", c("grp", "cond"), cluster = "id", outcome_type = "continuous")
+  expect_identical(rec$model_function, "afex::aov_car")
+  expect_identical(rec$rm_design$within, "cond")
+  expect_identical(rec$rm_design$between, "grp")
+  expect_match(rec$fit_call, "Error(id/(cond))", fixed = TRUE)
+
+  fr <- suppressMessages(fit_recommended(d, "y", c("grp", "cond"), cluster = "id",
+    outcome_type = "continuous", verbose = FALSE))
+  expect_identical(fr$engine, "afex_rm")
+  ref <- suppressMessages(afex::aov_car(y ~ grp * cond + Error(id / cond), d,
+    anova_table = list(correction = "GG", es = "ges")))$anova_table
+  expect_equal(fr$anova$statistic, ref$F, ignore_attr = TRUE)
+  expect_equal(fr$anova$df1, ref$`num Df`, ignore_attr = TRUE)
+  expect_equal(fr$anova$df2, ref$`den Df`, ignore_attr = TRUE)
+  expect_equal(fr$anova$p, ref$`Pr(>F)`, ignore_attr = TRUE)
+  # The between-subjects term is an ordinary F test: no epsilon, integer df.
+  expect_true(is.na(fr$anova$epsilon[fr$anova$term == "grp"]))
+  txt <- paste(fr$text, collapse = " ")
+  expect_match(txt, "mixed-design ANOVA (between-subjects: \\textit{grp}; within-subjects: \\textit{cond})", fixed = TRUE)
+  expect_match(txt, "\\F{1}{18}{", fixed = TRUE)
+  expect_false(grepl("grp} on y was [a-z ]*significant \\([^)]*approximate", txt))
+  expect_true(all(c("grp", "cond") %in% fr$contrasts$term))
+  # Pairwise contrasts are written out (multivariate emmeans, Holm-adjusted).
+  expect_match(txt, "The contrast \\textit{a} vs.\\ \\textit{b} of \\textit{cond}", fixed = TRUE)
+
+  # A random intercept is still available.
+  fl <- suppressMessages(fit_recommended(d, "y", c("grp", "cond"), cluster = "id",
+    outcome_type = "continuous", rm_method = "lmm", verbose = FALSE))
+  expect_false(identical(fl$engine, "afex_rm"))
+})
+
+test_that("ART in mixed designs uses Error() strata for the within factors only (C3)", {
+  skip_if_not_installed("ARTool")
+  set.seed(7)
+  n <- 20
+  d <- expand.grid(id = factor(1:n), cond = factor(c("a", "b", "c")))
+  d$grp <- factor(ifelse(as.integer(d$id) <= n / 2, "ctrl", "trt"))
+  d$y <- exp(rnorm(nrow(d), as.integer(d$cond) / 2 + (d$grp == "trt"), 1.2))
+  fa <- suppressMessages(fit_recommended(d, "y", c("grp", "cond"), cluster = "id",
+    outcome_type = "continuous", selection = "pretest", verbose = FALSE))
+  skip_if_not(identical(fa$engine, "art"), "pretest routing did not choose ART")
+  ref <- as.data.frame(anova(ARTool::art(y ~ grp * cond + Error(id / cond), d)))
+  expect_equal(fa$anova$statistic, ref$`F value`, ignore_attr = TRUE)
+  expect_equal(fa$anova$df2, ref$Df.res, ignore_attr = TRUE)
+  expect_match(fa$text[1], "\\texttt{Error(id/(cond))}", fixed = TRUE)
+})
+
+test_that("repeated-measures ANOVA writes simple effects, not flagged marginal contrasts (C3, B5)", {
+  skip_if_not_installed("afex")
+  set.seed(4)
+  d <- expand.grid(id = factor(1:24), a = factor(c("a1", "a2")), b = factor(c("b1", "b2")))
+  d$y <- rnorm(nrow(d)) + rnorm(24)[d$id] +
+    ifelse(d$a == "a1", 1, -1) * ifelse(d$b == "b1", 2, -2)
+  f <- suppressMessages(fit_recommended(d, "y", c("a", "b"), cluster = "id", verbose = FALSE))
+  expect_identical(f$engine, "afex_rm")
+  expect_true(any(!is.na(f$contrasts$note)))
+  expect_true(any(grepl("of \\textit{a} (at b = b1)", f$text, fixed = TRUE)))
+  expect_false(any(grepl("vs.\\ \\textit{a2} of \\textit{a} on", f$text, fixed = TRUE)))
+})
+
+test_that(".rm_design detects complete split-plot designs and when strata matter", {
+  rmd <- function(d, preds) {
+    recommend_test(d, "y", preds, cluster = "id", outcome_type = "continuous")$rm_design
+  }
+  set.seed(1)
+  d <- expand.grid(id = factor(1:12), w = factor(c("a", "b")), v = factor(c("x", "y")))
+  d$g <- factor(ifelse(as.integer(d$id) <= 6, "g1", "g2"))
+  d$y <- rnorm(nrow(d))
+  # One within factor with two levels: nothing to correct, a random intercept is exact.
+  one <- d[d$v == "x", ]
+  r1 <- rmd(one, "w")
+  expect_true(r1$complete)
+  expect_false(r1$needs_strata)
+  # Two within factors: a random intercept would pool their error strata.
+  expect_true(rmd(d, c("w", "v"))$needs_strata)
+  # Mixed design with two two-level within factors.
+  r3 <- rmd(d, c("g", "w", "v"))
+  expect_true(r3$complete && r3$needs_strata)
+  expect_identical(r3$between, "g")
+  # A between group with a single participant is not analysable as split-plot.
+  d1 <- d
+  d1$g <- factor(ifelse(as.integer(d1$id) == 1, "g1", "g2"))
+  expect_false(rmd(d1, c("g", "w", "v"))$complete)
+  # Replicated trials per cell: not one value per cell.
+  expect_false(rmd(rbind(d, d), c("g", "w", "v"))$complete)
 })

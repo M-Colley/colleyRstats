@@ -45,9 +45,10 @@
   old route was a rank test or Student's test: re-run those analyses, or pass
   `selection = "pretest"` to reproduce them. `checkAssumptionsForAnova()`
   advises `rstatix::get_anova_table(res, correction = "GG")`.
-- Complete within-subjects designs with a continuous outcome, one value per
-  participant and cell and a within factor with more than two levels are
-  analysed with a repeated-measures ANOVA (`afex::aov_car()`, Greenhouse-Geisser
+- Complete repeated-measures designs with a continuous outcome, one value per
+  participant and within cell, and either a within factor with more than two
+  levels or several within factors are analysed with a repeated-measures
+  ANOVA (`afex::aov_car()`, Greenhouse-Geisser
   corrected df, generalized eta squared) instead of `lmer(y ~ cond + (1 | id))`
   (audit C3). The sentences give the corrected df with two decimals and
   epsilon; post hoc contrasts use `emmeans(..., model = "multivariate")` (a
@@ -56,6 +57,11 @@
   the corrected ANOVA F(2.00, 29.98) = 3.93, p = .031; the null rejection rate
   fell from 0.075 to 0.043. New argument `rm_method = c("anova", "lmm")` in
   `recommend_test()` and `fit_recommended()`; `"lmm"` gives the 0.3.2 model.
+  Mixed designs (between-subjects factors whose levels each hold at least two
+  participants, plus within factors) are fitted as split-plot ANOVAs with
+  `Error(id/(W1*W2))` over the within factors; between-subjects effects keep
+  integer df. Post hoc contrasts of these models are written out as result
+  sentences.
   The aligned rank transform in such designs (reached with
   `selection = "pretest"`) uses `Error(id/(A*B))` by default, with
   `art_error = c("strata", "mixed")`; `"mixed"` gives the 0.3.2 random

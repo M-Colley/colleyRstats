@@ -94,10 +94,12 @@ problem of \code{"pretest"}: normal but heteroscedastic data are routed to
 rank tests, which do not protect against unequal variances. See
 \code{\link[=recommend_test]{recommend_test()}}.}
 
-\item{rm_method}{\code{"anova"} (default): a complete within-subjects design
-with a continuous outcome, one value per participant and cell, and a
-within factor with more than two levels is analysed with a
-repeated-measures ANOVA (\code{afex::aov_car()}, Greenhouse-Geisser
+\item{rm_method}{\code{"anova"} (default): a complete repeated-measures
+design (within factors only, or mixed with between-subjects factors) with
+a continuous outcome, one value per participant and within cell, and
+either a within factor with more than two levels or several within
+factors is analysed with a repeated-measures ANOVA
+(\code{afex::aov_car()}, \code{Error(id/(W1*W2))}, Greenhouse-Geisser
 corrected degrees of freedom, generalized eta squared) and post hoc
 contrasts from \code{emmeans} with \code{model = "multivariate"} (a
 separate error term per contrast). \code{"lmm"} fits the 0.3.2 model,
@@ -106,8 +108,9 @@ main-effects-only model (\code{interaction = FALSE}) is always a mixed
 model. See \code{\link[=recommend_test]{recommend_test()}}.}
 
 \item{art_error}{Error term of the aligned rank transform in a complete
-within-subjects design with one value per participant and cell:
-\code{"strata"} (default, \code{Error(id/(A*B))}) or \code{"mixed"} (the
+repeated-measures design with one value per participant and within cell:
+\code{"strata"} (default, \code{Error(id/(W1*W2))} over the within
+factors) or \code{"mixed"} (the
 0.3.2 random intercept \code{(1 | id)}). The result sentences name the
 error term.}
 

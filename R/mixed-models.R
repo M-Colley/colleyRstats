@@ -372,28 +372,52 @@ classify_outcome <- function(y, ordinal_max_levels = 11L) {
 }
 
 
-# Internal: is the design a complete within-subjects design with one value per
-# participant and cell (every participant observed exactly once in every cell
-# of the crossed categorical within factors, no between-subjects factor)? Such
+# Internal: is the design a complete repeated-measures design with one value
+# per participant and cell? Every participant is observed exactly once in every
+# cell of the crossed categorical within factors; between-subjects factors
+# (constant within a participant) are allowed if every combination of their
+# levels holds at least two participants (a mixed or split-plot design). Such
 # designs can be analysed as a repeated-measures ANOVA, with a separate error
-# term per effect, instead of with a single random intercept. `multi_level`:
-# some factor has more than two levels, i.e. sphericity is an issue.
+# term per within effect, instead of with a single random intercept.
+# `needs_strata`: a within factor has more than two levels (sphericity) or
+# there are several within factors (a random intercept would pool their error
+# strata). `within`/`between`: the predictor names of each kind.
 .rm_design <- function(data, predictors, categorical, cluster, dsg) {
-  out <- list(complete = FALSE, multi_level = FALSE)
+  out <- list(complete = FALSE, needs_strata = FALSE, within = character(0), between = character(0))
   if (is.null(cluster) || !isTRUE(dsg$clustered) || length(predictors) == 0L ||
-      !all(vapply(predictors, function(p) isTRUE(categorical[[p]]), logical(1))) ||
-      !all(dsg$within[predictors])) {
+      !all(vapply(predictors, function(p) isTRUE(categorical[[p]]), logical(1)))) {
     return(out)
   }
-  cell <- interaction(data[predictors], drop = TRUE)
+  w <- predictors[vapply(predictors, function(p) isTRUE(dsg$within[[p]]), logical(1))]
+  b <- setdiff(predictors, w)
+  if (length(w) == 0L) {
+    return(out)
+  }
+  ids <- unique(data[c(cluster, b)])
+  if (length(b) && anyDuplicated(ids[[cluster]])) {
+    return(out)
+  }
+  cell <- interaction(data[w], drop = TRUE)
   tab <- table(data[[cluster]], cell)
   tab <- tab[rowSums(tab) > 0, , drop = FALSE]
-  ok <- nrow(tab) >= 2L && all(tab == 1L) &&
-    nlevels(cell) == prod(vapply(predictors, function(p) length(unique(data[[p]])), integer(1)))
+  n_lev <- vapply(w, function(p) length(unique(data[[p]])), integer(1))
+  ok <- nrow(tab) >= 2L && all(tab == 1L) && nlevels(cell) == prod(n_lev)
+  if (ok && length(b)) {
+    grp <- table(interaction(lapply(ids[b], factor), drop = FALSE))
+    ok <- all(grp >= 2L)
+  }
   out$complete <- isTRUE(ok)
-  out$multi_level <- out$complete &&
-    any(vapply(predictors, function(p) length(unique(data[[p]])) > 2L, logical(1)))
+  out$needs_strata <- out$complete && (length(w) >= 2L || any(n_lev > 2L))
+  out$within <- w
+  out$between <- b
   out
+}
+
+
+# Internal: the Error() term of a repeated-measures ANOVA or ART model:
+# Error(id/(W1*W2)), with the within factors only.
+.rm_error_term <- function(cluster, within) {
+  paste0("Error(", .bt(cluster), "/(", paste(.bt(within), collapse = "*"), "))")
 }
 
 
@@ -707,20 +731,27 @@ classify_outcome <- function(y, ordinal_max_levels = 11L) {
 #'   against unequal variances (Zimmerman, 2000; Rochon et al., 2012). Ordinal,
 #'   count, binary and nominal outcomes are not affected.
 #' @param rm_method \code{"anova"} (default) or \code{"lmm"}. For a complete
-#'   within-subjects design with a continuous outcome, one value per
-#'   participant and cell, and a within factor with more than two levels, the
-#'   default is a repeated-measures ANOVA (\code{afex::aov_car()}) with
+#'   repeated-measures design (within factors only, or a mixed design whose
+#'   between-subjects factor levels each hold at least two participants) with
+#'   a continuous outcome, one value per participant and within cell, and
+#'   either a within factor with more than two levels or several within
+#'   factors, the default is a repeated-measures ANOVA (\code{afex::aov_car()}
+#'   with \code{Error(id/(W1*W2))} over the within factors) with
 #'   Greenhouse-Geisser corrected degrees of freedom and generalized eta
 #'   squared; post hoc contrasts use a separate error term per contrast
 #'   (\code{emmeans} with \code{model = "multivariate"}). A linear mixed model
 #'   with a random intercept assumes compound symmetry and gives uncorrected F
 #'   tests, which are liberal when sphericity fails (Greenhouse & Geisser,
-#'   1959). \code{"lmm"} reproduces the 0.3.2 model,
+#'   1959), and pools the error strata of several within factors.
+#'   Between-subjects effects of a mixed design are tested against the
+#'   between-participant error, without correction. \code{"lmm"} reproduces
+#'   the 0.3.2 model,
 #'   \code{lmer(y ~ cond + (1 | id))}. Other designs are unaffected.
 #' @param art_error For the aligned rank transform (reached with
-#'   \code{selection = "pretest"}) in a complete within-subjects design with
-#'   one value per participant and cell: \code{"strata"} (default) uses
-#'   \code{Error(id/(A*B))}, a separate error term per effect; \code{"mixed"}
+#'   \code{selection = "pretest"}) in a complete repeated-measures design with
+#'   one value per participant and within cell: \code{"strata"} (default) uses
+#'   \code{Error(id/(W1*W2))} over the within factors, a separate error term
+#'   per within effect; \code{"mixed"}
 #'   uses the 0.3.2 random intercept \code{(1 | id)}. With a pooled random
 #'   intercept the denominator degrees of freedom and the partial eta squared
 #'   differ (the error strata remove the participant-by-effect variance).
@@ -844,8 +875,9 @@ recommend_test <- function(data, outcome, predictors = NULL, cluster = NULL,
     within = dsg$within, trial_replicates = dsg$trial_replicates,
     random = dsg$random, normal = normal, homogeneous = homogeneous,
     dispersion = dispersion, n_groups = n_groups, selection = selection,
-    rm_anova = identical(rm_method, "anova") && isTRUE(rm_design$multi_level),
-    rm_complete = isTRUE(rm_design$complete), art_strata = identical(art_error, "strata")
+    rm_anova = identical(rm_method, "anova") && isTRUE(rm_design$needs_strata),
+    rm_complete = isTRUE(rm_design$complete), art_strata = identical(art_error, "strata"),
+    rm_within = rm_design$within, rm_between = rm_design$between
   ))
 
   # Rank-based and multinomial engines are fitted with random intercepts only;
@@ -1099,8 +1131,7 @@ recommend_test <- function(data, outcome, predictors = NULL, cluster = NULL,
     make(
       "Repeated-measures ANOVA (Greenhouse-Geisser corrected)", "afex::aov_car", NA_character_,
       paste0(
-        "afex::aov_car(", y, " ~ ", fixed_rhs, " + Error(", .bt(cl), "/(",
-        paste(.bt(cat_preds), collapse = "*"), ")), data = your_data, ",
+        "afex::aov_car(", y, " ~ ", fixed_rhs, " + ", .rm_error_term(cl, ctx$rm_within), ", data = your_data, ",
         "anova_table = list(correction = \"GG\", es = \"ges\"))"
       ),
       rationale,
@@ -1109,7 +1140,9 @@ recommend_test <- function(data, outcome, predictors = NULL, cluster = NULL,
     )
   }
   rm_why <- paste0(
-    "the outcome is continuous and every `", cl, "` was measured once in every condition, so a ",
+    "the outcome is continuous and every `", cl, "` was measured once in every condition",
+    if (length(ctx$rm_between)) " of the within-subject factors" else "", ", so a ",
+    if (length(ctx$rm_between)) "mixed-design " else "",
     "repeated-measures ANOVA with Greenhouse-Geisser corrected degrees of freedom is appropriate; ",
     "a random-intercept mixed model would assume equal variances and covariances across conditions (compound symmetry)"
   )
@@ -1224,7 +1257,7 @@ recommend_test <- function(data, outcome, predictors = NULL, cluster = NULL,
         "Aligned Rank Transform (ART), repeated measures", "ARTool::art", "reportART",
         paste0(
           "ARTool::art(", y, " ~ ", fixed_rhs,
-          if (strata) paste0(" + Error(", .bt(cl), "/(", paste(.bt(cat_preds), collapse = "*"), "))") else paste0(" + (1 | ", .bt(cl), ")"),
+          if (strata) paste0(" + ", .rm_error_term(cl, ctx$rm_within)) else paste0(" + (1 | ", .bt(cl), ")"),
           ", data = your_data)"
         ),
         paste0(

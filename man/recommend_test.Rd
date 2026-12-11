@@ -92,21 +92,28 @@ against unequal variances (Zimmerman, 2000; Rochon et al., 2012). Ordinal,
 count, binary and nominal outcomes are not affected.}
 
 \item{rm_method}{\code{"anova"} (default) or \code{"lmm"}. For a complete
-within-subjects design with a continuous outcome, one value per
-participant and cell, and a within factor with more than two levels, the
-default is a repeated-measures ANOVA (\code{afex::aov_car()}) with
+repeated-measures design (within factors only, or a mixed design whose
+between-subjects factor levels each hold at least two participants) with
+a continuous outcome, one value per participant and within cell, and
+either a within factor with more than two levels or several within
+factors, the default is a repeated-measures ANOVA (\code{afex::aov_car()}
+with \code{Error(id/(W1*W2))} over the within factors) with
 Greenhouse-Geisser corrected degrees of freedom and generalized eta
 squared; post hoc contrasts use a separate error term per contrast
 (\code{emmeans} with \code{model = "multivariate"}). A linear mixed model
 with a random intercept assumes compound symmetry and gives uncorrected F
 tests, which are liberal when sphericity fails (Greenhouse & Geisser,
-1959). \code{"lmm"} reproduces the 0.3.2 model,
+1959), and pools the error strata of several within factors.
+Between-subjects effects of a mixed design are tested against the
+between-participant error, without correction. \code{"lmm"} reproduces
+the 0.3.2 model,
 \code{lmer(y ~ cond + (1 | id))}. Other designs are unaffected.}
 
 \item{art_error}{For the aligned rank transform (reached with
-\code{selection = "pretest"}) in a complete within-subjects design with
-one value per participant and cell: \code{"strata"} (default) uses
-\code{Error(id/(A*B))}, a separate error term per effect; \code{"mixed"}
+\code{selection = "pretest"}) in a complete repeated-measures design with
+one value per participant and within cell: \code{"strata"} (default) uses
+\code{Error(id/(W1*W2))} over the within factors, a separate error term
+per within effect; \code{"mixed"}
 uses the 0.3.2 random intercept \code{(1 | id)}. With a pooled random
 intercept the denominator degrees of freedom and the partial eta squared
 differ (the error strata remove the participant-by-effect variance).}

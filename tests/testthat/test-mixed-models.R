@@ -135,7 +135,7 @@ test_that("recommend_test routes a continuous clustered outcome to an LMM", {
   r2 <- recommend_test(d, outcome = "score", predictors = "cond", cluster = "id")
   expect_identical(r2$model_function, "afex::aov_car")
   expect_true(r2$rm_design$complete)
-  expect_true(r2$rm_design$multi_level)
+  expect_true(r2$rm_design$needs_strata)
 })
 
 test_that("recommend_test picks a parametric test when normality holds and rank-based when it does not", {
@@ -226,7 +226,7 @@ test_that("normality is judged on the model residuals, not on one marginal", {
   d$y <- 6 * (d$b == "b2") + rnorm(20, sd = 0.5)[as.integer(d$id)] + rnorm(nrow(d), sd = 0.7)
   expect_true(any(tapply(d$y, d$a, function(v) stats::shapiro.test(v)$p.value) < 0.05))
 
-  r <- recommend_test(d, "y", c("a", "b"), cluster = "id")
+  r <- recommend_test(d, "y", c("a", "b"), cluster = "id", rm_method = "lmm")
   expect_identical(r$model_function, "lme4::lmer")
   expect_true(r$assumptions$normal)
   expect_identical(r$assumptions$normality$model, "linear mixed model")

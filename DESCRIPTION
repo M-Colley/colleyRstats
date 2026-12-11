@@ -69,6 +69,7 @@ Suggests:
     scales,
     testthat (>= 3.3.0),
     tibble,
+    TOSTER,
     withr,
     WRS2,
     writexl,

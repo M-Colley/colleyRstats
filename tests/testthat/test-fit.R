@@ -1311,3 +1311,46 @@ test_that("omnibus_test = 'LRT' gives likelihood-ratio tests for GLMMs and CLMMs
   expect_equal(cl$anova$statistic[cl$anova$term == "A"], 2 * (as.numeric(stats::logLik(cA)) - as.numeric(stats::logLik(cB))), tolerance = 1e-4)
   expect_match(cl$methods, "Type II likelihood-ratio", fixed = TRUE)
 })
+
+
+test_that("equivalence_bounds add TOST results next to the contrasts (C10)", {
+  skip_if_not_installed("TOSTER")
+  skip_if_not_installed("emmeans")
+  skip_if_not_installed("lme4")
+  # two groups, Welch route: TOSTER::t_TOST
+  set.seed(4)
+  d <- data.frame(g = factor(rep(c("A", "B"), c(30, 20))), y = c(rnorm(30, 0, 1), rnorm(20, 0.05, 2)))
+  f <- fit_recommended(d, "y", "g", verbose = FALSE, equivalence_bounds = 1)
+  ref <- TOSTER::t_TOST(y ~ g, data = d, eqb = c(-1, 1), var.equal = FALSE, paired = FALSE)
+  expect_equal(f$equivalence$p.value, max(ref$TOST$p.value[-1]))
+  expect_equal(f$equivalence$estimate, unname(ref$effsize$estimate[[1]]))
+  expect_true(any(grepl("equivalence", f$text)))
+  expect_match(f$methods, "TOST", fixed = TRUE)
+  # asymmetric bounds are fine with TOSTER
+  fa <- fit_recommended(d, "y", "g", verbose = FALSE, equivalence_bounds = c(-0.5, 1.5))
+  refa <- TOSTER::t_TOST(y ~ g, data = d, eqb = c(-0.5, 1.5), var.equal = FALSE, paired = FALSE)
+  expect_equal(fa$equivalence$p.value, max(refa$TOST$p.value[-1]))
+  # Wilcoxon route (pretest)
+  fw <- suppressWarnings(fit_recommended(d, "y", "g", verbose = FALSE, selection = "pretest",
+    equivalence_bounds = 1))
+  if (identical(fw$model_function, "stats::wilcox.test")) {
+    refw <- TOSTER::wilcox_TOST(y ~ g, data = d, eqb = c(-1, 1))
+    expect_equal(fw$equivalence$p.value, max(refw$TOST$p.value[-1]))
+  }
+
+  # emmeans contrasts: emmeans::test(side = "equivalence") with the same adjustment
+  set.seed(6)
+  w <- expand.grid(id = factor(1:15), cond = factor(c("A", "B", "C")))
+  w$y <- rnorm(nrow(w)) + rnorm(15)[w$id]
+  fe <- suppressWarnings(fit_recommended(w, "y", "cond", cluster = "id", verbose = FALSE,
+    equivalence_bounds = 0.8, adjust = "holm"))
+  em <- emmeans::emmeans(fe$model, ~ cond, model = "multivariate")
+  tt <- as.data.frame(emmeans::test(emmeans::contrast(em, "pairwise", adjust = "holm"),
+    delta = 0.8, side = "equivalence", adjust = "holm"))
+  expect_equal(fe$equivalence$p.value, tt$p.value)
+  expect_equal(fe$equivalence$estimate, tt$estimate)
+  expect_error(fit_recommended(w, "y", "cond", cluster = "id", verbose = FALSE,
+    equivalence_bounds = c(-0.5, 1)), "symmetric")
+  expect_error(fit_recommended(w, "y", "cond", cluster = "id", verbose = FALSE,
+    equivalence_bounds = -1), "positive")
+})

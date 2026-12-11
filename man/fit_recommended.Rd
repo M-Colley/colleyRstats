@@ -24,7 +24,8 @@ fit_recommended(
   rm_method = c("anova", "lmm"),
   art_error = c("strata", "mixed"),
   re_reduction = c("stepwise", "legacy"),
-  omnibus_test = c("Wald", "LRT")
+  omnibus_test = c("Wald", "LRT"),
+  equivalence_bounds = NULL
 )
 }
 \arguments{
@@ -137,6 +138,21 @@ without the term and its higher-order terms against the model with it).
 Wald chi-square tests are liberal with few clusters (Bolker et al., 2009).
 The tests are labelled in the sentences and in \code{$methods}. Other
 engines are unaffected. LRT refits one model per term, which is slower.}
+
+\item{equivalence_bounds}{\code{NULL} (default) or equivalence bounds in raw
+units of the outcome: one positive number (symmetric, \eqn{\pm\Delta}) or
+\code{c(lower, upper)}. A non-significant contrast cannot show that there is
+no effect (Lakens, 2017); with bounds, each contrast is also tested for
+equivalence with two one-sided tests (TOST), stored in \code{$equivalence}
+and written as a sentence for every non-significant contrast. Contrasts
+from \pkg{emmeans} use \code{emmeans::test(side = "equivalence")} with the
+same \code{adjust}; this accepts one symmetric \code{delta} only, so
+asymmetric bounds there are an error. A two-group Welch or Wilcoxon route
+(no \pkg{emmeans} contrasts) uses \code{TOSTER::t_TOST()} or
+\code{TOSTER::wilcox_TOST()}, which also take asymmetric bounds. Only
+outcomes analysed on the raw scale (linear and rank-free continuous
+routes) are supported; the package \pkg{TOSTER} is needed for the
+two-group routes. Bayes factors are not provided.}
 }
 \value{
 An object of class \code{"colley_fit"}: a list with

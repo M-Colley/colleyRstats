@@ -105,6 +105,14 @@
   refitted models for `clmm` models, labelled as such in the sentences and
   `$methods`. Wald chi-square tests are liberal with few clusters; p-values
   change only when `"LRT"` is chosen.
+- `fit_recommended()` gains `equivalence_bounds` (raw outcome units; one value
+  means +/-delta, two mean lower and upper) for claiming absence of an effect
+  (audit C10). Contrasts from `emmeans` are tested with
+  `emmeans::test(side = "equivalence")` and the same `adjust` (symmetric bounds
+  only); two-group Welch and Wilcoxon routes use `TOSTER::t_TOST()` and
+  `TOSTER::wilcox_TOST()`. Results are in `$equivalence`, with a sentence for
+  each non-significant contrast. TOSTER is a new suggested package. No existing
+  result changes; Bayes factors are not provided.
 - `fit_recommended()` gains `alpha` (D9). Its ART and nparLD sentences keep
   their fixed level.
 - `fit_recommended()` fits the `ordinal::clm` counterpart of CLM/CLMM models

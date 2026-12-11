@@ -558,6 +558,129 @@
 }
 
 
+# Internal: validate `equivalence_bounds` and return c(lower, upper) or NULL.
+.check_equivalence_bounds <- function(b) {
+  if (is.null(b)) return(NULL)
+  if (!is.numeric(b) || anyNA(b) || !all(is.finite(b)) || !length(b) %in% 1:2) {
+    stop("`equivalence_bounds` must be NULL, one positive number, or c(lower, upper).", call. = FALSE)
+  }
+  if (length(b) == 1L) {
+    if (b <= 0) stop("A single equivalence bound must be positive (it means +/- delta).", call. = FALSE)
+    return(c(-b, b))
+  }
+  if (b[[1]] >= b[[2]]) stop("`equivalence_bounds` must satisfy lower < upper.", call. = FALSE)
+  b
+}
+
+.eq_bounds_txt <- function(b) {
+  if (isTRUE(all.equal(b[[1]], -b[[2]]))) paste0("+/-", .fmt_num(b[[2]])) else paste0("[", .fmt_num(b[[1]]), ", ", .fmt_num(b[[2]]), "]")
+}
+
+# Internal: equivalence bounds are in raw outcome units, so they need a
+# continuous outcome analysed on that scale.
+.check_equivalence_supported <- function(fit, rec, b) {
+  ok_engines <- c("lm", "lmer", "afex", "afex_rm", "anova3", "lm_hc3", "aov", "htest")
+  if (!identical(rec$outcome_type, "continuous") || !fit$engine %in% ok_engines ||
+      identical(fit$fun, "stats::kruskal.test")) {
+    stop(
+      "`equivalence_bounds` are in raw outcome units and are supported for continuous outcomes ",
+      "analysed with linear models, Welch's test or the Wilcoxon test, not for the ", rec$recommendation,
+      ". Use selection = \"prespecified\" (the default) for a continuous outcome.",
+      call. = FALSE
+    )
+  }
+  asym <- !isTRUE(all.equal(b[[1]], -b[[2]]))
+  if (asym && !identical(fit$engine, "htest")) {
+    stop(
+      "emmeans::test(side = \"equivalence\") accepts one symmetric delta only; asymmetric ",
+      "`equivalence_bounds` are supported for two-group Welch and Wilcoxon routes (TOSTER).",
+      call. = FALSE
+    )
+  }
+  invisible(TRUE)
+}
+
+# Internal: TOST for each emmeans contrast family, with the contrasts' adjustment.
+.equivalence_emmeans <- function(cgrids, b, adjust) {
+  rows <- lapply(names(cgrids), function(key) {
+    tt <- as.data.frame(emmeans::test(cgrids[[key]], delta = b[[2]], side = "equivalence", adjust = adjust))
+    by <- setdiff(names(tt), c("contrast", "estimate", "SE", "df", "delta", "t.ratio", "z.ratio", "p.value"))
+    data.frame(
+      term = key, by = if (length(by)) apply(tt[by], 1, function(r) paste0(by, " = ", trimws(r), collapse = ", ")) else NA_character_,
+      contrast = as.character(tt$contrast), estimate = tt$estimate, SE = tt$SE, df = tt$df,
+      lower = b[[1]], upper = b[[2]], p.value = tt$p.value, adjust = adjust,
+      method = "emmeans TOST", stringsAsFactors = FALSE
+    )
+  })
+  out <- do.call(rbind, rows)
+  rownames(out) <- NULL
+  out
+}
+
+# Internal: TOSTER for a two-group Welch (t_TOST) or Wilcoxon (wilcox_TOST) route.
+.equivalence_toster <- function(fit, rec, data, b, alpha) {
+  rlang::check_installed("TOSTER", reason = "to test equivalence for a two-group comparison.")
+  pred <- rec$predictors[[1]]
+  d <- data[stats::complete.cases(data[c(rec$outcome, pred)]), , drop = FALSE]
+  d[[pred]] <- droplevels(as.factor(d[[pred]]))
+  if (nlevels(d[[pred]]) != 2L) return(NULL)
+  f <- stats::as.formula(paste(.bt(rec$outcome), "~", .bt(pred)))
+  wil <- identical(fit$fun, "stats::wilcox.test")
+  res <- if (wil) {
+    TOSTER::wilcox_TOST(f, data = d, eqb = b, alpha = alpha)
+  } else {
+    TOSTER::t_TOST(f, data = d, eqb = b, var.equal = FALSE, paired = FALSE, alpha = alpha)
+  }
+  tt <- res$TOST
+  lv <- levels(d[[pred]])
+  data.frame(
+    term = pred, by = NA_character_, contrast = paste(lv[[1]], "-", lv[[2]]),
+    estimate = unname(res$effsize$estimate[[1]]), SE = if ("SE" %in% names(tt)) tt$SE[[1]] else NA_real_,
+    df = if ("df" %in% names(tt)) tt$df[[1]] else NA_real_,
+    lower = b[[1]], upper = b[[2]], p.value = max(tt$p.value[-1]), adjust = "none",
+    method = if (wil) "TOSTER::wilcox_TOST" else "TOSTER::t_TOST (Welch)", stringsAsFactors = FALSE
+  )
+}
+
+# Internal: one sentence per non-significant contrast (or per equivalence row
+# when there is no contrast table) stating whether equivalence was shown.
+.equivalence_sentences <- function(eq, con, outcome, alpha, b) {
+  nonsig <- rep(TRUE, nrow(eq))
+  if (!is.null(con) && !is.null(con$note)) {
+    nonsig <- vapply(seq_len(nrow(eq)), function(i) {
+      j <- which(con$term == eq$term[[i]] & con$contrast == eq$contrast[[i]] &
+        ((is.na(con$by) & is.na(eq$by[[i]])) | (!is.na(con$by) & con$by %in% eq$by[[i]])))
+      length(j) == 0L || is.na(con$note[[j[[1]]]]) && con$p.value[[j[[1]]]] >= alpha
+    }, logical(1))
+  } else if (!is.null(con)) {
+    nonsig <- vapply(seq_len(nrow(eq)), function(i) {
+      j <- which(con$term == eq$term[[i]] & con$contrast == eq$contrast[[i]])
+      length(j) == 0L || con$p.value[[j[[1]]]] >= alpha
+    }, logical(1))
+  }
+  eq <- eq[nonsig, , drop = FALSE]
+  if (nrow(eq) == 0L) return(character(0))
+  vapply(seq_len(nrow(eq)), function(i) {
+    r <- eq[i, ]
+    lv <- strsplit(r$contrast, " - ", fixed = TRUE)[[1]]
+    contrast <- if (length(lv) == 2L) {
+      paste0("\\textit{", latex_escape(lv[[1]]), "} vs.\\ \\textit{", latex_escape(lv[[2]]), "}")
+    } else {
+      paste0("\\textit{", latex_escape(r$contrast), "}")
+    }
+    padj <- if (.adjustment_is_none(r$adjust)) c("p", "pminor") else c("padj", "padjminor")
+    paste0(
+      "An equivalence test (TOST, bounds ", .eq_bounds_txt(c(r$lower, r$upper)), " in the units of ",
+      latex_escape(outcome), ") of the contrast ", contrast,
+      if (!is.na(r$by)) paste0(" (at ", latex_escape(r$by), ")") else "",
+      if (!is.na(r$p.value) && r$p.value < alpha) " showed equivalence" else " did not show equivalence",
+      " (", .fmt_p_macro(r$p.value, padj[[1]], padj[[2]]),
+      if (.adjustment_is_none(r$adjust)) "" else paste0(", ", .adjust_label(r$adjust), "-adjusted"), ")."
+    )
+  }, character(1))
+}
+
+
 # Internal: the methods sentence for the steps of a stepwise random-effects
 # reduction.
 .re_steps_text <- function(steps) {
@@ -1443,7 +1566,7 @@
   tab <- .std_contrasts(s, term, by, adjust)
   # Cumulative link contrasts are differences on the latent (log-odds) scale.
   if (fit$engine %in% c("clmm", "clm")) tab$scale[tab$scale == "difference"] <- "log odds (latent)"
-  list(grid = em, table = tab)
+  list(grid = em, table = tab, con = con)
 }
 
 
@@ -1496,6 +1619,7 @@
   }
 
   grids <- list()
+  cons <- list()
   tables <- list()
   run <- function(f, by) {
     key <- if (length(by)) paste0(f, " | ", paste(by, collapse = ", ")) else f
@@ -1517,6 +1641,7 @@
     )
     if (!is.null(res)) {
       grids[[key]] <<- res$grid
+      cons[[key]] <<- res$con
       tables[[key]] <<- res$table
     }
     !is.null(res)
@@ -1552,7 +1677,7 @@
   # Sidak, Scheffe or multivariate-t; those fall back to Holm, and the methods
   # text has to name what was actually applied.
   simple_adjust <- unique(tab$adjust[grepl(" | ", tab$term, fixed = TRUE)])
-  list(emmeans = grids, contrasts = tab, simple = simple,
+  list(emmeans = grids, contrast_grids = cons, contrasts = tab, simple = simple,
        simple_adjust = if (length(simple_adjust) == 1L) simple_adjust else adjust)
 }
 
@@ -1831,6 +1956,21 @@
 #'   The tests are labelled in the sentences and in \code{$methods}. Other
 #'   engines are unaffected. LRT refits one model per term, which is slower.
 #'
+#' @param equivalence_bounds \code{NULL} (default) or equivalence bounds in raw
+#'   units of the outcome: one positive number (symmetric, \eqn{\pm\Delta}) or
+#'   \code{c(lower, upper)}. A non-significant contrast cannot show that there is
+#'   no effect (Lakens, 2017); with bounds, each contrast is also tested for
+#'   equivalence with two one-sided tests (TOST), stored in \code{$equivalence}
+#'   and written as a sentence for every non-significant contrast. Contrasts
+#'   from \pkg{emmeans} use \code{emmeans::test(side = "equivalence")} with the
+#'   same \code{adjust}; this accepts one symmetric \code{delta} only, so
+#'   asymmetric bounds there are an error. A two-group Welch or Wilcoxon route
+#'   (no \pkg{emmeans} contrasts) uses \code{TOSTER::t_TOST()} or
+#'   \code{TOSTER::wilcox_TOST()}, which also take asymmetric bounds. Only
+#'   outcomes analysed on the raw scale (linear and rank-free continuous
+#'   routes) are supported; the package \pkg{TOSTER} is needed for the
+#'   two-group routes. Bayes factors are not provided.
+#'
 #' @return An object of class \code{"colley_fit"}: a list with
 #'   \code{recommendation} (the [recommend_test()] object, updated to record
 #'   the function, call and random effects actually used), \code{formula},
@@ -1890,7 +2030,7 @@ fit_recommended <- function(data, outcome, predictors = NULL, cluster = NULL,
                             selection = c("prespecified", "pretest"),
                             rm_method = c("anova", "lmm"), art_error = c("strata", "mixed"),
                             re_reduction = c("stepwise", "legacy"),
-                            omnibus_test = c("Wald", "LRT")) {
+                            omnibus_test = c("Wald", "LRT"), equivalence_bounds = NULL) {
   not_empty(data)
   not_empty(outcome)
   .check_alpha(alpha)
@@ -1901,6 +2041,7 @@ fit_recommended <- function(data, outcome, predictors = NULL, cluster = NULL,
   art_error <- match.arg(art_error)
   re_reduction <- match.arg(re_reduction)
   omnibus_test <- match.arg(omnibus_test)
+  eq_bounds <- .check_equivalence_bounds(equivalence_bounds)
   .check_columns(data, c(outcome, predictors, cluster))
 
   # recommend_test() accepts this combination and writes a `cluster_id`
@@ -2057,8 +2198,11 @@ fit_recommended <- function(data, outcome, predictors = NULL, cluster = NULL,
     }
   }
 
+  if (!is.null(eq_bounds)) .check_equivalence_supported(fit, rec, eq_bounds)
+
   con <- NULL
   emm <- NULL
+  cgrids <- NULL
   simple <- character(0)
   simple_adjust <- adjust
   posthoc_engine <- fit$engine
@@ -2069,6 +2213,7 @@ fit_recommended <- function(data, outcome, predictors = NULL, cluster = NULL,
     )
     if (!is.null(cres)) {
       emm <- cres$emmeans
+      cgrids <- cres$contrast_grids
       con <- cres$contrasts
       simple <- cres$simple
       simple_adjust <- cres$simple_adjust
@@ -2156,6 +2301,23 @@ fit_recommended <- function(data, outcome, predictors = NULL, cluster = NULL,
     text <- c(intro, .omnibus_sentences(omni, dv_tex, alpha))
   }
 
+  # Equivalence tests (TOST) for the non-significant contrasts.
+  equivalence <- NULL
+  if (!is.null(eq_bounds)) {
+    equivalence <- if (!is.null(con) && !identical(fit$engine, "htest")) {
+      .equivalence_emmeans(cgrids, eq_bounds, adjust)
+    } else if (identical(fit$engine, "htest")) {
+      .equivalence_toster(fit, rec, data, eq_bounds, alpha)
+    } else {
+      NULL
+    }
+    if (is.null(equivalence)) {
+      warning("`equivalence_bounds` were given, but no contrasts are available to test.", call. = FALSE)
+    } else {
+      text <- c(text, .equivalence_sentences(equivalence, con, outcome, alpha, eq_bounds))
+    }
+  }
+
   # Record what was actually fitted: the function (lmerTest::lmer, not
   # lme4::lmer), the call with its family and random effects, and the random
   # structure kept -- so $recommendation cannot describe a different model from
@@ -2176,7 +2338,11 @@ fit_recommended <- function(data, outcome, predictors = NULL, cluster = NULL,
   rec$methods_text <- .recommendation_methods_text(rec)
   rec$methods_tex <- .methods_tex(rec$methods_text)
 
-  notes <- c(fit$notes, lrt_note)
+  notes <- c(fit$notes, lrt_note, if (!is.null(equivalence)) paste0(
+    "Equivalence was tested with two one-sided tests (TOST; Lakens, 2017) against bounds of ",
+    .eq_bounds_txt(eq_bounds), " in raw units of `", outcome, "`",
+    if (!identical(fit$engine, "htest")) paste0(", with the same ", .adjust_label(adjust), " adjustment as the contrasts") else "", "."
+  ))
   if (!is.null(fit$re_steps) && nrow(fit$re_steps) > 1L) {
     notes <- c(notes, .re_steps_text(fit$re_steps))
   }
@@ -2221,6 +2387,7 @@ fit_recommended <- function(data, outcome, predictors = NULL, cluster = NULL,
     reporter = fit$reporter,
     random = fit$random,
     random_effects_steps = fit$re_steps,
+    equivalence = equivalence,
     singular = isTRUE(fit$singular),
     converged = isTRUE(fit$converged),
     anova = omni,

@@ -5,7 +5,7 @@
 #' builds the matching \pkg{ggstatsplot} figure with automatic
 #' parametric/non-parametric selection, reports the omnibus test via
 #' [reportggstatsplot()], and -- for more than two groups -- reports the
-#' significant post-hoc comparisons via [reportggstatsplotPostHoc()].
+#' post-hoc comparisons via [reportggstatsplotPostHoc()] (non-significant ones included).
 #'
 #' Every part of the output is computed from one data set: the rows with both
 #' \code{dv} and \code{iv} observed and, for \code{design = "within"}, only

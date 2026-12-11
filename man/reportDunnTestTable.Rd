@@ -15,7 +15,9 @@ reportDunnTestTable(
   latexSize = "small",
   orderText = TRUE,
   style = c("hline", "booktabs"),
-  sink_to = NULL
+  sink_to = NULL,
+  only_significant = FALSE,
+  subject = NULL
 )
 
 report_dunn_test_table(
@@ -28,7 +30,9 @@ report_dunn_test_table(
   latexSize = "small",
   orderText = TRUE,
   style = c("hline", "booktabs"),
-  sink_to = NULL
+  sink_to = NULL,
+  only_significant = FALSE,
+  subject = NULL
 )
 }
 \arguments{
@@ -55,14 +59,23 @@ report_dunn_test_table(
 
 \item{sink_to}{optional path of a \code{.tex} file to write the table to,
 so a manuscript can \code{\\input{}} it}
+
+\item{only_significant}{if \code{FALSE} (default) all comparisons are listed and
+the \code{Sig.} column marks the significant ones; \code{TRUE} lists significant
+comparisons only.}
+
+\item{subject}{optional name of the participant column; the function stops
+if a subject occurs in more than one level of \code{iv} (see \code{\link[=reportDunnTest]{reportDunnTest()}}).}
 }
 \value{
 Invisibly returns the rendered LaTeX table as a string (or
 \code{NULL} when xtable is unavailable); the table is also printed.
 }
 \description{
-The table lists the significant comparisons with their \eqn{Z}, p-value and
-rank-biserial correlation. FSA's \eqn{Z} for "A - B" is positive when A has
+The table lists the comparisons with their \eqn{Z}, p-value,
+rank-biserial correlation and its 95\% confidence interval; significance is
+marked in the \code{Sig.} column (unless \code{only_significant = TRUE}, which lists
+significant comparisons only). FSA's \eqn{Z} for "A - B" is positive when A has
 the higher mean rank, which the caption states. The p-value column is headed
 "p-adjusted" and the caption names the correction read from the test object;
 a test run with \code{method = "none"} gets the header "p" and a caption saying

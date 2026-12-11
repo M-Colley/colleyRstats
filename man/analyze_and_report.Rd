@@ -67,7 +67,7 @@ One-call pipeline for a single dependent variable: checks the assumptions
 builds the matching \pkg{ggstatsplot} figure with automatic
 parametric/non-parametric selection, reports the omnibus test via
 \code{\link[=reportggstatsplot]{reportggstatsplot()}}, and -- for more than two groups -- reports the
-significant post-hoc comparisons via \code{\link[=reportggstatsplotPostHoc]{reportggstatsplotPostHoc()}}.
+post-hoc comparisons via \code{\link[=reportggstatsplotPostHoc]{reportggstatsplotPostHoc()}} (non-significant ones included).
 }
 \details{
 Every part of the output is computed from one data set: the rows with both

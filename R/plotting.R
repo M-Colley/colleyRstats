@@ -1,3 +1,22 @@
+# Internal: the `fun.data` of the bootstrap error bars. ggplot2 evaluates
+# stat_summary() when the plot is drawn, so a seed set while the plot is built
+# does not help; the seed is therefore applied inside the summary function, via
+# withr::with_seed(), which restores the caller's RNG state afterwards. Every
+# group is resampled from the same seed, so the bars do not depend on how the
+# groups are ordered or drawn. NULL keeps ggplot2's unseeded behaviour.
+.mean_cl_boot_fun <- function(seed = NULL) {
+  if (is.null(seed)) {
+    return("mean_cl_boot")
+  }
+  if (!is.numeric(seed) || length(seed) != 1L || is.na(seed)) {
+    stop("`seed` must be a single number or NULL.", call. = FALSE)
+  }
+  force(seed)
+  function(x, ...) {
+    withr::with_seed(seed, ggplot2::mean_cl_boot(x, ...))
+  }
+}
+
 # Internal: warn when custom x-axis labels cannot match the number of factor
 # levels -- scale_x_discrete() would then silently mislabel or drop categories,
 # which is easy to miss in a final figure.
@@ -402,6 +421,11 @@
 #' to Cousineau (2005). *Tutorials in Quantitative Methods for Psychology,
 #' 4*(2), 61--64.
 #'
+#' @param seed optional single number. The bootstrap error bars
+#'   (`subject = NULL`) are resampled when the plot is drawn; with a `seed`
+#'   they are reproducible (via [withr::with_seed()], the global random state is
+#'   left untouched). The default `NULL` keeps them unseeded.
+#'
 #' @return a plot
 #' @export
 #'
@@ -438,7 +462,8 @@ generateEffectPlot <- function(data,
                                xLabelsOverwrite = NULL,
                                useLatexMarkup = FALSE,
                                numberColors = lifecycle::deprecated(),
-                               subject = NULL) {
+                               subject = NULL,
+                               seed = NULL) {
   not_empty(data)
   not_empty(x)
   not_empty(y)
@@ -477,7 +502,7 @@ generateEffectPlot <- function(data,
 
   error_bars <- if (is.null(ci)) {
     ggplot2::stat_summary(
-      fun.data = "mean_cl_boot",
+      fun.data = .mean_cl_boot_fun(seed),
       geom = "errorbar",
       width = .5,
       position = ggplot2::position_dodge(width = 0.05),
@@ -730,6 +755,7 @@ generateEffectPlot <- function(data,
 #' @param horizontalLineDistToText A numeric value of the y-coordinate where the "sampling" and "optimization" text should be drawn below the line. Default is `0.3`
 #' @param fillLabels An optional named character vector mapping raw factor levels to display labels for the fill/colour legend (e.g. \code{c("value_only" = "Value Only", "llm_only" = "LLM Only")}). If \code{NULL} (default), the original factor levels are used as-is.
 #' @param annotationTextSize numeric. The font size for embedded text annotations inside the plot (e.g., "Sampling", "Optimization" labels, and the regression equations). Default is `5.0`.
+#' @param seed optional single number making the bootstrap error bars reproducible (see [generateEffectPlot()]); `NULL` (default) leaves them unseeded.
 #'
 #' @return A `ggplot` object representing the multi-objective optimization plot, ready to be rendered.
 #' @export
@@ -746,7 +772,7 @@ generateEffectPlot <- function(data,
 #'   Phase = rep(c("Sampling", "Optimization"), 10)
 #' )
 #' generateMoboPlot2(data = df, x = "x", y = "y")
-generateMoboPlot2 <- function(data, x = "Iteration", y, phaseCol = "Phase", fillColourGroup = "ConditionID", ytext, legendPos = c(0.65, 0.85), labelPosFormulaY = "top", labelPosFormulaX = "left", horizontalLinePosY = 0.75, horizontalLineDistToText = 0.3, fillLabels = NULL, annotationTextSize = 5) {
+generateMoboPlot2 <- function(data, x = "Iteration", y, phaseCol = "Phase", fillColourGroup = "ConditionID", ytext, legendPos = c(0.65, 0.85), labelPosFormulaY = "top", labelPosFormulaX = "left", horizontalLinePosY = 0.75, horizontalLineDistToText = 0.3, fillLabels = NULL, annotationTextSize = 5, seed = NULL) {
   not_empty(data)
   not_empty(x)
   not_empty(y)
@@ -796,7 +822,7 @@ generateMoboPlot2 <- function(data, x = "Iteration", y, phaseCol = "Phase", fill
     ggplot2::stat_summary(fun = base::mean, geom = "point", size = 4.0, alpha = 0.9) +
     ggplot2::stat_summary(fun = base::mean, geom = "line", linewidth = 1, alpha = 0.3) +
     ggplot2::stat_summary(
-      fun.data = "mean_cl_boot", geom = "errorbar",
+      fun.data = .mean_cl_boot_fun(seed), geom = "errorbar",
       width = 0.5, position = ggplot2::position_dodge(width = 0.1), alpha = 0.5
     ) +
     ggplot2::annotate("text", x = guides$sampling_label, y = horizontalLinePosY - horizontalLineDistToText, label = "Sampling", size = annotationTextSize, fontface = "bold") +
@@ -852,6 +878,7 @@ generateMoboPlot2 <- function(data, x = "Iteration", y, phaseCol = "Phase", fill
 #' @param numberSamplingSteps An integer specifying the number of initial sampling steps before the optimization phase begins, counted in iteration steps from the first iteration (the spacing being the smallest gap between iterations), so it also works when iterations start at 0 or are spaced by more than 1, and a missing iteration does not move the boundary. A value that covers every iteration in the data gives a warning. Default is 5.
 #' @param labelPosFormulaY A string specifying the vertical position of the polynomial equation label in the plot. Acceptable values are `"top"`, `"center"`, or `"bottom"`. Default is `"top"`.
 #' @param verticalLinePosY A numeric value of the y-coordinate where the "sampling" and "optimization" line should be drawn.
+#' @param seed optional single number making the bootstrap error bars reproducible (see [generateEffectPlot()]); `NULL` (default) leaves them unseeded.
 #'
 #' @return A `ggplot` object representing the multi-objective optimization plot, ready to be rendered.
 #' @export
@@ -877,7 +904,7 @@ generateMoboPlot2 <- function(data, x = "Iteration", y, phaseCol = "Phase", fill
 #' )
 #' generateMoboPlot(df, x = "x", y = "y", numberSamplingSteps = 3)
 #' }
-generateMoboPlot <- function(data, x, y, fillColourGroup = "ConditionID", ytext, legendPos = c(0.65, 0.85), numberSamplingSteps = 5, labelPosFormulaY = "top", verticalLinePosY = 0.75) {
+generateMoboPlot <- function(data, x, y, fillColourGroup = "ConditionID", ytext, legendPos = c(0.65, 0.85), numberSamplingSteps = 5, labelPosFormulaY = "top", verticalLinePosY = 0.75, seed = NULL) {
   not_empty(data)
   not_empty(x)
   not_empty(y)
@@ -937,7 +964,7 @@ generateMoboPlot <- function(data, x, y, fillColourGroup = "ConditionID", ytext,
     ggplot2::stat_summary(fun = mean, geom = "point", size = 4.0, alpha = 0.9) +
     ggplot2::stat_summary(fun = mean, geom = "line", linewidth = 1, alpha = 0.3) +
     ggplot2::stat_summary(
-      fun.data = "mean_cl_boot",
+      fun.data = .mean_cl_boot_fun(seed),
       geom = "errorbar",
       width = .5,
       position = ggplot2::position_dodge(width = 0.1),

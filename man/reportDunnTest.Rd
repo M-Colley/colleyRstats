@@ -11,7 +11,9 @@ reportDunnTest(
   iv = "testiv",
   dv = "testdv",
   sink_to = NULL,
-  descriptives = c("auto", "mean", "median", "trimmed")
+  descriptives = c("auto", "mean", "median", "trimmed"),
+  only_significant = FALSE,
+  subject = NULL
 )
 
 report_dunn_test(
@@ -20,7 +22,9 @@ report_dunn_test(
   iv = "testiv",
   dv = "testdv",
   sink_to = NULL,
-  descriptives = c("auto", "mean", "median", "trimmed")
+  descriptives = c("auto", "mean", "median", "trimmed"),
+  only_significant = FALSE,
+  subject = NULL
 )
 }
 \arguments{
@@ -39,13 +43,23 @@ so a manuscript can \code{\\input{}} them}
 \code{"auto"} (default, median and IQR for this rank-based test),
 \code{"mean"}, \code{"median"} or \code{"trimmed"} (20\% trimmed mean and
 20\% winsorized SD).}
+
+\item{only_significant}{if \code{FALSE} (default) non-significant comparisons are
+reported too, one sentence each with the statistics; \code{TRUE} restores the
+earlier behaviour of reporting significant comparisons only.}
+
+\item{subject}{optional name of the participant column. If a subject
+appears in more than one level of \code{iv}, the groups are not independent and
+the function stops; use a Durbin-Conover test after a Friedman test
+(\code{PMCMRplus::frdAllPairsConoverTest()}) or paired Wilcoxon tests with Holm
+adjustment instead.}
 }
 \value{
 Invisibly returns the reported sentence(s) as a character vector;
 the text is also emitted via \code{message()}.
 }
 \description{
-Reports the significant comparisons of an \code{\link[FSA:dunnTest]{FSA::dunnTest()}} result as
+Reports the comparisons of an \code{\link[FSA:dunnTest]{FSA::dunnTest()}} result as
 sentences such as "A Dunn post-hoc test (Holm-adjusted) found that ... for
 the Species virginica was significantly higher (Mdn=..., IQR=...) than for
 setosa (Mdn=..., IQR=...; p_adj<.001, r_rb=...)". The multiplicity
@@ -71,6 +85,10 @@ Required commands in LaTeX (all part of \code{\link[=latex_preamble]{latex_pream
 \code{\\padj}, \code{\\padjminor}, \code{\\p}, \code{\\pminor},
 \code{\\mdn}, \code{\\iqr}, \code{\\m}, \code{\\sd} and
 \code{\\newcommand{\\rankbiserial}[1]{$r_{rb} = #1$}}.
+
+The rank-biserial correlation is printed with its two-sided 95\% confidence
+interval. Dunn's test assumes independent groups; pass \code{subject} to have the
+function stop when a subject occurs in more than one level of \code{iv}.
 }
 \section{Naming}{
 

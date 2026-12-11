@@ -12,7 +12,10 @@ score_reliability(
   scale = NULL,
   reverse_items = NULL,
   verbose = TRUE,
-  unreverse_items = NULL
+  unreverse_items = NULL,
+  ci = TRUE,
+  ordinal = FALSE,
+  conf_level = 0.95
 )
 }
 \arguments{
@@ -64,12 +67,23 @@ message described above.}
 \item{unreverse_items}{Optional items the scoring key reverses that should
 \emph{not} be reversed, because the export already stored them
 reverse-coded. Naming an item the key does not reverse is an error.}
+
+\item{ci}{whether to add confidence intervals for alpha and omega (see
+Details). The omega interval fits a model per scale and can take a few
+seconds for many large scales; use \code{ci = FALSE} to skip it.}
+
+\item{ordinal}{whether to add ordinal (polychoric-based) alpha and omega.}
+
+\item{conf_level}{confidence level of the intervals, default 0.95.}
 }
 \value{
 A data frame with one row per subscale, plus a final row named after
 the overall score where the instrument defines one: the number of items,
-the number of complete cases it was computed on, \code{alpha},
-\code{omega} (omega total), \code{spearman_brown} (two-item scales only),
+the number of complete cases it was computed on, \code{alpha} with
+\code{alpha_ci_low}/\code{alpha_ci_high},
+\code{omega} (omega total) with \code{omega_ci_low}/\code{omega_ci_high},
+\code{alpha_ordinal} and \code{omega_ordinal} (when \code{ordinal = TRUE}),
+\code{spearman_brown} (two-item scales only),
 the mean inter-item correlation, and a \code{note} saying why a
 coefficient is missing (a single item, two items, too few complete
 responses, \pkg{psych} not installed, or the reason the factor solution
@@ -100,6 +114,26 @@ Spearman-Brown coefficient \eqn{2r / (1 + r)} is reported as well, which
 Eisinga, te Grotenhuis & Pelzer (2013) recommend over alpha: alpha
 underestimates the reliability of a two-item scale whenever the two item
 variances differ.
+
+Confidence intervals (\code{ci = TRUE}, the default) are added for alpha,
+using Feldt's exact F-based interval (\code{psych::alpha()} and
+\code{psych::alpha.ci()})
+(\code{alpha_ci_low}, \code{alpha_ci_high}), and for omega, using the
+robust-ML Wald interval of \code{MBESS::ci.reliability(type = "omega")}
+(\code{omega_ci_low}, \code{omega_ci_high}). That interval belongs to the
+congeneric one-factor model fitted by maximum likelihood, whereas the point
+estimate \code{omega} comes from the minres solution described above; the two
+are close but not identical, so the point estimate can lie slightly off the
+centre of its interval. An interval is \code{NA} when \pkg{psych} /
+\pkg{MBESS} is not installed or the model did not converge (see
+\code{note}).
+
+Alpha and omega computed from Pearson correlations assume continuous items.
+With \code{ordinal = TRUE} the columns \code{alpha_ordinal} and
+\code{omega_ordinal} are added: alpha and omega computed from the
+polychoric correlation matrix (\code{psych::polychoric()}), which is the
+better choice for few-category Likert items (Gadermann, Guhn & Zumbo, 2012).
+No interval is given for them.
 }
 \section{Caution -- verify the mapping against your own survey}{
 
@@ -146,6 +180,15 @@ score_reliability(d, "sus", prefix = "sus_")
 Eisinga, R., te Grotenhuis, M., & Pelzer, B. (2013). The reliability of a
 two-item scale: Pearson, Cronbach, or Spearman-Brown? \emph{International
 Journal of Public Health, 58}(4), 637--642. \doi{10.1007/s00038-012-0416-3}
+
+Feldt, L. S., Woodruff, D. J., & Salih, F. A. (1987). Statistical inference
+for coefficient alpha. \emph{Applied Psychological Measurement, 11}(1),
+93--103.
+
+Gadermann, A. M., Guhn, M., & Zumbo, B. D. (2012). Estimating ordinal
+reliability for Likert-type and ordinal item response data: A conceptual,
+empirical, and practical guide. \emph{Practical Assessment, Research, and
+Evaluation, 17}(3). \doi{10.7275/n560-j767}
 
 McDonald, R. P. (1999). \emph{Test theory: A unified treatment}. Erlbaum.
 }

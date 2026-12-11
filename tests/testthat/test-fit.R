@@ -924,6 +924,9 @@ test_that("fit_recommended writes pairwise sentences from the adjusted contrasts
   expect_equal(unique(fo$contrasts$scale), "log odds (latent)")
 })
 
+# APA 7 format of a bounded statistic: two decimals, no leading zero.
+apa2 <- function(x) sub("^(-?)0\\.", "\\1.", sprintf("%.2f", x))
+
 test_that("effect sizes with two-sided CIs are reported for omnibus and classical tests (B1)", {
   skip_if_not_installed("effectsize")
   set.seed(3)
@@ -933,7 +936,7 @@ test_that("effect sizes with two-sided CIs are reported for omnibus and classica
 
   tx <- colleyRstats:::.htest_sentence(stats::wilcox.test(v ~ g, d2), "v", "g", d2)
   rb <- as.data.frame(effectsize::rank_biserial(v ~ g, data = d2))
-  expect_match(tx, sprintf("r_{rb}$ = %.2f, 95\\%% CI: [%.2f, %.2f]", rb$r_rank_biserial, rb$CI_low, rb$CI_high), fixed = TRUE)
+  expect_match(tx, sprintf("r_{rb}$ = %s, 95\\%% CI: [%s, %s]", apa2(rb$r_rank_biserial), apa2(rb$CI_low), apa2(rb$CI_high)), fixed = TRUE)
 
   tk <- colleyRstats:::.htest_sentence(stats::kruskal.test(v ~ g, d), "v", "g", d)
   expect_match(tk, "epsilon^{2}_{ordinal}$ = ", fixed = TRUE)
@@ -945,8 +948,7 @@ test_that("effect sizes with two-sided CIs are reported for omnibus and classica
   tw <- colleyRstats:::.htest_sentence(w, "v", "g", d)
   om <- as.data.frame(effectsize::F_to_omega2(w$statistic, w$parameter[[1]], w$parameter[[2]],
     alternative = "two.sided"))
-  expect_match(tw, sprintf("approximate $\\omega_{p}^{2}$ = %.2f, 95\\%% CI: [%.2f, %.2f]",
-    om$Omega2_partial, om$CI_low, om$CI_high), fixed = TRUE)
+  expect_match(tw, sprintf("approximate $\\omega_{p}^{2}$ = %s, 95\\%% CI: [%s, %s]", apa2(om$Omega2_partial), apa2(om$CI_low), apa2(om$CI_high)), fixed = TRUE)
 
   # Classical one-way ANOVA via fit_recommended: partial eta^2 from F, two-sided CI.
   skip_if_not_installed("lme4")
@@ -955,7 +957,7 @@ test_that("effect sizes with two-sided CIs are reported for omnibus and classica
     r <- fa$anova
     es <- as.data.frame(effectsize::F_to_eta2(r$statistic, r$df1, r$df2, alternative = "two.sided"))
     expect_match(paste(fa$text, collapse = " "),
-      sprintf("$\\eta_{p}^{2}$ = %.2f, 95\\%% CI: [%.2f, %.2f]", es$Eta2_partial, es$CI_low, es$CI_high),
+      sprintf("$\\eta_{p}^{2}$ = %s, 95\\%% CI: [%s, %s]", apa2(es$Eta2_partial), apa2(es$CI_low), apa2(es$CI_high)),
       fixed = TRUE)
   }
 })

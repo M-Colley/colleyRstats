@@ -658,6 +658,9 @@ test_that("joint-test chi-squares are recovered exactly, not from rounded F rati
 
 # ---- reporting additions (B4, C9, D5, D6, D9) ----------------------------
 
+# APA 7 format of a bounded statistic: two decimals, no leading zero.
+apa2 <- function(x) sub("^(-?)0\\.", "\\1.", sprintf("%.2f", x))
+
 test_that("mixed-model reports include R2, ICC, random effects and N (C9)", {
   skip_if_not_installed("lmerTest")
   skip_if_not_installed("parameters")
@@ -665,9 +668,8 @@ test_that("mixed-model reports include R2, ICC, random effects and N (C9)", {
   m <- lmerTest::lmer(Reaction ~ Days + (1 | Subject), data = lme4::sleepstudy)
   txt <- paste(suppressMessages(reportGLMM(m, dv = "RT")), collapse = " ")
   r2 <- performance::r2_nakagawa(m)
-  expect_match(txt, sprintf("marginal $R^2$ = %.2f and conditional $R^2$ = %.2f",
-    r2$R2_marginal, r2$R2_conditional), fixed = TRUE)
-  expect_match(txt, sprintf("intraclass correlation of %.2f", performance::icc(m)$ICC_adjusted), fixed = TRUE)
+  expect_match(txt, sprintf("marginal $R^2$ = %s and conditional $R^2$ = %s", apa2(r2$R2_marginal), apa2(r2$R2_conditional)), fixed = TRUE)
+  expect_match(txt, sprintf("intraclass correlation of %s", apa2(performance::icc(m)$ICC_adjusted)), fixed = TRUE)
   expect_match(txt, "180 observations from 18 levels of \\textit{Subject}", fixed = TRUE)
   sd_subject <- attr(lme4::VarCorr(m)$Subject, "stddev")[[1]]
   expect_match(txt, sprintf("SD Intercept (Subject) = %.2f", sd_subject), fixed = TRUE)

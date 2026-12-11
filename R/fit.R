@@ -2188,7 +2188,7 @@ fit_recommended <- function(data, outcome, predictors = NULL, cluster = NULL,
         } else {
           paste0(
             "Omnibus tests are Type II likelihood-ratio tests: for each term, the model with all terms ",
-            "not containing it was compared with the same model plus the term (`ordinal::clmm`, `anova()`)."
+            "not containing it was compared with the same model plus the term (`ordinal::clmm` refits; twice the log-likelihood difference referred to a chi-square distribution)."
           )
         }
       }

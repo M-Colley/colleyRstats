@@ -2,6 +2,10 @@
 
 ## BREAKING CHANGES
 
+- To reproduce the test choice and numbers of 0.3.2 with `fit_recommended()`
+  and `recommend_test()`, pass `selection = "pretest"`, `rm_method = "lmm"`,
+  `art_error = "mixed"` and `re_reduction = "legacy"`, and for outcomes that
+  0.3.2 classified as counts `outcome_type = "count"`.
 - `classify_outcome()` and `recommend_test()` no longer infer "count" from
   integer values alone (audit C4). The ordinal threshold `ordinal_max_levels`
   is now 11 (it covers 0-10 and 1-11 scales); whole numbers without zeros and

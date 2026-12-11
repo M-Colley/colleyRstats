@@ -325,9 +325,9 @@ test_that("the aligned rank transform is refused without the full factorial mode
   set.seed(5)
   d <- expand.grid(a = factor(c("a1", "a2")), b = factor(c("b1", "b2")), id = factor(1:15))
   d$y <- stats::rexp(nrow(d)) + as.integer(d$a)
-  skip_if_not(identical(recommend_test(d, "y", c("a", "b"), cluster = "id")$model_function, "ARTool::art"))
+  skip_if_not(identical(recommend_test(selection = "pretest", d, "y", c("a", "b"), cluster = "id")$model_function, "ARTool::art"))
   expect_error(
-    fit_recommended(d, "y", c("a", "b"), cluster = "id", interaction = FALSE, verbose = FALSE),
+    fit_recommended(selection = "pretest", d, "y", c("a", "b"), cluster = "id", interaction = FALSE, verbose = FALSE),
     "full factorial"
   )
 })
@@ -402,7 +402,7 @@ test_that("column names with spaces and hyphens can be fitted", {
     check.names = FALSE
   )
   sc$`tlx-mental` <- stats::rnorm(60) + stats::rnorm(20)[as.integer(sc$`Participant ID`)]
-  fit <- fit_recommended(sc, "tlx-mental", "Condition ID", cluster = "Participant ID", verbose = FALSE,
+  fit <- fit_recommended(selection = "pretest", sc, "tlx-mental", "Condition ID", cluster = "Participant ID", verbose = FALSE,
     rm_method = "lmm")
   expect_identical(fit$engine, "lmer")
   expect_match(paste(fit$text, collapse = " "), "\\textit{Condition ID}", fixed = TRUE)
@@ -415,7 +415,7 @@ test_that("column names with spaces and hyphens can be fitted", {
   sa <- expand.grid(a = factor(c("a1", "a2")), b = factor(c("b1", "b2")), p = factor(1:15))
   names(sa) <- c("Fac A", "Fac-b", "Participant ID")
   sa$`tlx-mental` <- stats::rexp(nrow(sa)) + as.integer(sa$`Fac A`)
-  fa <- fit_recommended(sa, "tlx-mental", c("Fac A", "Fac-b"), cluster = "Participant ID", verbose = FALSE)
+  fa <- fit_recommended(selection = "pretest", sa, "tlx-mental", c("Fac A", "Fac-b"), cluster = "Participant ID", verbose = FALSE)
   skip_if_not(identical(fa$engine, "art"))
   expect_true(all(c("Fac A", "Fac-b", "Fac A:Fac-b") %in% fa$anova$term))
   expect_true(all(c("Fac A", "Fac-b") %in% fa$contrasts$term))
@@ -427,7 +427,7 @@ test_that("column names with spaces and hyphens can be fitted", {
     `Time point` = factor(rep(c("T1", "T2", "T3"), 20)), check.names = FALSE
   )
   np$`tlx-mental` <- stats::rexp(60) * c(1, 1.5, 3)[as.integer(np$`Time point`)]
-  fn <- fit_recommended(np, "tlx-mental", "Time point", cluster = "Participant ID", verbose = FALSE)
+  fn <- fit_recommended(selection = "pretest", np, "tlx-mental", "Time point", cluster = "Participant ID", verbose = FALSE)
   expect_identical(fn$engine, "nparld")
 })
 
@@ -632,7 +632,7 @@ test_that("the ART engine produces a report sentence", {
   d <- expand.grid(a = factor(c("a1", "a2")), b = factor(c("b1", "b2")), id = factor(1:15))
   d$y <- stats::rexp(nrow(d)) + as.integer(d$a)
 
-  fit <- suppressWarnings(fit_recommended(d, "y", c("a", "b"), cluster = "id", verbose = FALSE))
+  fit <- suppressWarnings(fit_recommended(selection = "pretest", d, "y", c("a", "b"), cluster = "id", verbose = FALSE))
 
   skip_if_not(identical(fit$engine, "art"))
   expect_true(length(fit$text) > 0)
@@ -645,7 +645,8 @@ test_that("ART simple effects use ART-C within the levels of the other factor", 
   set.seed(1)
   ad <- expand.grid(a = factor(c("a1", "a2")), b = factor(c("b1", "b2", "b3")), id = factor(1:16))
   ad$y <- stats::rexp(nrow(ad)) * exp(0.9 * (ad$a == "a2") * (ad$b == "b3"))
-  fit <- suppressWarnings(fit_recommended(ad, "y", c("a", "b"), cluster = "id", verbose = FALSE))
+  fit <- suppressWarnings(fit_recommended(selection = "pretest", ad, "y", c("a", "b"), cluster = "id", verbose = FALSE,
+    art_error = "mixed"))
   skip_if_not(identical(fit$engine, "art"))
   art_tab <- suppressMessages(stats::anova(fit$model))
   skip_if_not(art_tab[["Pr(>F)"]][trimws(art_tab$Term) == "a:b"] < 0.05)
@@ -720,7 +721,7 @@ test_that("ART sentences from fit_recommended name the factors as text, so they 
   set.seed(5)
   d <- expand.grid(id = factor(1:10), A = factor(c("a1", "a2")), B = factor(c("b1", "b2")))
   d$y <- rexp(nrow(d)) + 2 * (d$A == "a2")
-  f <- suppressWarnings(fit_recommended(d, "y", c("A", "B"), cluster = "id",
+  f <- suppressWarnings(fit_recommended(selection = "pretest", d, "y", c("A", "B"), cluster = "id",
                                         outcome_type = "continuous", verbose = FALSE))
   skip_if_not(identical(f$engine, "art"), "the data did not take the ART route")
   expect_false(any(grepl("\\\\[AB]\\{\\}", f$sentences)))
@@ -732,7 +733,7 @@ test_that("ART simple effects work with level names holding ' - ' and ',', and a
   set.seed(1)
   d <- expand.grid(id = factor(1:12), A = factor(c("low - fast", "b,1")), B = factor(c("x", "y")))
   d$y <- rexp(nrow(d)) + 4 * (d$A == "b,1") * (d$B == "y")
-  f <- suppressWarnings(fit_recommended(d, "y", c("A", "B"), cluster = "id",
+  f <- suppressWarnings(fit_recommended(selection = "pretest", d, "y", c("A", "B"), cluster = "id",
                                         outcome_type = "continuous", verbose = FALSE))
   skip_if_not(identical(f$engine, "art"), "the data did not take the ART route")
   simple <- f$contrasts[grepl(" | ", f$contrasts$term, fixed = TRUE), ]
@@ -747,7 +748,7 @@ test_that("ART simple effects with a Tukey request are described as Holm-adjuste
   set.seed(1)
   d <- expand.grid(id = factor(1:12), A = factor(c("a1", "a2")), B = factor(c("x", "y")))
   d$y <- rexp(nrow(d)) + 4 * (d$A == "a2") * (d$B == "y")
-  f <- suppressWarnings(fit_recommended(d, "y", c("A", "B"), cluster = "id", adjust = "tukey",
+  f <- suppressWarnings(fit_recommended(selection = "pretest", d, "y", c("A", "B"), cluster = "id", adjust = "tukey",
                                         outcome_type = "continuous", verbose = FALSE))
   skip_if_not(identical(f$engine, "art") && length(grep(" | ", f$contrasts$term, fixed = TRUE)) > 0,
               "no ART simple effects in this draw")
@@ -761,10 +762,10 @@ test_that("nparLD is fitted on the participants observed in every condition", {
   d <- data.frame(id = factor(rep(1:15, 3)), cond = factor(rep(c("A", "B", "C"), each = 15)))
   d$y <- rexp(45) + as.integer(d$cond)
   d <- d[!(d$id == "4" & d$cond == "C"), ]
-  rec <- suppressWarnings(recommend_test(d, "y", "cond", cluster = "id"))
+  rec <- suppressWarnings(recommend_test(selection = "pretest", d, "y", "cond", cluster = "id"))
   skip_if_not(identical(rec$model_function, "nparLD::nparLD"), "the data did not take the nparLD route")
   expect_message(
-    f <- suppressWarnings(fit_recommended(d, "y", "cond", cluster = "id", verbose = TRUE)),
+    f <- suppressWarnings(fit_recommended(selection = "pretest", d, "y", "cond", cluster = "id", verbose = TRUE)),
     "dropped 1 of 15 participants"
   )
   expect_identical(f$engine, "nparld")
@@ -773,7 +774,7 @@ test_that("nparLD is fitted on the participants observed in every condition", {
   expect_equal(f$recommendation$n_obs, 42L)
   expect_equal(f$recommendation$n_clusters, 14L)
   expect_match(f$methods, "14 clusters, 42 observations", fixed = TRUE)
-  rechecked <- suppressWarnings(recommend_test(f$data, "y", "cond", cluster = "id"))
+  rechecked <- suppressWarnings(recommend_test(selection = "pretest", f$data, "y", "cond", cluster = "id"))
   expect_equal(f$recommendation$assumptions, rechecked$assumptions)
 })
 
@@ -782,7 +783,7 @@ test_that("the Kruskal-Wallis route runs the Dunn follow-up its methods sentence
   set.seed(7)
   d <- data.frame(g = factor(rep(c("A", "B", "C"), each = 20)))
   d$y <- rexp(60) * c(1, 2, 4)[as.integer(d$g)]
-  f <- suppressWarnings(fit_recommended(d, "y", "g", outcome_type = "continuous", verbose = FALSE))
+  f <- suppressWarnings(fit_recommended(selection = "pretest", d, "y", "g", outcome_type = "continuous", verbose = FALSE))
   skip_if_not(identical(f$model_function, "stats::kruskal.test"), "the data did not take the Kruskal-Wallis route")
   expect_match(f$methods, "Dunn's test", fixed = TRUE)
   expect_identical(nrow(f$contrasts), 3L)
@@ -878,8 +879,8 @@ test_that("ART fits run ARTool's alignment check (C7)", {
   set.seed(5)
   d <- expand.grid(a = factor(c("a1", "a2")), b = factor(c("b1", "b2")), id = factor(1:15))
   d$y <- stats::rexp(nrow(d)) + as.integer(d$a)
-  skip_if_not(identical(recommend_test(d, "y", c("a", "b"), cluster = "id")$model_function, "ARTool::art"))
-  f <- fit_recommended(d, "y", c("a", "b"), cluster = "id", verbose = FALSE)
+  skip_if_not(identical(recommend_test(selection = "pretest", d, "y", c("a", "b"), cluster = "id")$model_function, "ARTool::art"))
+  f <- fit_recommended(selection = "pretest", d, "y", c("a", "b"), cluster = "id", verbose = FALSE)
   expect_match(f$methods, "alignment check passed")
   expect_length(f$warnings, 0L)
 
@@ -887,12 +888,12 @@ test_that("ART fits run ARTool's alignment check (C7)", {
   testthat::local_mocked_bindings(.art_alignment_check = function(model) stop("Aligned responses do not sum to ~0"),
     .package = "colleyRstats")
   expect_error(
-    fit_recommended(d, "y", c("a", "b"), cluster = "id", verbose = FALSE),
+    fit_recommended(selection = "pretest", d, "y", c("a", "b"), cluster = "id", verbose = FALSE),
     "alignment check failed"
   )
   testthat::local_mocked_bindings(.art_alignment_check = function(model) warning("F values not ~0"),
     .package = "colleyRstats")
-  f2 <- suppressWarnings(fit_recommended(d, "y", c("a", "b"), cluster = "id", verbose = FALSE))
+  f2 <- suppressWarnings(fit_recommended(selection = "pretest", d, "y", c("a", "b"), cluster = "id", verbose = FALSE))
   expect_match(f2$methods, "alignment check warned: F values not ~0")
   expect_true("F values not ~0" %in% f2$warnings)
 })

@@ -1458,3 +1458,81 @@ test_that(".rm_design detects complete split-plot designs and when strata matter
   # Replicated trials per cell: not one value per cell.
   expect_false(rmd(rbind(d, d), c("g", "w", "v"))$complete)
 })
+
+test_that("ART fits write ART-C contrast sentences with rank-biserial r", {
+  skip_if_not_installed("ARTool")
+  skip_if_not_installed("effectsize")
+  set.seed(7)
+  n <- 20
+  d <- expand.grid(id = factor(1:n), cond = factor(c("a", "b", "c")))
+  d$grp <- factor(ifelse(as.integer(d$id) <= n / 2, "ctrl", "trt"))
+  d$y <- exp(rnorm(nrow(d), as.integer(d$cond) / 2 + (d$grp == "trt"), 1.2))
+  fa <- suppressMessages(fit_recommended(d, "y", c("grp", "cond"), cluster = "id",
+    outcome_type = "continuous", selection = "pretest", verbose = FALSE))
+  skip_if_not(identical(fa$engine, "art"), "pretest routing did not choose ART")
+  con <- fa$contrasts
+  expect_true(all(con$scale == "aligned ranks"))
+  # Between-subjects factor: independent groups on per-participant means.
+  pm <- stats::aggregate(y ~ id + grp, d, mean)
+  ref_b <- as.data.frame(effectsize::rank_biserial(y ~ grp, data = pm))
+  rb <- con[con$term == "grp", ]
+  expect_equal(rb$r_rb, ref_b$r_rank_biserial, tolerance = 1e-8)
+  expect_equal(c(rb$r_rb_low, rb$r_rb_high), c(ref_b$CI_low, ref_b$CI_high), tolerance = 1e-8)
+  # Within-subjects factor: matched pairs on per-participant means.
+  w <- stats::aggregate(y ~ id + cond, d, mean)
+  ref_w <- as.data.frame(effectsize::rank_biserial(w$y[w$cond == "a"], w$y[w$cond == "b"], paired = TRUE))
+  rw <- con[con$term == "cond" & con$contrast == "a - b", ]
+  expect_equal(abs(rw$r_rb), abs(ref_w$r_rank_biserial), tolerance = 1e-8)
+  expect_identical(sign(rw$r_rb), sign(rw$statistic))
+  txt <- paste(fa$text, collapse = " ")
+  expect_match(txt, "The ART-C contrast \\textit{ctrl} vs.\\ \\textit{trt} of \\textit{grp}", fixed = TRUE)
+  expect_match(txt, "$r_{rb}$ = ", fixed = TRUE)
+  # No estimate on the aligned-rank scale is printed.
+  expect_false(grepl("ART-C contrast[^.]*\\$b = ", txt))
+})
+
+test_that("ANOVA fits write emmeans contrast sentences and name the CI adjustment", {
+  skip_if_not_installed("emmeans")
+  set.seed(3)
+  b <- data.frame(g = factor(rep(c("A", "B", "C"), each = 15)))
+  b$v <- rnorm(45, rep(c(0, .8, 1.6), each = 15))
+  fb <- suppressMessages(fit_recommended(b, "v", "g", outcome_type = "continuous",
+    selection = "pretest", verbose = FALSE))
+  skip_if_not(identical(fb$engine, "aov"), "pretest routing did not choose aov")
+  ref <- as.data.frame(summary(emmeans::contrast(emmeans::emmeans(stats::aov(v ~ g, b), "g"),
+    "pairwise", adjust = "holm"), infer = c(TRUE, TRUE)))
+  expect_equal(fb$contrasts$estimate, ref$estimate, tolerance = 1e-8)
+  expect_identical(unique(fb$contrasts$ci_adjust), "bonferroni")
+  txt <- paste(fb$text, collapse = " ")
+  expect_match(txt, "The contrast \\textit{A} vs.\\ \\textit{B} of \\textit{g} on v", fixed = TRUE)
+  expect_match(txt, "Bonferroni-adjusted 95\\% CI", fixed = TRUE)
+  ft <- suppressMessages(fit_recommended(b, "v", "g", outcome_type = "continuous",
+    selection = "pretest", adjust = "tukey", verbose = FALSE))
+  expect_match(paste(ft$text, collapse = " "), "Tukey-adjusted 95\\% CI", fixed = TRUE)
+})
+
+test_that("ART-C contrasts of an Error() strata fit come from the random-intercept ART model", {
+  skip_if_not_installed("ARTool")
+  set.seed(11)
+  d <- expand.grid(id = factor(1:24), a = factor(c("a1", "a2")), b = factor(c("b1", "b2")))
+  d$y <- exp(rnorm(nrow(d), ifelse(d$a == "a1", 1, -1) * ifelse(d$b == "b1", 1, -1) + rnorm(24)[d$id], 1))
+  f <- suppressMessages(fit_recommended(d, "y", c("a", "b"), cluster = "id",
+    outcome_type = "continuous", selection = "pretest", verbose = FALSE))
+  skip_if_not(identical(f$engine, "art"), "pretest routing did not choose ART")
+  ref <- as.data.frame(summary(ARTool::art.con(ARTool::art(y ~ a * b + (1 | id), d), "a:b", adjust = "none")))
+  row <- f$contrasts[f$contrasts$term == "a | b" & f$contrasts$by == "b = b1", ]
+  expect_equal(row$statistic, ref$t.ratio[ref$contrast == "a1,b1 - a2,b1"], tolerance = 1e-6)
+  # The direction agrees with the raw data (a1 > a2 at b1).
+  expect_gt(row$statistic, 0)
+  expect_gt(row$r_rb, 0)
+  expect_match(f$methods, "random intercept for `id`, because ART-C on the error-strata model", fixed = TRUE)
+
+  # 2 x 3: ART-C on the strata model fails ("non-conformable arguments").
+  d3 <- expand.grid(id = factor(1:24), a = factor(c("a1", "a2")), b = factor(c("b1", "b2", "b3")))
+  d3$y <- exp(rnorm(nrow(d3), ifelse(d3$a == "a1", 1, -1) * (as.integer(d3$b) - 2) + rnorm(24)[d3$id], 1))
+  f3 <- suppressMessages(fit_recommended(d3, "y", c("a", "b"), cluster = "id",
+    outcome_type = "continuous", selection = "pretest", verbose = FALSE))
+  skip_if_not(identical(f3$engine, "art"), "pretest routing did not choose ART")
+  expect_true(any(grepl(" | ", f3$contrasts$term, fixed = TRUE)))
+  expect_false(any(grepl("could not be computed", f3$warnings)))
+})

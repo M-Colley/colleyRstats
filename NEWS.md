@@ -103,6 +103,14 @@
 
 ## NEW FEATURES
 
+- `fit_recommended()` writes every post hoc contrast as a result sentence for
+  the ANOVA routes (`aov`, `afex`, HC3 and repeated-measures ANOVA) and the
+  aligned rank transform, as it already did for mixed models. ART-C sentences
+  give t, the adjusted p and a rank-biserial correlation with a two-sided 95%
+  CI on the raw outcome (matched pairs of per-participant means for within
+  factors, per-participant means for between factors), stored as `r_rb`,
+  `r_rb_low` and `r_rb_high` in `$contrasts`; the aligned-rank estimate is not
+  printed.
 - `fit_recommended()` result sentences carry effect sizes with two-sided 95%
   confidence intervals (audit B1): partial eta squared from the F statistic
   (labelled approximate for Satterthwaite, asymptotic and HC3 tests),
@@ -164,6 +172,15 @@
 
 ## BUG FIXES
 
+- Contrast sentences of `fit_recommended()` called Bonferroni-adjusted
+  intervals "95% CI". With Holm (the default) and other step-down
+  adjustments, `emmeans` adjusts the confidence intervals with Bonferroni; the
+  sentences now name the interval's adjustment, stored in
+  `$contrasts$ci_adjust`. Numbers are unchanged.
+- ART-C contrasts after an ART with `Error()` strata are computed on the
+  random-intercept ART model. `ARTool::art.con()` on the strata model gave
+  interaction contrasts that contradicted the data in a 2 x 2 design and
+  failed for larger designs; the methods text states the model used.
 - ART fits in `fit_recommended()` now run ARTool's alignment check
   (`summary()` of the art object): an error stops the fit, a warning is
   recorded in `$warnings` and `$methods` (C7). Valid fits are unchanged.

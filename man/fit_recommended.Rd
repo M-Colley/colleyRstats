@@ -174,7 +174,9 @@ statistic, stat_name, p), \code{emmeans} (a named list of the estimated
 marginal means grids) and \code{contrasts} (a data frame with one row per
 comparison: \code{term}, \code{by}, \code{contrast}, \code{estimate},
 \code{scale}, \code{SE}, \code{df}, confidence limits, \code{statistic},
-\code{p.value}, \code{adjust}; or \code{NULL}), \code{methods} (plain
+\code{p.value}, \code{adjust}, \code{ci_adjust} for \pkg{emmeans}
+contrasts, \code{r_rb}, \code{r_rb_low}, \code{r_rb_high} for ART-C
+contrasts; or \code{NULL}), \code{methods} (plain
 text), \code{methods_tex} (LaTeX-escaped), \code{text} (result sentences,
 LaTeX), and \code{sentences} (\code{methods_tex} and \code{text}, in
 manuscript order -- what \code{sink_to} writes). A \code{print} method
@@ -228,6 +230,18 @@ its marginal means (averaged over the other factors), adjusted with
 \code{adjust} within that family. Simple effects -- one factor compared
 within each level of the others -- are added only for interactions that
 are in the model and significant in the Type III omnibus test.
+
+Every contrast is written out as a result sentence for the mixed models,
+the ANOVA routes (\code{aov}, \code{afex}, HC3 and repeated-measures
+ANOVA) and the aligned rank transform. The sentences name the adjustment of
+the p-value and of the confidence interval; \pkg{emmeans} cannot invert
+step-down adjustments such as Holm into intervals and Bonferroni-adjusts
+those intervals. ART-C contrasts are differences in aligned ranks, so their
+sentences give the t test and a rank-biserial correlation with a two-sided
+95\\% CI on the raw outcome instead of the estimate. When the omnibus ART
+uses \code{Error()} strata, the ART-C contrasts come from the
+random-intercept ART model, because ART-C on the strata model does not give
+valid interaction contrasts.
 }
 
 \examples{

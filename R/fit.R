@@ -993,8 +993,8 @@
                      anova = NULL, random = NULL, dropped = NULL, singular = FALSE,
                      converged = NULL, warnings = character(0), messages = character(0),
                      name_map = NULL, notes = character(0), art_error = NULL, re_steps = NULL,
-                     rm_within = NULL) {
-    list(art_error = art_error, re_steps = re_steps, rm_within = rm_within,
+                     rm_within = NULL, con_model = NULL) {
+    list(art_error = art_error, re_steps = re_steps, rm_within = rm_within, con_model = con_model,
       model = model, engine = engine, reporter = reporter, fun = fun,
       call_str = call_str, report_object = report_object, anova = anova,
       random = random, dropped = dropped, singular = singular,
@@ -1163,6 +1163,15 @@
       fml <- .fit_formula(m[[outcome]], unname(m[predictors]), if (!is.null(cluster)) m[[cluster]] else NULL,
         random = err_term)
       r <- .fit_eval(quote(ARTool::art), fml, sr$data)
+      # ART-C on an Error() strata model returns invalid cell (interaction)
+      # contrasts: emmeans' intra-block estimates of the combined factor do not
+      # match the data, or fail for designs larger than 2 x 2. The contrasts
+      # come from the random-intercept ART model that ART-C was validated on
+      # (Elkin et al., 2021); the omnibus tests keep the error strata.
+      con_model <- if (strata) {
+        .fit_eval(quote(ARTool::art),
+          .fit_formula(m[[outcome]], unname(m[predictors]), m[[cluster]]), sr$data)$model
+      }
       # report_art() reports an ANOVA table, not the art object -- its first act
       # is to look for a "Pr(>F)" column. Keep the art fit in $model (art.con()
       # needs it) and hand the reporter the table, labelled with the original
@@ -1218,7 +1227,7 @@
         random = if (!is.null(cluster) && !strata) paste0("(1 | ", .bt(cluster), ")") else NULL,
         warnings = r$warnings, messages = r$messages, name_map = m,
         notes = art_notes, art_error = if (strata) "strata" else if (!is.null(cluster)) "mixed" else NULL,
-        rm_within = if (strata) rm_w
+        rm_within = if (strata) rm_w, con_model = con_model
       )
     },
     "nparLD::nparLD" = {
@@ -1521,16 +1530,19 @@
   term <- if (length(by)) paste0(f, " | ", paste(by, collapse = ", ")) else f
   if (identical(fit$engine, "art")) {
     m <- fit$name_map
+    mod <- if (!is.null(fit$con_model)) fit$con_model else fit$model
     if (!length(by)) {
-      con <- ARTool::art.con(fit$model, unname(m[[f]]), adjust = adjust)
-      return(list(grid = con, table = .std_contrasts(as.data.frame(con), term, NULL, adjust)))
+      con <- ARTool::art.con(mod, unname(m[[f]]), adjust = adjust)
+      tab <- .std_contrasts(as.data.frame(con), term, NULL, adjust)
+      tab$scale <- "aligned ranks"
+      return(list(grid = con, table = tab))
     }
     # ART-C has no `by`: compare the cells of the interaction term and keep the
     # pairs that share the levels of `by`, adjusting within each of its levels.
     vars <- order[order %in% c(f, by)]
-    con <- ARTool::art.con(fit$model, paste(unname(m[vars]), collapse = ":"), adjust = "none")
+    con <- ARTool::art.con(mod, paste(unname(m[vars]), collapse = ":"), adjust = "none")
     s <- as.data.frame(con)
-    lv <- .art_con_cell_pairs(con, fit$model$data, unname(m[vars]))
+    lv <- .art_con_cell_pairs(con, mod$data, unname(m[vars]))
     fi <- match(f, vars)
     bi <- match(by, vars)
     keep <- vapply(lv, function(z) {
@@ -1542,7 +1554,9 @@
     s$contrast <- vapply(lv, function(z) paste(z[[1]][fi], "-", z[[2]][fi]), character(1))
     method <- if (adjust %in% stats::p.adjust.methods) adjust else "holm"
     s$p.value <- stats::ave(s$p.value, s$.by, FUN = function(p) stats::p.adjust(p, method = method))
-    return(list(grid = con, table = .std_contrasts(s, term, by, method)))
+    tab <- .std_contrasts(s, term, by, method)
+    tab$scale <- "aligned ranks"
+    return(list(grid = con, table = tab))
   }
 
   args <- list(fit$model, specs = f)
@@ -1566,8 +1580,13 @@
   con <- emmeans::contrast(em, method = "pairwise", adjust = adjust)
   sum_args <- list(con, infer = c(TRUE, TRUE))
   if (fit$engine %in% c("glm", "glmer", "glmmtmb", "glmnb")) sum_args$type <- "response"
-  s <- as.data.frame(suppressMessages(do.call(summary, sum_args)))
+  sm <- suppressMessages(do.call(summary, sum_args))
+  s <- as.data.frame(sm)
   tab <- .std_contrasts(s, term, by, adjust)
+  # emmeans cannot invert step-down p adjustments (Holm, Hochberg, FDR) into
+  # intervals and Bonferroni-adjusts the CIs instead; record what was applied.
+  ci_msg <- grep("^Conf-level adjustment: ", attr(sm, "mesg"), value = TRUE)
+  tab$ci_adjust <- if (length(ci_msg)) sub("^Conf-level adjustment: (\\S+) .*$", "\\1", ci_msg[[1]]) else "none"
   # Cumulative link contrasts are differences on the latent (log-odds) scale.
   if (fit$engine %in% c("clmm", "clm")) tab$scale[tab$scale == "difference"] <- "log odds (latent)"
   list(grid = em, table = tab, con = con)
@@ -1677,12 +1696,57 @@
       " interaction; interpret the simple effects instead"
     )
   }
+  if (identical(fit$engine, "art")) tab <- .art_contrast_effect_sizes(tab, rec, data)
   # ART-C simple effects are adjusted with p.adjust(), which knows no Tukey,
   # Sidak, Scheffe or multivariate-t; those fall back to Holm, and the methods
   # text has to name what was actually applied.
   simple_adjust <- unique(tab$adjust[grepl(" | ", tab$term, fixed = TRUE)])
   list(emmeans = grids, contrast_grids = cons, contrasts = tab, simple = simple,
        simple_adjust = if (length(simple_adjust) == 1L) simple_adjust else adjust)
+}
+
+
+# Internal: rank-biserial correlations with two-sided 95% CIs for ART-C
+# contrasts, whose estimates are differences in aligned ranks and have no
+# meaning on the outcome scale. Computed on the raw outcome with the helper of
+# reportArtCon(): matched pairs on per-participant means for a within factor,
+# independent groups otherwise; a simple effect uses the rows at its `by`
+# levels. The sign follows the contrast's t statistic. A row whose levels
+# cannot be recovered gets NA.
+.art_contrast_effect_sizes <- function(tab, rec, data) {
+  tab$r_rb <- tab$r_rb_low <- tab$r_rb_high <- NA_real_
+  y <- rec$outcome
+  id <- rec$cluster
+  for (i in seq_len(nrow(tab))) {
+    es <- tryCatch({
+      f <- strsplit(tab$term[[i]], " | ", fixed = TRUE)[[1]][[1]]
+      lv <- strsplit(tab$contrast[[i]], " - ", fixed = TRUE)[[1]]
+      stopifnot(length(lv) == 2L)
+      d <- data
+      if (!is.na(tab$by[[i]])) {
+        for (cond in strsplit(tab$by[[i]], ", ", fixed = TRUE)[[1]]) {
+          kv <- strsplit(cond, " = ", fixed = TRUE)[[1]]
+          stopifnot(length(kv) == 2L, kv[[1]] %in% names(d))
+          d <- d[as.character(d[[kv[[1]]]]) == kv[[2]], , drop = FALSE]
+        }
+      }
+      d[[f]] <- as.character(d[[f]])
+      paired <- !is.null(id) && isTRUE(rec$within[[f]])
+      if (!paired && !is.null(id)) {
+        # A between-subjects factor of a clustered design: one value per
+        # participant (the mean over the other conditions), not one per row.
+        d <- stats::aggregate(d[y], d[c(id, f)], mean)
+      }
+      .art_con_effect_size(d, f, y, lv[[1]], lv[[2]], paired = paired, id = if (paired) id)
+    }, error = function(e) NULL)
+    if (is.null(es)) next
+    sgn <- if (isTRUE(tab$statistic[[i]] < 0)) -1 else 1
+    lims <- sort(sgn * c(es$low, es$high))
+    tab$r_rb[[i]] <- sgn * es$r
+    tab$r_rb_low[[i]] <- lims[[1]]
+    tab$r_rb_high[[i]] <- lims[[2]]
+  }
+  tab
 }
 
 
@@ -1730,10 +1794,27 @@
     adj <- if (.adjustment_is_none(r$adjust)) "" else paste0(", ", .adjust_label(r$adjust), "-adjusted")
     p_na <- is.na(r$p.value)
     padj <- if (.adjustment_is_none(r$adjust)) c("p", "pminor") else c("padj", "padjminor")
+    verdict <- if (p_na) "could not be assessed" else if (r$p.value < alpha) "was significant" else "was not significant"
+    p_txt <- if (p_na) "$p$ = NA" else .fmt_p_macro(r$p.value, padj[[1]], padj[[2]])
+    if (identical(r$scale, "aligned ranks")) {
+      # The ART-C estimate is a difference in aligned ranks: report the test
+      # and the rank-biserial correlation on the raw outcome instead.
+      es <- if (!is.null(r$r_rb)) .es_clause("r_{rb}", r$r_rb, r$r_rb_low, r$r_rb_high) else ""
+      return(paste0(
+        "The ART-C contrast ", contrast, " of \\textit{", latex_escape(vars[[1]]), "}", at, " on ", dv_tex, " ",
+        verdict, " (", sub("^, ", "", stat), if (nzchar(stat)) ", " else "", p_txt, adj, es, ")."
+      ))
+    }
     paste0(
       "The contrast ", contrast, " of \\textit{", latex_escape(vars[[1]]), "}", at, " on ", dv_tex, " ",
       if (p_na) "could not be assessed" else if (r$p.value < alpha) "was significant" else "was not significant",
-      " ($", lab, " = ", .fmt_num(r$estimate), "$", or_txt, ", ", format(round(conf_level * 100)), "\\% CI $[",
+      " ($", lab, " = ", .fmt_num(r$estimate), "$", or_txt, ", ",
+      if (!is.null(r$ci_adjust) && !is.na(r$ci_adjust) && !.adjustment_is_none(r$ci_adjust)) {
+        paste0(.adjust_label(r$ci_adjust), "-adjusted ")
+      } else {
+        ""
+      },
+      format(round(conf_level * 100)), "\\% CI $[",
       .fmt_num(r$lower.CL), ", ", .fmt_num(r$upper.CL), "]$", stat, ", ",
       if (p_na) "$p$ = NA" else .fmt_p_macro(r$p.value, padj[[1]], padj[[2]]), adj, ")."
     )
@@ -1867,6 +1948,18 @@
 #' within each level of the others -- are added only for interactions that
 #' are in the model and significant in the Type III omnibus test.
 #'
+#' Every contrast is written out as a result sentence for the mixed models,
+#' the ANOVA routes (\code{aov}, \code{afex}, HC3 and repeated-measures
+#' ANOVA) and the aligned rank transform. The sentences name the adjustment of
+#' the p-value and of the confidence interval; \pkg{emmeans} cannot invert
+#' step-down adjustments such as Holm into intervals and Bonferroni-adjusts
+#' those intervals. ART-C contrasts are differences in aligned ranks, so their
+#' sentences give the t test and a rank-biserial correlation with a two-sided
+#' 95\% CI on the raw outcome instead of the estimate. When the omnibus ART
+#' uses \code{Error()} strata, the ART-C contrasts come from the
+#' random-intercept ART model, because ART-C on the strata model does not give
+#' valid interaction contrasts.
+#'
 #' @param data The data frame.
 #' @param outcome The dependent variable (column name as string).
 #' @param predictors Character vector of independent variable column names.
@@ -1994,7 +2087,9 @@
 #'   marginal means grids) and \code{contrasts} (a data frame with one row per
 #'   comparison: \code{term}, \code{by}, \code{contrast}, \code{estimate},
 #'   \code{scale}, \code{SE}, \code{df}, confidence limits, \code{statistic},
-#'   \code{p.value}, \code{adjust}; or \code{NULL}), \code{methods} (plain
+#'   \code{p.value}, \code{adjust}, \code{ci_adjust} for \pkg{emmeans}
+#'   contrasts, \code{r_rb}, \code{r_rb_low}, \code{r_rb_high} for ART-C
+#'   contrasts; or \code{NULL}), \code{methods} (plain
 #'   text), \code{methods_tex} (LaTeX-escaped), \code{text} (result sentences,
 #'   LaTeX), and \code{sentences} (\code{methods_tex} and \code{text}, in
 #'   manuscript order -- what \code{sink_to} writes). A \code{print} method
@@ -2274,6 +2369,9 @@ fit_recommended <- function(data, outcome, predictors = NULL, cluster = NULL,
       }
       text <- c(paste0("The aligned rank transform of ", latex_escape(outcome), " used ", err_tex, "."), text)
     }
+    if (!is.null(text) && identical(fit$engine, "art")) {
+      text <- c(text, .contrast_sentences(con, outcome, alpha))
+    }
     if (!is.null(text) && fit$reporter %in% c("report_glmm", "report_clmm")) {
       ratio_label <- tryCatch(.mixed_model_info(fit$model)$effect_label, error = function(e) "ratio")
       text <- c(text, .contrast_sentences(con, outcome, alpha, ratio_label = ratio_label))
@@ -2313,11 +2411,9 @@ fit_recommended <- function(data, outcome, predictors = NULL, cluster = NULL,
       )
     )
     text <- c(intro, .omnibus_sentences(omni, dv_tex, alpha))
-    # Repeated-measures ANOVA: the multivariate emmeans contrasts (a separate
-    # error term per contrast) are written out, as for the mixed models.
-    if (identical(fit$engine, "afex_rm")) {
-      text <- c(text, .contrast_sentences(con, outcome, alpha))
-    }
+    # The adjusted emmeans contrasts are written out, as for the mixed models
+    # (multivariate for the repeated-measures ANOVA, HC3 for lm_hc3).
+    text <- c(text, .contrast_sentences(con, outcome, alpha))
   }
 
   # Equivalence tests (TOST) for the non-significant contrasts.
@@ -2390,6 +2486,19 @@ fit_recommended <- function(data, outcome, predictors = NULL, cluster = NULL,
       posthoc_engine, adjust, simple, simple_adjust,
       flagged = !is.null(con$note) && any(!is.na(con$note))
     ))
+    if (!is.null(fit$con_model)) {
+      notes <- c(notes, paste0(
+        "The ART-C contrasts were computed on an aligned rank transform with a random intercept for `",
+        rec$cluster, "`, because ART-C on the error-strata model does not give valid interaction contrasts."
+      ))
+    }
+    if (identical(fit$engine, "art") && !is.null(con$r_rb)) {
+      notes <- c(notes, paste0(
+        "Effect sizes of the ART-C contrasts are rank-biserial correlations with two-sided 95% confidence ",
+        "intervals on the raw outcome (matched pairs of per-participant means for within-subjects factors, ",
+        "per-participant means for between-subjects factors)."
+      ))
+    }
   }
   methods <- paste(c(rec$methods_text, notes), collapse = " ")
   methods_tex <- .methods_tex(methods)

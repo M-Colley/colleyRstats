@@ -177,10 +177,12 @@
   adjustments, `emmeans` adjusts the confidence intervals with Bonferroni; the
   sentences now name the interval's adjustment, stored in
   `$contrasts$ci_adjust`. Numbers are unchanged.
-- ART-C contrasts after an ART with `Error()` strata are computed on the
-  random-intercept ART model. `ARTool::art.con()` on the strata model gave
-  interaction contrasts that contradicted the data in a 2 x 2 design and
-  failed for larger designs; the methods text states the model used.
+- ART-C simple effects after an ART with `Error()` strata are computed on the
+  random-intercept ART model; main-effect contrasts keep the error strata.
+  `ARTool::art.con()` (<= 0.11.2) on the strata model gave cell contrasts that
+  contradicted the data in a 2 x 2 design and failed for larger designs, and
+  cell comparisons across between-subjects levels of a mixed design cannot be
+  estimated from it in any version. The methods text states the models used.
 - ART fits in `fit_recommended()` now run ARTool's alignment check
   (`summary()` of the art object): an error stops the fit, a warning is
   recorded in `$warnings` and `$methods` (C7). Valid fits are unchanged.

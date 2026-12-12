@@ -1511,7 +1511,7 @@ test_that("ANOVA fits write emmeans contrast sentences and name the CI adjustmen
   expect_match(paste(ft$text, collapse = " "), "Tukey-adjusted 95\\% CI", fixed = TRUE)
 })
 
-test_that("ART-C contrasts of an Error() strata fit come from the random-intercept ART model", {
+test_that("ART-C simple effects of an Error() strata fit use the random-intercept ART model; main effects keep the strata", {
   skip_if_not_installed("ARTool")
   set.seed(11)
   d <- expand.grid(id = factor(1:24), a = factor(c("a1", "a2")), b = factor(c("b1", "b2")))
@@ -1525,9 +1525,13 @@ test_that("ART-C contrasts of an Error() strata fit come from the random-interce
   # The direction agrees with the raw data (a1 > a2 at b1).
   expect_gt(row$statistic, 0)
   expect_gt(row$r_rb, 0)
-  expect_match(f$methods, "random intercept for `id`, because ART-C on the error-strata model", fixed = TRUE)
+  expect_match(f$methods, "simple-effect ART-C contrasts were computed on an aligned rank transform with a random intercept for `id`", fixed = TRUE)
+  # Main-effect contrasts use the error strata of the omnibus model.
+  ref_main <- as.data.frame(summary(suppressWarnings(ARTool::art.con(
+    ARTool::art(y ~ a * b + Error(id / (a * b)), d), "a", adjust = "none"))))
+  expect_equal(f$contrasts$statistic[f$contrasts$term == "a"], ref_main$t.ratio, tolerance = 1e-6)
 
-  # 2 x 3: ART-C on the strata model fails ("non-conformable arguments").
+  # 2 x 3: ART-C cell contrasts on the strata model fail with ARTool <= 0.11.2.
   d3 <- expand.grid(id = factor(1:24), a = factor(c("a1", "a2")), b = factor(c("b1", "b2", "b3")))
   d3$y <- exp(rnorm(nrow(d3), ifelse(d3$a == "a1", 1, -1) * (as.integer(d3$b) - 2) + rnorm(24)[d3$id], 1))
   f3 <- suppressMessages(fit_recommended(d3, "y", c("a", "b"), cluster = "id",

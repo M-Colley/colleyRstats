@@ -239,9 +239,11 @@ step-down adjustments such as Holm into intervals and Bonferroni-adjusts
 those intervals. ART-C contrasts are differences in aligned ranks, so their
 sentences give the t test and a rank-biserial correlation with a two-sided
 95\\% CI on the raw outcome instead of the estimate. When the omnibus ART
-uses \code{Error()} strata, the ART-C contrasts come from the
-random-intercept ART model, because ART-C on the strata model does not give
-valid interaction contrasts.
+uses \code{Error()} strata, main-effect ART-C contrasts use those strata
+(each within effect against its own error term), and simple effects come
+from the random-intercept ART model: ART-C on the strata model cannot
+estimate cell comparisons across between-subjects levels, and
+\pkg{ARTool} up to 0.11.2 returns invalid cell contrasts for it.
 }
 
 \examples{

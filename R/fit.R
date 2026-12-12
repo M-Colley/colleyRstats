@@ -1163,11 +1163,16 @@
       fml <- .fit_formula(m[[outcome]], unname(m[predictors]), if (!is.null(cluster)) m[[cluster]] else NULL,
         random = err_term)
       r <- .fit_eval(quote(ARTool::art), fml, sr$data)
-      # ART-C on an Error() strata model returns invalid cell (interaction)
-      # contrasts: emmeans' intra-block estimates of the combined factor do not
-      # match the data, or fail for designs larger than 2 x 2. The contrasts
-      # come from the random-intercept ART model that ART-C was validated on
-      # (Elkin et al., 2021); the omnibus tests keep the error strata.
+      # Simple effects (ART-C contrasts of cells) come from the random-intercept
+      # ART model that ART-C was validated on (Elkin et al., 2021). On the
+      # Error() strata model, ARTool <= 0.11.2 returns invalid cell contrasts
+      # (the combined factor is fitted with the original error strata), and no
+      # version can estimate cell comparisons across between-subjects levels
+      # of a mixed design (emmeans' intra-block estimates of a factor spanning
+      # strata are wrong). For within-subjects designs a fixed ARTool gives the
+      # same estimates, t and df as this model, so nothing depends on the
+      # installed version. Main-effect contrasts use the strata model: each
+      # within effect is tested against its own error term, as in the omnibus.
       con_model <- if (strata) {
         .fit_eval(quote(ARTool::art),
           .fit_formula(m[[outcome]], unname(m[predictors]), m[[cluster]]), sr$data)$model
@@ -1530,9 +1535,8 @@
   term <- if (length(by)) paste0(f, " | ", paste(by, collapse = ", ")) else f
   if (identical(fit$engine, "art")) {
     m <- fit$name_map
-    mod <- if (!is.null(fit$con_model)) fit$con_model else fit$model
     if (!length(by)) {
-      con <- ARTool::art.con(mod, unname(m[[f]]), adjust = adjust)
+      con <- ARTool::art.con(fit$model, unname(m[[f]]), adjust = adjust)
       tab <- .std_contrasts(as.data.frame(con), term, NULL, adjust)
       tab$scale <- "aligned ranks"
       return(list(grid = con, table = tab))
@@ -1540,6 +1544,7 @@
     # ART-C has no `by`: compare the cells of the interaction term and keep the
     # pairs that share the levels of `by`, adjusting within each of its levels.
     vars <- order[order %in% c(f, by)]
+    mod <- if (!is.null(fit$con_model)) fit$con_model else fit$model
     con <- ARTool::art.con(mod, paste(unname(m[vars]), collapse = ":"), adjust = "none")
     s <- as.data.frame(con)
     lv <- .art_con_cell_pairs(con, mod$data, unname(m[vars]))
@@ -1956,9 +1961,11 @@
 #' those intervals. ART-C contrasts are differences in aligned ranks, so their
 #' sentences give the t test and a rank-biserial correlation with a two-sided
 #' 95\% CI on the raw outcome instead of the estimate. When the omnibus ART
-#' uses \code{Error()} strata, the ART-C contrasts come from the
-#' random-intercept ART model, because ART-C on the strata model does not give
-#' valid interaction contrasts.
+#' uses \code{Error()} strata, main-effect ART-C contrasts use those strata
+#' (each within effect against its own error term), and simple effects come
+#' from the random-intercept ART model: ART-C on the strata model cannot
+#' estimate cell comparisons across between-subjects levels, and
+#' \pkg{ARTool} up to 0.11.2 returns invalid cell contrasts for it.
 #'
 #' @param data The data frame.
 #' @param outcome The dependent variable (column name as string).
@@ -2488,8 +2495,8 @@ fit_recommended <- function(data, outcome, predictors = NULL, cluster = NULL,
     ))
     if (!is.null(fit$con_model)) {
       notes <- c(notes, paste0(
-        "The ART-C contrasts were computed on an aligned rank transform with a random intercept for `",
-        rec$cluster, "`, because ART-C on the error-strata model does not give valid interaction contrasts."
+        "Main-effect ART-C contrasts used the error strata of the omnibus model; simple-effect ART-C ",
+        "contrasts were computed on an aligned rank transform with a random intercept for `", rec$cluster, "`."
       ))
     }
     if (identical(fit$engine, "art") && !is.null(con$r_rb)) {

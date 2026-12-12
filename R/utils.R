@@ -1374,8 +1374,11 @@ debug_contr_error <- function(dat, subset_vec = NULL) {
 #'   between-subject factors (those constant within a participant), with the
 #'   Brown-Forsythe test across their groups at each combination of the
 #'   within-subject factors (Holm-corrected). For within-subject factors the
-#'   corresponding assumption is sphericity, which [rstatix::anova_test()]
-#'   tests (Mauchly) and corrects (Greenhouse-Geisser) itself. More than one
+#'   corresponding assumption is sphericity; apply the Greenhouse-Geisser
+#'   correction unconditionally with
+#'   \code{rstatix::get_anova_table(res, correction = "GG")} (the default
+#'   \code{"auto"} corrects only after a significant Mauchly test, which has
+#'   low power at small samples). More than one
 #'   row per participant and cell is an error: aggregate repeated trials
 #'   first.
 #'
@@ -1619,7 +1622,9 @@ checkAssumptionsForAnova <- function(data, y, factors, subject = NULL) {
     if (design != "between") {
       checks <- c(checks, paste0(
         "sphericity of the within-subject factor(s) ", paste(within, collapse = ", "),
-        " is tested (Mauchly) and corrected (Greenhouse-Geisser) by rstatix::anova_test()"
+        " is corrected by rstatix::anova_test(); take the Greenhouse-Geisser-corrected table with ",
+        "rstatix::get_anova_table(res, correction = \"GG\") rather than the default ",
+        "correction = \"auto\", which depends on a significant Mauchly test"
       ))
     }
     text <- paste0("You may take parametric ANOVA (function anova_test). Checks: ",

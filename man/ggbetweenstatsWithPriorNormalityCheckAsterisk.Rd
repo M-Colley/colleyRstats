@@ -12,10 +12,19 @@ ggbetweenstatsWithPriorNormalityCheckAsterisk(
   y,
   ylab,
   xlabels,
-  plotType = "boxviolin"
+  plotType = "boxviolin",
+  selection = c("prespecified", "pretest")
 )
 
-plot_between_stats_asterisk(data, x, y, ylab, xlabels, plotType = "boxviolin")
+plot_between_stats_asterisk(
+  data,
+  x,
+  y,
+  ylab,
+  xlabels,
+  plotType = "boxviolin",
+  selection = c("prespecified", "pretest")
+)
 }
 \arguments{
 \item{data}{the data frame}
@@ -29,6 +38,16 @@ plot_between_stats_asterisk(data, x, y, ylab, xlabels, plotType = "boxviolin")
 \item{xlabels}{labels to be used for the x-axis}
 
 \item{plotType}{either "box", "violin", or "boxviolin" (default)}
+
+\item{selection}{\code{"prespecified"} (default) always uses the parametric
+test (Welch's for independent groups; a paired t-test or a
+Greenhouse-Geisser-corrected repeated-measures ANOVA within subjects) and
+labels the means; the test is chosen from the design, not from a
+normality check. \code{"pretest"} reproduces colleyRstats 0.3.2: a
+Shapiro-Wilk check chooses between the parametric and the rank-based
+test (known problem: normal but heteroscedastic data are sent to rank
+tests, and a non-significant Shapiro-Wilk test is not evidence of
+normality).}
 }
 \value{
 A \code{ggplot} object produced by \code{ggstatsplot::ggbetweenstats}

@@ -9,7 +9,8 @@ assumption_methods_text(
   x,
   y,
   include_homogeneity = FALSE,
-  subject = NULL
+  subject = NULL,
+  selection = c("prespecified", "pretest")
 )
 }
 \arguments{
@@ -30,6 +31,17 @@ corrected by the ANOVA itself). Default \code{FALSE}.}
 \item{subject}{the participant-ID column for a within-subjects design, as a
 string; \code{NULL} (default) for a between-subjects design. Passed to
 \code{\link[=check_normality_by_group]{check_normality_by_group()}}.}
+
+\item{selection}{\code{"prespecified"} (default): the sentence states that
+the test was chosen a priori from the measurement scale and the design
+(Welch tests for independent groups, a Greenhouse-Geisser-corrected
+repeated-measures ANOVA or a paired \eqn{t}-test within subjects), and
+reports the Shapiro-Wilk (and Brown-Forsythe) results as diagnostics
+that did not determine the test. \code{"pretest"}: the sentence describes
+the 0.3.2 logic, where the Shapiro-Wilk result chose between a parametric
+and a non-parametric test. A non-significant Shapiro-Wilk test does not
+show that the data are normal, so that sentence says only that normality
+was not rejected.}
 }
 \value{
 Invisibly returns the sentence(s) as a single string; the text is

@@ -56,7 +56,7 @@ test_that("the generated pipeline runs end to end on its own example data", {
   # test selected independently by a plotting wrapper.
   plots <- env$make_plots(results)
   expect_identical(names(plots), names(results$fits))
-  expect_match(plots$SUS$labels$subtitle, results$fits$SUS$recommendation$recommendation, fixed = TRUE)
+  expect_match(gsub("\\s+", " ", plots$SUS$labels$subtitle), results$fits$SUS$recommendation$recommendation, fixed = TRUE)
   figures <- suppressWarnings(suppressMessages(env$make_figures(plots)))
   expect_true(all(file.exists(figures)))
 })

@@ -245,6 +245,16 @@ figure_base_size <- function(width, min_size = 6, max_size = 12) {
 #' @param subject the participant-ID column for a within-subjects design, as a
 #'   string; \code{NULL} (default) for a between-subjects design. Passed to
 #'   [check_normality_by_group()].
+#' @param selection \code{"prespecified"} (default): the sentence states that
+#'   the test was chosen a priori from the measurement scale and the design
+#'   (Welch tests for independent groups, a Greenhouse-Geisser-corrected
+#'   repeated-measures ANOVA or a paired \eqn{t}-test within subjects), and
+#'   reports the Shapiro-Wilk (and Brown-Forsythe) results as diagnostics
+#'   that did not determine the test. \code{"pretest"}: the sentence describes
+#'   the 0.3.2 logic, where the Shapiro-Wilk result chose between a parametric
+#'   and a non-parametric test. A non-significant Shapiro-Wilk test does not
+#'   show that the data are normal, so that sentence says only that normality
+#'   was not rejected.
 #'
 #' @return Invisibly returns the sentence(s) as a single string; the text is
 #'   also emitted via \code{message()}.
@@ -258,13 +268,18 @@ figure_base_size <- function(width, min_size = 6, max_size = 12) {
 #' # within subjects: the paired differences are tested
 #' d$id <- rep(1:20, times = 2)
 #' assumption_methods_text(d, x = "g", y = "v", subject = "id")
-assumption_methods_text <- function(data, x, y, include_homogeneity = FALSE, subject = NULL) {
+assumption_methods_text <- function(data, x, y, include_homogeneity = FALSE, subject = NULL,
+                                    selection = c("prespecified", "pretest")) {
   not_empty(data)
   not_empty(x)
   not_empty(y)
+  selection <- match.arg(selection)
 
   normal <- check_normality_by_group(data, x, y, subject = subject)
-  sentences <- .normality_sentence(normal, x)
+  sentences <- .normality_sentence(normal, x, selection)
+  if (identical(selection, "prespecified")) {
+    sentences <- c(.apriori_sentence(within = !is.null(subject)), sentences)
+  }
 
   if (isTRUE(include_homogeneity) && !is.null(subject)) {
     # A variance test across conditions treats them as independent groups, and
@@ -275,7 +290,11 @@ assumption_methods_text <- function(data, x, y, include_homogeneity = FALSE, sub
             "of a repeated-measures analysis.")
   } else if (isTRUE(include_homogeneity)) {
     homogeneous <- check_homogeneity_by_group(data, x, y)
-    sentences <- c(sentences, .homogeneity_sentence(homogeneous, parametric = isTRUE(as.logical(normal))))
+    sentences <- c(sentences, .homogeneity_sentence(
+      homogeneous,
+      parametric = identical(selection, "prespecified") || isTRUE(as.logical(normal)),
+      descriptive = identical(selection, "prespecified")
+    ))
   }
 
   out <- paste(sentences, collapse = " ")
@@ -319,10 +338,11 @@ assumption_methods_text <- function(data, x, y, include_homogeneity = FALSE, sub
 
 # Internal: the normality part of assumption_methods_text(), built from the
 # attributes of check_normality_by_group().
-.normality_sentence <- function(normal, x) {
+.normality_sentence <- function(normal, x, selection = "pretest") {
+  pre <- identical(selection, "pretest")
   tests <- attr(normal, "tests")
   if (is.null(tests) || nrow(tests) == 0) {
-    return("Normality could not be assessed; non-parametric tests were used as a precaution.")
+    return(paste0("Normality could not be assessed", if (pre) "; non-parametric tests were used as a precaution." else "."))
   }
   method <- attr(normal, "method")
   if (is.null(method)) method <- "groupwise"
@@ -400,7 +420,7 @@ assumption_methods_text <- function(data, x, y, include_homogeneity = FALSE, sub
       } else {
         paste0(target, " (", reason(untestable$n[1]), ")")
       },
-      " could not be tested; non-parametric tests were used as a precaution."
+      " could not be tested", if (pre) "; non-parametric tests were used as a precaution." else "."
     )
   } else {
     rejected <- which(p_used < 0.05)
@@ -413,7 +433,7 @@ assumption_methods_text <- function(data, x, y, include_homogeneity = FALSE, sub
       paste0(
         what, " indicated a significant deviation from normality", evidence,
         if (nzchar(untestable_clause)) paste0(", and ", untestable_clause) else "",
-        "; therefore, non-parametric tests were used."
+        if (pre) "; therefore, non-parametric tests were used." else "; this did not determine the test."
       )
     } else {
       lowest <- which.min(p_used)
@@ -426,13 +446,14 @@ assumption_methods_text <- function(data, x, y, include_homogeneity = FALSE, sub
       }
       if (nzchar(untestable_clause)) {
         paste0(
-          what, " indicated no significant deviation from normality", evidence,
-          ", but ", untestable_clause, "; therefore, non-parametric tests were used."
+          what, if (pre) " did not reject normality" else " indicated no significant deviation from normality",
+          evidence, ", but ", untestable_clause,
+          if (pre) "; therefore, non-parametric tests were used." else "; this did not determine the test."
         )
       } else {
         paste0(
-          what, " indicated no significant deviation from normality", evidence,
-          "; therefore, parametric tests were used."
+          what, " did not reject normality", evidence,
+          if (pre) "; parametric tests were used." else "; this did not determine the test."
         )
       }
     }
@@ -440,12 +461,30 @@ assumption_methods_text <- function(data, x, y, include_homogeneity = FALSE, sub
   paste0(sentence, dropped_note)
 }
 
+# Internal: the a priori sentence of assumption_methods_text().
+.apriori_sentence <- function(within) {
+  if (within) {
+    paste0(
+      "The tests were chosen a priori from the measurement scale and the design, not from ",
+      "tests of the assumptions: repeated measures were analysed with a paired $t$-test ",
+      "(two conditions) or a repeated-measures ANOVA with Greenhouse--Geisser correction ",
+      "(more than two conditions)."
+    )
+  } else {
+    paste0(
+      "The tests were chosen a priori from the measurement scale and the design, not from ",
+      "tests of the assumptions: independent groups were compared with Welch's $t$-test ",
+      "(two groups) or Welch's one-way ANOVA (more than two groups)."
+    )
+  }
+}
+
 # Internal: the homogeneity-of-variance part of assumption_methods_text(). The
 # test is named as check_homogeneity_by_group() reports it (its "method"
 # attribute; rstatix's levene_test() centres on the median, i.e. the
 # Brown--Forsythe variant). A result without that attribute is described
 # generically rather than given a name it may not deserve.
-.homogeneity_sentence <- function(homogeneous, parametric) {
+.homogeneity_sentence <- function(homogeneous, parametric, descriptive = FALSE) {
   lev <- attr(homogeneous, "test")
   if (is.null(lev) || nrow(lev) == 0 || is.na(lev$p[1])) {
     return(character(0))
@@ -468,7 +507,7 @@ assumption_methods_text <- function(data, x, y, include_homogeneity = FALSE, sub
       test_name, " indicated unequal variances (", stats, ")",
       # Welch's correction is a property of the parametric tests; claiming it
       # for a rank-based analysis would describe something that did not happen
-      if (parametric) "; Welch-corrected statistics were used where applicable" else "",
+      if (descriptive) "; this did not determine the test, and Welch-corrected statistics were used" else if (parametric) "; Welch-corrected statistics were used where applicable" else "",
       "."
     )
   }

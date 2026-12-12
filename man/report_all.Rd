@@ -13,7 +13,8 @@ report_all(
   xlabels = NULL,
   plotType = "boxviolin",
   sink_dir = NULL,
-  subject = NULL
+  subject = NULL,
+  selection = c("prespecified", "pretest")
 )
 }
 \arguments{
@@ -37,6 +38,15 @@ axis label, e.g. \code{c(tlx_mental = "Mental Demand")}}
 
 \item{subject}{the participant-ID column (a string); required for
 \code{design = "within"}. See \code{\link[=analyze_and_report]{analyze_and_report()}}.}
+
+\item{selection}{\code{"prespecified"} (default): the test follows the
+design only (Welch's tests for independent groups, a paired t-test or a
+Greenhouse-Geisser-corrected repeated-measures ANOVA within subjects) and
+the methods sentence says so; Shapiro-Wilk results are reported as
+diagnostics. \code{"pretest"} reproduces colleyRstats 0.3.2, where a
+Shapiro-Wilk check chooses between parametric and rank-based tests (known
+problem: normal but heteroscedastic data are sent to rank tests). See
+\code{\link[=recommend_test]{recommend_test()}}.}
 }
 \value{
 Invisibly returns a list with components \code{results} (named list
@@ -53,7 +63,8 @@ variables, plus -- when \pkg{patchwork} is installed -- a combined figure.
 }
 \details{
 Each dependent variable is analysed on its own complete cases (see
-\code{\link[=analyze_and_report]{analyze_and_report()}}), so in a within-subjects design a participant
+\code{\link[=analyze_and_report]{analyze_and_report()}}, which also warns about each ordinal dependent
+variable and points to \code{fit_recommended(..., outcome_type = "ordinal")}), so in a within-subjects design a participant
 missing one rating is left out of that dependent variable only. The
 \code{p.holm} column corrects the omnibus p-values for the number of
 dependent variables; the per-dv sentences report the uncorrected ones.

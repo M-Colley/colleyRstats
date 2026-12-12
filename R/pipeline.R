@@ -33,6 +33,22 @@
 #'   optional and only used to check that no participant contributes more than
 #'   one row, which a between-subjects test would wrongly treat as independent
 #'   observations.
+#' @param selection \code{"prespecified"} (default): the test follows the
+#'   design only (Welch's tests for independent groups, a paired t-test or a
+#'   Greenhouse-Geisser-corrected repeated-measures ANOVA within subjects) and
+#'   the methods sentence says so; Shapiro-Wilk results are reported as
+#'   diagnostics. \code{"pretest"} reproduces colleyRstats 0.3.2, where a
+#'   Shapiro-Wilk check chooses between parametric and rank-based tests (known
+#'   problem: normal but heteroscedastic data are sent to rank tests). See
+#'   [recommend_test()].
+#'
+#' @section Ordinal outcomes:
+#' The outcome is classified with [classify_outcome()]. A single rating item
+#' (an ordinal outcome) is still analysed here as a metric or rank-based
+#' variable, which can distort effect sizes and error rates (Liddell &
+#' Kruschke, 2018); a warning says so and points to
+#' \code{fit_recommended(..., outcome_type = "ordinal")}, which fits a cumulative
+#' link model. Routing is not changed.
 #'
 #' @return Invisibly returns a list with components \code{plot} (the ggplot),
 #'   \code{methods} (assumption-check sentence), \code{text} (omnibus result),
@@ -55,11 +71,13 @@
 #' analyze_and_report(rm_df, dv = "score", iv = "condition",
 #'                    design = "within", subject = "participant")
 #' }
-analyze_and_report <- function(data, dv, iv, design = c("between", "within"), ylab = dv, xlabels = NULL, plotType = "boxviolin", sink_to = NULL, subject = NULL) {
+analyze_and_report <- function(data, dv, iv, design = c("between", "within"), ylab = dv, xlabels = NULL, plotType = "boxviolin", sink_to = NULL, subject = NULL,
+                              selection = c("prespecified", "pretest")) {
   not_empty(data)
   not_empty(dv)
   not_empty(iv)
   design <- match.arg(design)
+  selection <- match.arg(selection)
   if (design == "within") {
     .require_subject(subject)
   }
@@ -77,22 +95,24 @@ analyze_and_report <- function(data, dv, iv, design = c("between", "within"), yl
     }
   }
 
+  .warn_if_ordinal(data[[dv]], dv)
+
   methods_note <- assumption_methods_text(
     data,
     x = iv, y = dv,
     include_homogeneity = design == "between",
-    subject = subject
+    subject = subject, selection = selection
   )
 
   plot <- if (design == "within") {
     ggwithinstatsWithPriorNormalityCheck(
       data = data, x = iv, y = dv, ylab = ylab,
-      xlabels = xlabels, plotType = plotType, subject = subject
+      xlabels = xlabels, plotType = plotType, subject = subject, selection = selection
     )
   } else {
     ggbetweenstatsWithPriorNormalityCheck(
       data = data, x = iv, y = dv, ylab = ylab,
-      xlabels = xlabels, plotType = plotType
+      xlabels = xlabels, plotType = plotType, selection = selection
     )
   }
 
@@ -119,6 +139,26 @@ analyze_and_report <- function(data, dv, iv, design = c("between", "within"), yl
     posthoc = posthoc,
     sentences = sentences
   ))
+}
+
+
+# Internal: a single rating item is ordinal. The ggstatsplot pipeline tests it
+# as a metric variable (t-test, ANOVA) or by ranks, never as an ordinal
+# response (Liddell & Kruschke, 2018); fit_recommended() routes it to a
+# cumulative link model. Routing is unchanged here: this only warns.
+.warn_if_ordinal <- function(y, dv) {
+  type <- tryCatch(suppressMessages(classify_outcome(y)), error = function(e) NA_character_)
+  if (identical(type, "ordinal")) {
+    warning(
+      "`", dv, "` looks like an ordinal rating (few ordered levels). This pipeline tests it as a ",
+      "metric or rank-based variable, which can distort effect sizes and error rates ",
+      "(Liddell & Kruschke, 2018). For an ordinal model use ",
+      "fit_recommended(data, outcome = \"", dv, "\", ..., outcome_type = \"ordinal\") ",
+      "(cumulative link model) and plot_fit() for the figure.",
+      call. = FALSE
+    )
+  }
+  invisible(type)
 }
 
 
@@ -161,9 +201,18 @@ analyze_and_report <- function(data, dv, iv, design = c("between", "within"), yl
 #'   \code{<sink_dir>/<dv>.tex} so a manuscript can \code{\\input{}} them
 #' @param subject the participant-ID column (a string); required for
 #'   \code{design = "within"}. See [analyze_and_report()].
+#' @param selection \code{"prespecified"} (default): the test follows the
+#'   design only (Welch's tests for independent groups, a paired t-test or a
+#'   Greenhouse-Geisser-corrected repeated-measures ANOVA within subjects) and
+#'   the methods sentence says so; Shapiro-Wilk results are reported as
+#'   diagnostics. \code{"pretest"} reproduces colleyRstats 0.3.2, where a
+#'   Shapiro-Wilk check chooses between parametric and rank-based tests (known
+#'   problem: normal but heteroscedastic data are sent to rank tests). See
+#'   [recommend_test()].
 #'
 #' @details Each dependent variable is analysed on its own complete cases (see
-#'   [analyze_and_report()]), so in a within-subjects design a participant
+#'   [analyze_and_report()], which also warns about each ordinal dependent
+#'   variable and points to \code{fit_recommended(..., outcome_type = "ordinal")}), so in a within-subjects design a participant
 #'   missing one rating is left out of that dependent variable only. The
 #'   \code{p.holm} column corrects the omnibus p-values for the number of
 #'   dependent variables; the per-dv sentences report the uncorrected ones.
@@ -180,11 +229,13 @@ analyze_and_report <- function(data, dv, iv, design = c("between", "within"), yl
 #' out <- report_all(mtcars, dvs = c("mpg", "disp"), iv = "cyl")
 #' out$summary
 #' }
-report_all <- function(data, dvs, iv, design = c("between", "within"), labels = NULL, xlabels = NULL, plotType = "boxviolin", sink_dir = NULL, subject = NULL) {
+report_all <- function(data, dvs, iv, design = c("between", "within"), labels = NULL, xlabels = NULL, plotType = "boxviolin", sink_dir = NULL, subject = NULL,
+                       selection = c("prespecified", "pretest")) {
   not_empty(data)
   not_empty(dvs)
   not_empty(iv)
   design <- match.arg(design)
+  selection <- match.arg(selection)
   # Fail before the first dependent variable is analysed, not after.
   if (design == "within") {
     .require_subject(subject)
@@ -198,7 +249,7 @@ report_all <- function(data, dvs, iv, design = c("between", "within"), labels = 
       data,
       dv = dv, iv = iv, design = design, ylab = ylab,
       xlabels = xlabels, plotType = plotType, sink_to = sink_to,
-      subject = subject
+      subject = subject, selection = selection
     )
   })
   names(results) <- dvs

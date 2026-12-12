@@ -14,7 +14,8 @@ ggwithinstatsWithPriorNormalityCheck(
   xlabels = NULL,
   showPairwiseComp = TRUE,
   plotType = "boxviolin",
-  subject
+  subject,
+  selection = c("prespecified", "pretest")
 )
 
 plot_within_stats(
@@ -25,7 +26,8 @@ plot_within_stats(
   xlabels = NULL,
   showPairwiseComp = TRUE,
   plotType = "boxviolin",
-  subject
+  subject,
+  selection = c("prespecified", "pretest")
 )
 }
 \arguments{
@@ -50,6 +52,16 @@ nothing to report from the plot.}
 \item{subject}{the participant-ID column, as a string (e.g.
 \code{"participant"}). Required. It is the last argument so that existing
 positional calls keep their meaning.}
+
+\item{selection}{\code{"prespecified"} (default) always uses the parametric
+test (Welch's for independent groups; a paired t-test or a
+Greenhouse-Geisser-corrected repeated-measures ANOVA within subjects) and
+labels the means; the test is chosen from the design, not from a
+normality check. \code{"pretest"} reproduces colleyRstats 0.3.2: a
+Shapiro-Wilk check chooses between the parametric and the rank-based
+test (known problem: normal but heteroscedastic data are sent to rank
+tests, and a non-significant Shapiro-Wilk test is not evidence of
+normality).}
 }
 \value{
 A \code{ggplot} object produced by \code{ggstatsplot::ggwithinstats} with additional significance annotations, which can be printed or modified.
@@ -66,7 +78,7 @@ and the pairwise tests all use this same data. The condition column is
 treated as a factor, so numeric condition codes are categories.
 }
 \details{
-If the check passes, ggstatsplot runs a paired t-test (two conditions) or a
+With \code{selection = "pretest"} and if the check passes, ggstatsplot runs a paired t-test (two conditions) or a
 repeated-measures ANOVA with paired Student's t post-hoc tests, and labels
 the means; otherwise a Wilcoxon signed-rank or Friedman test with
 Durbin-Conover post-hoc tests, and labels the medians. Post-hoc p-values are

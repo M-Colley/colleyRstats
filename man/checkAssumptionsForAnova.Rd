@@ -63,8 +63,11 @@ between-participant spread. Variance homogeneity is checked only for
 between-subject factors (those constant within a participant), with the
 Brown-Forsythe test across their groups at each combination of the
 within-subject factors (Holm-corrected). For within-subject factors the
-corresponding assumption is sphericity, which \code{\link[rstatix:anova_test]{rstatix::anova_test()}}
-tests (Mauchly) and corrects (Greenhouse-Geisser) itself. More than one
+corresponding assumption is sphericity; apply the Greenhouse-Geisser
+correction unconditionally with
+\code{rstatix::get_anova_table(res, correction = "GG")} (the default
+\code{"auto"} corrects only after a significant Mauchly test, which has
+low power at small samples). More than one
 row per participant and cell is an error: aggregate repeated trials
 first.
 }

@@ -13,7 +13,8 @@ ggbetweenstatsWithPriorNormalityCheck(
   ylab,
   xlabels = NULL,
   showPairwiseComp = TRUE,
-  plotType = "boxviolin"
+  plotType = "boxviolin",
+  selection = c("prespecified", "pretest")
 )
 
 plot_between_stats(
@@ -23,7 +24,8 @@ plot_between_stats(
   ylab,
   xlabels = NULL,
   showPairwiseComp = TRUE,
-  plotType = "boxviolin"
+  plotType = "boxviolin",
+  selection = c("prespecified", "pretest")
 )
 }
 \arguments{
@@ -43,12 +45,23 @@ pairwise table is computed either, so \code{\link[=reportggstatsplotPostHoc]{rep
 nothing to report from the plot.}
 
 \item{plotType}{either "box", "violin", or "boxviolin" (default)}
+
+\item{selection}{\code{"prespecified"} (default) always uses the parametric
+test (Welch's for independent groups; a paired t-test or a
+Greenhouse-Geisser-corrected repeated-measures ANOVA within subjects) and
+labels the means; the test is chosen from the design, not from a
+normality check. \code{"pretest"} reproduces colleyRstats 0.3.2: a
+Shapiro-Wilk check chooses between the parametric and the rank-based
+test (known problem: normal but heteroscedastic data are sent to rank
+tests, and a non-significant Shapiro-Wilk test is not evidence of
+normality).}
 }
 \value{
 A \code{ggplot} object produced by \code{ggstatsplot::ggbetweenstats}, which can be printed or further modified with \code{+}.
 }
 \description{
-For independent groups: one row per participant. If the group-wise
+For independent groups: one row per participant. With
+\code{selection = "pretest"} and if the group-wise
 normality check (\code{\link[=check_normality_by_group]{check_normality_by_group()}}) passes, ggstatsplot runs
 Welch's t-test (two groups) or Welch's one-way ANOVA with Games-Howell
 post-hoc tests and labels the means; none of these assume equal variances,

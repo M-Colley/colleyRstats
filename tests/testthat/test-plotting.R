@@ -500,7 +500,8 @@ test_that("a non-parametric test is labelled with medians, a parametric one with
   set.seed(3)
   skewed <- data.frame(pid = rep(1:15, 3), cond = factor(rep(c("A", "B", "C"), each = 15)))
   skewed$y <- rexp(45)^3
-  np <- ggwithinstatsWithPriorNormalityCheck(skewed, "cond", "y", ylab = "Y", subject = "pid")
+  np <- ggwithinstatsWithPriorNormalityCheck(skewed, "cond", "y", ylab = "Y", subject = "pid",
+                                             selection = "pretest")
   expect_match(ggstatsplot::extract_stats(np)$subtitle_data$method, "Friedman")
   expect_true(all(grepl("median", centrality_labels(np))))
 
@@ -508,7 +509,7 @@ test_that("a non-parametric test is labelled with medians, a parametric one with
   expect_true(all(grepl("mean", centrality_labels(par))))
 
   skewed_between <- data.frame(g = factor(rep(c("A", "B", "C"), each = 15)), y = rexp(45)^3)
-  npb <- ggbetweenstatsWithPriorNormalityCheck(skewed_between, "g", "y", ylab = "Y")
+  npb <- ggbetweenstatsWithPriorNormalityCheck(skewed_between, "g", "y", ylab = "Y", selection = "pretest")
   expect_match(ggstatsplot::extract_stats(npb)$subtitle_data$method, "Kruskal")
   expect_true(all(grepl("median", centrality_labels(npb))))
 })
@@ -586,7 +587,8 @@ test_that("two-group asterisk brackets use the omnibus test shown in the subtitl
   set.seed(108)
   b <- data.frame(g = factor(rep(c("A", "B"), each = 12)), y = c(rexp(12), rexp(12) + 0.6))
   pb <- suppressMessages(ggbetweenstatsWithPriorNormalityCheckAsterisk(b, "g", "y", ylab = "Y",
-                                                                       xlabels = c("A", "B")))
+                                                                       xlabels = c("A", "B"),
+                                                                       selection = "pretest"))
   expect_gt(omnibus(pb)[["p.value"]], 0.05)
   expect_false(has_signif(pb))
 
@@ -596,7 +598,7 @@ test_that("two-group asterisk brackets use the omnibus test shown in the subtitl
   w$y <- rnorm(n)[w$pid] + c(rexp(n), rexp(n) + 0.5)
   pw <- suppressMessages(ggwithinstatsWithPriorNormalityCheckAsterisk(w, "g", "y", ylab = "Y",
                                                                       xlabels = c("A", "B"),
-                                                                      subject = "pid"))
+                                                                      subject = "pid", selection = "pretest"))
   expect_match(ggstatsplot::extract_stats(pw)$subtitle_data$method, "signed rank")
   sig <- Filter(function(l) inherits(l$geom, "GeomSignif"), pw$layers)
   expect_length(sig, 1L)
@@ -788,4 +790,16 @@ test_that("analyze_and_report counts groups on the analysed data", {
   local_mocked_bindings(reportggstatsplotPostHoc = function(...) stop("no post-hoc for two groups"))
   res <- suppressMessages(analyze_and_report(d, dv = "y", iv = "g"))
   expect_null(res$posthoc)
+})
+
+
+test_that("prespecified plot wrappers always use the parametric test (C1)", {
+  set.seed(3)
+  skewed_between <- data.frame(g = factor(rep(c("A", "B", "C"), each = 15)), y = rexp(45)^3)
+  p <- ggbetweenstatsWithPriorNormalityCheck(skewed_between, "g", "y", ylab = "Y")
+  expect_no_match(ggstatsplot::extract_stats(p)$subtitle_data$method, "Kruskal")
+  expect_match(ggstatsplot::extract_stats(p)$subtitle_data$method, "not assuming equal variances")
+  skewed <- data.frame(pid = rep(1:15, 3), cond = factor(rep(c("A", "B", "C"), each = 15)), y = rexp(45)^3)
+  pw <- ggwithinstatsWithPriorNormalityCheck(skewed, "cond", "y", ylab = "Y", subject = "pid")
+  expect_no_match(ggstatsplot::extract_stats(pw)$subtitle_data$method, "Friedman")
 })

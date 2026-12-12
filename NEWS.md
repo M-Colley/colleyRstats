@@ -2,6 +2,10 @@
 
 ## BREAKING CHANGES
 
+- To reproduce the test choice and numbers of 0.3.2 with `fit_recommended()`
+  and `recommend_test()`, pass `selection = "pretest"`, `rm_method = "lmm"`,
+  `art_error = "mixed"` and `re_reduction = "legacy"`, and for outcomes that
+  0.3.2 classified as counts `outcome_type = "count"`.
 - `classify_outcome()` and `recommend_test()` no longer infer "count" from
   integer values alone (audit C4). The ordinal threshold `ordinal_max_levels`
   is now 11 (it covers 0-10 and 1-11 scales); whole numbers without zeros and
@@ -21,6 +25,66 @@
   (with confidence intervals and the adjustment named), so every pairwise
   comparison appears and the p-values match the post hoc table. Re-generate
   pasted result text; omnibus statistics are unchanged.
+- Test selection no longer depends on Shapiro-Wilk or Levene pre-tests
+  (audit C1, C11). `recommend_test()`, `fit_recommended()`,
+  `analyze_and_report()`, `report_all()`, `assumption_methods_text()` and the
+  four `gg*WithPriorNormalityCheck*()` plot wrappers gain
+  `selection = c("prespecified", "pretest")`; the default `"prespecified"`
+  chooses the test for a continuous outcome from the measurement scale and
+  the design: Welch's t-test or one-way ANOVA for independent groups (Student's
+  test is no longer used), Type III HC3 tests for factorial between-subjects
+  designs, a linear mixed model for clustered data, and `type = "parametric"`
+  in the plots. No rank-based test is chosen for a continuous outcome. In
+  simulations with normal data and SD 1/1/4 (n = 30/20/10), the pre-test route
+  chose Kruskal-Wallis in 91% of runs (type I error 0.13). The Shapiro-Wilk and
+  Brown-Forsythe results are still computed and stored in `$assumptions`, as
+  diagnostics. The methods text states that the test was chosen a priori; the
+  `"pretest"` sentence no longer says that normality was shown ("did not reject
+  normality; parametric tests were used"). `selection = "pretest"` reproduces
+  0.3.2 routing and p-values exactly. Published p-values change whenever the
+  old route was a rank test or Student's test: re-run those analyses, or pass
+  `selection = "pretest"` to reproduce them. `checkAssumptionsForAnova()`
+  advises `rstatix::get_anova_table(res, correction = "GG")`.
+- Complete repeated-measures designs with a continuous outcome, one value per
+  participant and within cell, and either a within factor with more than two
+  levels or several within factors are analysed with a repeated-measures
+  ANOVA (`afex::aov_car()`, Greenhouse-Geisser
+  corrected df, generalized eta squared) instead of `lmer(y ~ cond + (1 | id))`
+  (audit C3). The sentences give the corrected df with two decimals and
+  epsilon; post hoc contrasts use `emmeans(..., model = "multivariate")` (a
+  separate error term per contrast). In an audit example (N = 16, k = 4,
+  non-spherical covariance) the mixed model gave F(3, 45) = 3.93, p = .014 and
+  the corrected ANOVA F(2.00, 29.98) = 3.93, p = .031; the null rejection rate
+  fell from 0.075 to 0.043. New argument `rm_method = c("anova", "lmm")` in
+  `recommend_test()` and `fit_recommended()`; `"lmm"` gives the 0.3.2 model.
+  Mixed designs (between-subjects factors whose levels each hold at least two
+  participants, plus within factors) are fitted as split-plot ANOVAs with
+  `Error(id/(W1*W2))` over the within factors; between-subjects effects keep
+  integer df. Post hoc contrasts of these models are written out as result
+  sentences.
+  The aligned rank transform in such designs (reached with
+  `selection = "pretest"`) uses `Error(id/(A*B))` by default, with
+  `art_error = c("strata", "mixed")`; `"mixed"` gives the 0.3.2 random
+  intercept. The result sentences name the error term. P-values, df and effect
+  sizes of these designs change; re-run them. For exact 0.3.2 results use
+  `selection = "pretest", rm_method = "lmm", art_error = "mixed"`. Only purely
+  within designs are affected; mixed designs (a between factor plus a within
+  factor) still use the mixed model.
+- The random-effects reduction of `fit_recommended()` for `lmer` and `glmer`
+  models is stepwise instead of all-or-nothing (audit C2):
+  full structure, then `lme4::allFit()` on non-convergence, then the
+  uncorrelated model (`afex::lmer_alt(..., expand_re = TRUE)`, or
+  `afex::mixed(..., expand_re = TRUE, method = "LRT")` for `glmer`), then
+  removal of the slope term with the smallest variance, one term at a time;
+  the random intercept is never removed. Every step is in `$methods` and in the
+  new `$random_effects_steps`. The old rule (full, main-effect slopes,
+  intercepts only) dropped all slopes when one component was degenerate; in a
+  simulation (12 participants, 2 x 3 within, 3 trials per cell, a true slope for
+  B) it ended at `(1 | id)` in 53% of runs, and the type I error for B was 0.20
+  against 0.06 for the correct model. New argument `re_reduction =
+  c("stepwise", "legacy")`; `"legacy"` reproduces 0.3.2. Cumulative link and
+  negative-binomial mixed models keep the legacy list. Df, F and p-values of
+  fixed effects change for repeated-trials designs: re-run them.
 - Bounded statistics (p, r, eta squared, omega squared, epsilon squared,
   rank-biserial r, Kendall's W) are printed without the leading zero by
   default (APA 7, sec. 6.36): `.03` instead of `0.03`. The option
@@ -39,6 +103,14 @@
 
 ## NEW FEATURES
 
+- `fit_recommended()` writes every post hoc contrast as a result sentence for
+  the ANOVA routes (`aov`, `afex`, HC3 and repeated-measures ANOVA) and the
+  aligned rank transform, as it already did for mixed models. ART-C sentences
+  give t, the adjusted p and a rank-biserial correlation with a two-sided 95%
+  CI on the raw outcome (matched pairs of per-participant means for within
+  factors, per-participant means for between factors), stored as `r_rb`,
+  `r_rb_low` and `r_rb_high` in `$contrasts`; the aligned-rank estimate is not
+  printed.
 - `fit_recommended()` result sentences carry effect sizes with two-sided 95%
   confidence intervals (audit B1): partial eta squared from the F statistic
   (labelled approximate for Satterthwaite, asymptotic and HC3 tests),
@@ -54,6 +126,26 @@
   treatment contrasts against the reference level, and only when the model has
   factor predictors (D6). `reportCLMM()` states that odds ratios above 1 mean
   higher odds of a higher rating (D5).
+- `analyze_and_report()` (and so `report_all()`) classifies each dependent
+  variable with `classify_outcome()` and warns for ordinal outcomes (single
+  rating items): the ggstatsplot pipeline tests them as metric or by ranks,
+  never as ordinal. The warning points to
+  `fit_recommended(..., outcome_type = "ordinal")` and `plot_fit()` (audit C5).
+  Routing and numbers are unchanged.
+- `fit_recommended()` gains `omnibus_test = c("Wald", "LRT")` (audit C8; default
+  unchanged). `"LRT"` gives Type III likelihood-ratio tests for `glmer` models
+  (`afex::mixed(method = "LRT")`) and Type II likelihood-ratio tests from
+  refitted models for `clmm` models, labelled as such in the sentences and
+  `$methods`. Wald chi-square tests are liberal with few clusters; p-values
+  change only when `"LRT"` is chosen.
+- `fit_recommended()` gains `equivalence_bounds` (raw outcome units; one value
+  means +/-delta, two mean lower and upper) for claiming absence of an effect
+  (audit C10). Contrasts from `emmeans` are tested with
+  `emmeans::test(side = "equivalence")` and the same `adjust` (symmetric bounds
+  only); two-group Welch and Wilcoxon routes use `TOSTER::t_TOST()` and
+  `TOSTER::wilcox_TOST()`. Results are in `$equivalence`, with a sentence for
+  each non-significant contrast. TOSTER is a new suggested package. No existing
+  result changes; Bayes factors are not provided.
 - `fit_recommended()` gains `alpha` (D9). Its ART and nparLD sentences keep
   their fixed level.
 - `fit_recommended()` fits the `ordinal::clm` counterpart of CLM/CLMM models
@@ -80,6 +172,17 @@
 
 ## BUG FIXES
 
+- Contrast sentences of `fit_recommended()` called Bonferroni-adjusted
+  intervals "95% CI". With Holm (the default) and other step-down
+  adjustments, `emmeans` adjusts the confidence intervals with Bonferroni; the
+  sentences now name the interval's adjustment, stored in
+  `$contrasts$ci_adjust`. Numbers are unchanged.
+- ART-C simple effects after an ART with `Error()` strata are computed on the
+  random-intercept ART model; main-effect contrasts keep the error strata.
+  `ARTool::art.con()` (<= 0.11.2) on the strata model gave cell contrasts that
+  contradicted the data in a 2 x 2 design and failed for larger designs, and
+  cell comparisons across between-subjects levels of a mixed design cannot be
+  estimated from it in any version. The methods text states the models used.
 - ART fits in `fit_recommended()` now run ARTool's alignment check
   (`summary()` of the art object): an error stops the fit, a warning is
   recorded in `$warnings` and `$methods` (C7). Valid fits are unchanged.

@@ -34,7 +34,7 @@ Imports:
     withr
 Suggests:
     afex,
-    ARTool (>= 0.11.0),
+    ARTool (>= 0.11.2),
     av,
     Cairo,
     callr,

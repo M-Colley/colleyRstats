@@ -100,6 +100,7 @@
   significance in a `Sig.` column. `only_significant = TRUE` restores the
   earlier output. No numbers change; the text gets longer, so re-run reports
   and check manuscript length.
+- `ARTool` (>= 0.11.2) is required, the version the test suite runs against.
 
 ## NEW FEATURES
 

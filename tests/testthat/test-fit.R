@@ -460,6 +460,8 @@ test_that("the results do not depend on the names of the columns", {
     expect_identical(b$anova$term, terms)
     expect_equal(b$anova[-1], a$anova[-1], tolerance = 1e-6)
     expect_equal(b$contrasts$p.value, a$contrasts$p.value, tolerance = 1e-6)
+    p_pairs <- function(em) as.data.frame(graphics::pairs(em))$p.value
+    expect_equal(lapply(unname(b$emmeans), p_pairs), lapply(unname(a$emmeans), p_pairs), tolerance = 1e-6)
     expect_identical(numbers(b$text), numbers(a$text))
     expect_identical(numbers(b$methods), numbers(a$methods))
     expect_identical(b$recommendation$outcome, unname(odd[outcome]))
@@ -475,8 +477,32 @@ test_that("the results do not depend on the names of the columns", {
   expect_match(lmm$text, "\\textit{log(t)}", fixed = TRUE, all = FALSE)
   both <- check("y", c("ui", "size"))
   expect_true("Condition (UI) | estimate" %in% both$contrasts$term)
+  expect_named(as.data.frame(both$emmeans[[1]])[1], "Condition (UI)")
   skip_if_not_installed("performance")
   check("n", "ui", outcome_type = "count")
+})
+
+
+test_that("columns can have the names that ARTool, emmeans and ANOVA tables use themselves", {
+  skip_if_not_installed("ARTool")
+  skip_if_not_installed("emmeans")
+  set.seed(4)
+  d <- expand.grid(id = factor(1:12), ui = c("a1", "a2"), size = c("s", "m"))
+  d$y <- exp(2 * stats::rnorm(nrow(d)) + 3 * (d$ui == "a2") * (d$size == "m"))
+  run <- function(names) {
+    suppressWarnings(fit_recommended(stats::setNames(d, names), names[[4]], names[2:3], names[[1]],
+      selection = "pretest", outcome_type = "continuous", verbose = FALSE))
+  }
+  ref <- run(c("id", "ui", "size", "y"))
+  expect_identical(ref$engine, "art")
+  expect_false(anyNA(ref$contrasts$r_rb))
+  # "a2" is a level of `ui`: the paired effect size was lost.
+  for (names in list(c("a2", "Residuals", ".wgt.", "s"), c("Error", "size", "ui", ".y"))) {
+    f <- run(names)
+    expect_equal(f$anova[-1], ref$anova[-1])
+    keys <- c("estimate", "p.value", "r_rb", "r_rb_low", "r_rb_high")
+    expect_equal(f$contrasts[keys], ref$contrasts[keys])
+  }
 })
 
 

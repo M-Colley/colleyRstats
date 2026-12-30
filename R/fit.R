@@ -728,10 +728,11 @@
 }
 
 
-# Internal: names that emmeans uses for the columns of its tables, and two names that
-# ARTool uses itself. A factor with such a name would be mistaken for the statistic.
+# Internal: names that emmeans uses for the columns of its tables, and names that
+# ARTool, emmeans and the ANOVA tables use themselves. A factor with such a name would
+# be mistaken for the statistic, the weights or the residuals.
 .reserved_names <- c(
-  ".y", "Error",
+  ".y", "Error", ".wgt.", "Residuals",
   "contrast", "emmean", "estimate", "odds.ratio", "ratio", "difference", "SE", "df", "null",
   "t.ratio", "z.ratio", "p.value", "lower.CL", "upper.CL", "asymp.LCL", "asymp.UCL"
 )
@@ -807,6 +808,11 @@
   keep <- c("model", "emmeans", "formula")
   fit[setdiff(names(fit), keep)] <- walk(unclass(fit)[setdiff(names(fit), keep)], "")
   if (length(fit$emmeans)) names(fit$emmeans) <- .restore_names(names(fit$emmeans), map)
+  # The grids show the names of the data, except those that emmeans needs itself.
+  shown <- map[!names(map) %in% .reserved_names]
+  fit$emmeans <- lapply(fit$emmeans, function(em) {
+    if (inherits(em, "emmGrid")) .relabel_grid(em, em@levels, shown) else em
+  })
   if (!is.null(fit$formula)) {
     fit$formula <- stats::as.formula(
       .restore_names(paste(deparse(fit$formula, width.cutoff = 500L), collapse = " "), map, "code"),
@@ -1654,14 +1660,15 @@
 }
 
 
-# Internal: the original level names in an emmeans grid of a repeated-measures ANOVA
-# (see the "afex::aov_car" branch of .fit_dispatch()).
-.restore_grid_levels <- function(em, level_map) {
-  levels <- lapply(stats::setNames(nm = names(em@levels)), function(v) {
-    lev <- as.character(em@levels[[v]])
-    if (is.null(level_map[[v]])) lev else unname(level_map[[v]][lev])
-  })
-  stats::update(em, levels = levels)
+# Internal: an emmeans grid with other levels, and with the names of the data for the
+# variables in `map`. When the levels change, update() forgets how the grid was built.
+.relabel_grid <- function(em, levels, map = character(0)) {
+  vars <- function(v) if (length(v)) .restore_names(v, map)
+  names(levels) <- vars(names(levels))
+  stats::update(em,
+    levels = levels, by.vars = vars(em@misc$by.vars), avgd.over = vars(em@misc$avgd.over),
+    famSize = em@misc$famSize
+  )
 }
 
 
@@ -1716,9 +1723,13 @@
     args$lmerTest.limit <- nrow(data)
   }
   em <- do.call(emmeans::emmeans, args)
-  if (identical(fit$engine, "afex_rm")) em <- .restore_grid_levels(em, fit$level_map)
-  # Renaming the levels clears the grouping of the grid.
-  if (length(by)) em <- stats::update(em, by.vars = by)
+  if (identical(fit$engine, "afex_rm")) {
+    levels <- lapply(stats::setNames(nm = names(em@levels)), function(v) {
+      lev <- as.character(em@levels[[v]])
+      if (is.null(fit$level_map[[v]])) lev else unname(fit$level_map[[v]][lev])
+    })
+    em <- .relabel_grid(em, levels)
+  }
   con <- emmeans::contrast(em, method = "pairwise", adjust = adjust)
   sum_args <- list(con, infer = c(TRUE, TRUE))
   if (fit$engine %in% c("glm", "glmer", "glmmtmb", "glmnb")) sum_args$type <- "response"
@@ -2192,8 +2203,9 @@
 #'
 #' @param data The data frame. Column names can contain any character. The model is
 #'   fitted on syntactic versions of names such as \code{Time (s)} or
-#'   \code{estimate} (a column of the \pkg{emmeans} tables), which \code{$model} and
-#'   \code{$emmeans} show. All other results have the names of the data.
+#'   \code{estimate} (a column of the \pkg{emmeans} tables). \code{$model} shows
+#'   these versions, and \code{$emmeans} shows them for names that \pkg{emmeans}
+#'   uses itself. All other results have the names of the data.
 #' @param outcome The dependent variable (column name as string).
 #' @param predictors Character vector of independent variable column names.
 #' @param cluster Optional column identifying the subject or cluster for

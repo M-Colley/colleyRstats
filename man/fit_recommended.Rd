@@ -29,7 +29,11 @@ fit_recommended(
 )
 }
 \arguments{
-\item{data}{The data frame.}
+\item{data}{The data frame. Column names can contain any character. The model is
+fitted on syntactic versions of names such as \code{Time (s)} or
+\code{estimate} (a column of the \pkg{emmeans} tables). \code{$model} shows
+these versions, and \code{$emmeans} shows them for names that \pkg{emmeans}
+uses itself. All other results have the names of the data.}
 
 \item{outcome}{The dependent variable (column name as string).}
 

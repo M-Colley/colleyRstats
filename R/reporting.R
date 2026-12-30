@@ -2414,14 +2414,8 @@ reportDunnTestTable <- function(d = NULL, data, iv = "testiv", dv = "testdv", or
       data = data_subset
     )
   } else {
-    wide <- data_subset |>
-      dplyr::group_by(!!rlang::sym(id), !!rlang::sym(iv)) |>
-      dplyr::summarise(.value = mean(!!rlang::sym(dv), na.rm = TRUE), .groups = "drop") |>
-      tidyr::pivot_wider(names_from = !!rlang::sym(iv), values_from = ".value")
-    pairs <- data.frame(
-      x = wide[[as.character(condA)]],
-      y = wide[[as.character(condB)]]
-    )
+    means <- tapply(data_subset[[dv]], lapply(data_subset[c(id, iv)], as.character), mean, na.rm = TRUE)
+    pairs <- data.frame(x = means[, as.character(condA)], y = means[, as.character(condB)])
     pairs <- pairs[stats::complete.cases(pairs), , drop = FALSE]
     es <- effectsize::rank_biserial(Pair(x, y) ~ 1, data = pairs)
   }

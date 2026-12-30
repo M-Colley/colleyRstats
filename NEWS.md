@@ -176,8 +176,8 @@ existing scripts. To reproduce the tests and numbers of 0.3.2 with
   example), and other tests were missing. With a cluster such as `P ID`, models of
   counts had an R squared and an ICC of 1.00. A factor with the name of a column in
   the tables of 'emmeans', such as `estimate`, stopped the analysis. The model is
-  now fitted on syntactic names, which `$model` and `$emmeans` show. All other
-  results have the names of the data. **Re-run analyses with such names.**
+  now fitted on syntactic names, which `$model` shows. All other results have the
+  names of the data. **Re-run analyses with such names.**
   `reportGLMM()` says so when it has to leave out a test or R squared for this
   reason.
 - Printing a multinomial model no longer shows the source code of

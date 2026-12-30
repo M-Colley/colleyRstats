@@ -18,7 +18,10 @@ score_reliability(
   scale = NULL,
   reverse_items = NULL,
   verbose = TRUE,
-  unreverse_items = NULL
+  unreverse_items = NULL,
+  ci = TRUE,
+  ordinal = FALSE,
+  conf_level = 0.95
 )
 ```
 
@@ -88,16 +91,32 @@ score_reliability(
   because the export already stored them reverse-coded. Naming an item
   the key does not reverse is an error.
 
+- ci:
+
+  whether to add confidence intervals for alpha and omega (see Details).
+  The omega interval fits a model per scale and can take a few seconds
+  for many large scales; use `ci = FALSE` to skip it.
+
+- ordinal:
+
+  whether to add ordinal (polychoric-based) alpha and omega.
+
+- conf_level:
+
+  confidence level of the intervals, default 0.95.
+
 ## Value
 
 A data frame with one row per subscale, plus a final row named after the
 overall score where the instrument defines one: the number of items, the
-number of complete cases it was computed on, `alpha`, `omega` (omega
-total), `spearman_brown` (two-item scales only), the mean inter-item
-correlation, and a `note` saying why a coefficient is missing (a single
-item, two items, too few complete responses, psych not installed, or the
-reason the factor solution failed). Subscales of a single item yield
-`NA` – internal consistency is not defined for them.
+number of complete cases it was computed on, `alpha` with
+`alpha_ci_low`/`alpha_ci_high`, `omega` (omega total) with
+`omega_ci_low`/`omega_ci_high`, `alpha_ordinal` and `omega_ordinal`
+(when `ordinal = TRUE`), `spearman_brown` (two-item scales only), the
+mean inter-item correlation, and a `note` saying why a coefficient is
+missing (a single item, two items, too few complete responses, psych not
+installed, or the reason the factor solution failed). Subscales of a
+single item yield `NA` – internal consistency is not defined for them.
 
 ## Details
 
@@ -115,6 +134,27 @@ the Spearman-Brown coefficient \\2r / (1 + r)\\ is reported as well,
 which Eisinga, te Grotenhuis & Pelzer (2013) recommend over alpha: alpha
 underestimates the reliability of a two-item scale whenever the two item
 variances differ.
+
+Confidence intervals (`ci = TRUE`, the default) are added for alpha,
+using Feldt's exact F-based interval
+([`psych::alpha()`](https://rdrr.io/pkg/psych/man/alpha.html) and
+[`psych::alpha.ci()`](https://rdrr.io/pkg/psych/man/alpha.html))
+(`alpha_ci_low`, `alpha_ci_high`), and for omega, using the robust-ML
+Wald interval of `MBESS::ci.reliability(type = "omega")`
+(`omega_ci_low`, `omega_ci_high`). That interval belongs to the
+congeneric one-factor model fitted by maximum likelihood, whereas the
+point estimate `omega` comes from the minres solution described above;
+the two are close but not identical, so the point estimate can lie
+slightly off the centre of its interval. An interval is `NA` when psych
+/ MBESS is not installed or the model did not converge (see `note`).
+
+Alpha and omega computed from Pearson correlations assume continuous
+items. With `ordinal = TRUE` the columns `alpha_ordinal` and
+`omega_ordinal` are added: alpha and omega computed from the polychoric
+correlation matrix
+([`psych::polychoric()`](https://rdrr.io/pkg/psych/man/tetrachor.html)),
+which is the better choice for few-category Likert items (Gadermann,
+Guhn & Zumbo, 2012). No interval is given for them.
 
 ## Caution – verify the mapping against your own survey
 
@@ -156,6 +196,16 @@ a two-item scale: Pearson, Cronbach, or Spearman-Brown? *International
 Journal of Public Health, 58*(4), 637–642.
 [doi:10.1007/s00038-012-0416-3](https://doi.org/10.1007/s00038-012-0416-3)
 
+Feldt, L. S., Woodruff, D. J., & Salih, F. A. (1987). Statistical
+inference for coefficient alpha. *Applied Psychological Measurement,
+11*(1), 93–103.
+
+Gadermann, A. M., Guhn, M., & Zumbo, B. D. (2012). Estimating ordinal
+reliability for Likert-type and ordinal item response data: A
+conceptual, empirical, and practical guide. *Practical Assessment,
+Research, and Evaluation, 17*(3).
+[doi:10.7275/n560-j767](https://doi.org/10.7275/n560-j767)
+
 McDonald, R. P. (1999). *Test theory: A unified treatment*. Erlbaum.
 
 ## See also
@@ -178,10 +228,10 @@ score_reliability(d, "sus", prefix = "sus_")
 #> 1    Usability       8         60 0.9335244 0.9351592             NA
 #> 2 Learnability       2         60 0.7700840        NA      0.7711052
 #> 3          SUS      10         60 0.9441290 0.9451309             NA
-#>   mean_item_cor
-#> 1     0.6401712
-#> 2     0.6274786
-#> 3     0.6307151
+#>   mean_item_cor alpha_ci_low alpha_ci_high omega_ci_low omega_ci_high
+#> 1     0.6401712    0.9046961     0.9562061    0.9139761     0.9561372
+#> 2     0.6274786    0.6150903     0.8626656           NA            NA
+#> 3     0.6307151    0.9204148     0.9630317    0.9278752     0.9622921
 #>                                                                               note
 #> 1                                                                                 
 #> 2 two items: report spearman_brown (Eisinga et al., 2013); omega is not identified

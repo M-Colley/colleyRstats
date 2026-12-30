@@ -2,13 +2,19 @@
 
 Only significant main and interaction effects of the ANOVA-type
 statistic (ATS) are reported, as \\F(df, \infty)\\ with the estimated
-(fractional) numerator degrees of freedom. P-values are rounded for the
-third digit. No effect size is attached: the relative treatment effects
-'nparLD' estimates describe factor-level combinations, not the terms of
-the ATS table. A term is reported as an interaction when its name
-contains `":"`. Attention: the independent variables of the formula and
-the term specifying the participant must be factors (i.e., use
-as.factor()).
+(fractional) numerator degrees of freedom, one sentence per term (see
+`only_significant`). P-values are rounded for the third digit. The
+effect sizes of 'nparLD' are the relative treatment effects (RTE) of the
+factor-level combinations, which describe cells, not the terms of the
+ATS table; they are reported in a sentence of their own with a two-sided
+confidence interval (Noguchi et al., 2012; the interval stored by
+'nparLD' in older versions, otherwise a logit Wald interval from the
+standard error, or a normal one when the fit used
+`CI.method = "normal"`). Both the 'nparLD' \>= 2.3.0 structure
+(`$effects`) and the older one (`$RTE`, `$Conf.Int`) are read. A term is
+reported as an interaction when its name contains `":"`. Attention: the
+independent variables of the formula and the term specifying the
+participant must be factors (i.e., use as.factor()).
 
 ## Usage
 
@@ -17,14 +23,18 @@ reportNparLD(
   model,
   dv = "Testdependentvariable",
   write_to_clipboard = FALSE,
-  sink_to = NULL
+  sink_to = NULL,
+  only_significant = FALSE,
+  rte = TRUE
 )
 
 report_nparld(
   model,
   dv = "Testdependentvariable",
   write_to_clipboard = FALSE,
-  sink_to = NULL
+  sink_to = NULL,
+  only_significant = FALSE,
+  rte = TRUE
 )
 ```
 
@@ -46,6 +56,17 @@ report_nparld(
 
   optional path of a `.tex` file to write the sentences to, so a
   manuscript can `\input{}` them
+
+- only_significant:
+
+  if `FALSE` (default) non-significant terms are reported too, with
+  their statistics; `TRUE` reports significant terms only (the behaviour
+  up to version 0.3.2).
+
+- rte:
+
+  whether to append the sentence with the relative treatment effects and
+  their confidence intervals (default `TRUE`).
 
 ## Value
 
@@ -71,6 +92,13 @@ refer to the same function object, so they are entirely interchangeable;
 the original remains fully supported and is not scheduled for removal,
 and existing scripts keep working unchanged.
 
+## References
+
+Noguchi, K., Gel, Y. R., Brunner, E., & Konietschke, F. (2012). nparLD:
+An R software package for the nonparametric analysis of longitudinal
+data in factorial experiments. *Journal of Statistical Software*,
+50(12), 1–23.
+
 ## Examples
 
 ``` r
@@ -91,6 +119,7 @@ if (requireNamespace("nparLD", quietly = TRUE)) {
   # Report the nparLD result
   reportNparLD(model, dv = "TLX1")
 }
-#> The nparLD analysis found a significant main effect of \Time{} on TLX1 (\F{1.8}{\infty}{37.78}, \pminor{0.001}). 
+#> The nparLD analysis found a significant main effect of \Time{} on TLX1 (\F{1.8}{\infty}{37.78}, \pminor{.001}). 
+#> The relative treatment effects (RTE; the probability that a random observation of this condition is larger than one drawn from the pooled sample) on TLX1 were T1: .21, 95\% CI: [.13, .32]; T2: .47, 95\% CI: [.37, .57]; T3: .82, 95\% CI: [.74, .88]. 
 # }
 ```

@@ -125,7 +125,7 @@ art_summary <- data.frame(
 )
 
 report_art(art_summary, dv = "score")
-#> The ART found a significant main effect of \ConditionID{} on score (\F{1}{19}{5.42}, \p{0.027}, $\eta_{p}^{2}$ = 0.22, 95\% CI: [0.00, 0.50]).
+#> The ART found a significant main effect of \ConditionID{} on score (\F{1}{19}{5.42}, \p{.027}, $\eta_{p}^{2}$ = .22, 95\% CI: [.00, .50], computed on aligned ranks).
 ```
 
 ## Next steps

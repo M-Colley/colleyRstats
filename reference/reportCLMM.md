@@ -108,9 +108,9 @@ if (requireNamespace("ordinal", quietly = TRUE) &&
   reportCLMM(m, dv = "wine rating")
 }
 #> A cumulative link mixed model (logit link) was fitted for wine rating. Model terms were tested with Type III Wald $\chi^2$ tests. Coefficients are reported as odds ratios (OR) and are treatment contrasts against each factor's reference level.
-#> The main effect of \textit{temp} on wine rating was significant ($\chi^2(1) = 26.47$, \pminor{0.001}).
-#> The main effect of \textit{contact} on wine rating was significant ($\chi^2(1) = 12.82$, \pminor{0.001}).
-#> The contrast \textit{warm} vs.\ \textit{cold} of \textit{temp} on wine rating was significant ($OR = 21.39$, 95\% CI $[6.66, 68.71]$, $z = 5.14$, \pminor{0.001}).
-#> The contrast \textit{yes} vs.\ \textit{no} of \textit{contact} on wine rating was significant ($OR = 6.26$, 95\% CI $[2.29, 17.11]$, $z = 3.58$, \pminor{0.001}).
+#> The main effect of \textit{temp} on wine rating was significant ($\chi^2(1) = 26.47$, \pminor{.001}).
+#> The main effect of \textit{contact} on wine rating was significant ($\chi^2(1) = 12.82$, \pminor{.001}).
+#> The contrast \textit{warm} vs.\ \textit{cold} of \textit{temp} on wine rating was significant ($OR = 21.39$, 95\% CI $[6.66, 68.71]$, $z = 5.14$, \pminor{.001}).
+#> The contrast \textit{yes} vs.\ \textit{no} of \textit{contact} on wine rating was significant ($OR = 6.26$, 95\% CI $[2.29, 17.11]$, $z = 3.58$, \pminor{.001}).
 # }
 ```

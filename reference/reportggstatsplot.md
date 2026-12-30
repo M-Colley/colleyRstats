@@ -59,6 +59,22 @@ Invisibly returns the reported sentence(s) as a character vector; the
 text is also emitted via
 [`message()`](https://rdrr.io/r/base/message.html).
 
+## Details
+
+The effect size is followed by its confidence interval. statsExpressions
+returns one-sided intervals (upper bound 1) for eta, omega and epsilon
+squared and Kendall's W; these are never printed as two-sided intervals.
+For an F-based eta or omega squared the two-sided interval is recomputed
+with
+[`effectsize::F_to_omega2()`](https://easystats.github.io/effectsize/reference/F_to_eta2.html)
+/
+[`effectsize::F_to_eta2()`](https://easystats.github.io/effectsize/reference/F_to_eta2.html)
+when that reproduces the reported estimate; otherwise the one-sided
+lower bound is printed and labelled as such. Bootstrap intervals
+(rank-based tests) are not seeded: call
+[`set.seed()`](https://rdrr.io/r/base/Random.html) (or fix the seed when
+making the plot) for reproducibility.
+
 ## Naming
 
 `report_ggstatsplot()` is the spelling used throughout the documentation
@@ -95,6 +111,6 @@ library(dplyr)
 plt <- ggbetweenstats(mtcars, am, mpg)
 
 reportggstatsplot(plt, iv = "am", dv = "mpg")
-#> A Welch Two Sample t-test found a significant effect of \am{} on mpg (t(18.33)=-3.77, \p{0.001}, $g_{Hedges}$ = -1.35). 
+#> A Welch Two Sample t-test found a significant effect of \am{} on mpg (t(18.33)=-3.77, \p{.001}, $g_{Hedges}$ = -1.35, 95\% CI: [-2.17, -0.51]). 
 # }
 ```

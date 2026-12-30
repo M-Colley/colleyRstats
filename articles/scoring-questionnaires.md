@@ -442,14 +442,14 @@ score_reliability(study, "sus", prefix = "sus_")
 #> 1    Usability       8          8 0.08806964 0.2891371             NA
 #> 2 Learnability       2          8 0.73003802        NA      0.7304457
 #> 3          SUS      10          8 0.38154446 0.5230492             NA
-#>   mean_item_cor
-#> 1   0.000716434
-#> 2   0.575355962
-#> 3   0.056951282
+#>   mean_item_cor alpha_ci_low alpha_ci_high omega_ci_low omega_ci_high
+#> 1   0.000716434   -1.3333420     0.7868814           NA            NA
+#> 2   0.575355962   -0.3484356     0.9459526           NA            NA
+#> 3   0.056951282   -0.5436119     0.8544522           NA            NA
 #>                                                                               note
-#> 1                                                                                 
+#> 1                            omega interval not estimated (model did not converge)
 #> 2 two items: report spearman_brown (Eisinga et al., 2013); omega is not identified
-#> 3
+#> 3                            omega interval not estimated (model did not converge)
 ```
 
 Because the reversal has already happened, a negative alpha means a real
@@ -611,9 +611,9 @@ fit$recommendation$recommendation
 #> [1] "Linear Mixed Model (LMM)"
 fit$text
 #> [1] "A linear mixed model was fitted for SUS. Model terms were tested with Type III $F$-tests and coefficients with $t$-tests, using Satterthwaite's degrees of freedom. Coefficients are treatment contrasts against each factor's reference level."
-#> [2] "The main effect of \\textit{condition} on SUS was significant (\\F{2}{22}{65.57}, \\pminor{0.001})."                                                                                                                                            
-#> [3] "The contrast \\textit{baseline} vs.\\ \\textit{ambient} of \\textit{condition} on SUS was significant ($b = 15.42$, 95\\% CI $[10.88, 19.95]$, $t(22) = 7.05$, \\pminor{0.001})."                                                               
-#> [4] "The contrast \\textit{explicit} vs.\\ \\textit{ambient} of \\textit{condition} on SUS was significant ($b = 24.79$, 95\\% CI $[20.26, 29.33]$, $t(22) = 11.34$, \\pminor{0.001})."
+#> [2] "The main effect of \\textit{condition} on SUS was significant (\\F{2}{22}{65.57}, \\pminor{.001})."                                                                                                                                             
+#> [3] "The contrast \\textit{baseline} vs.\\ \\textit{ambient} of \\textit{condition} on SUS was significant ($b = 15.42$, 95\\% CI $[10.88, 19.95]$, $t(22) = 7.05$, \\pminor{.001})."                                                                
+#> [4] "The contrast \\textit{explicit} vs.\\ \\textit{ambient} of \\textit{condition} on SUS was significant ($b = 24.79$, 95\\% CI $[20.26, 29.33]$, $t(22) = 11.34$, \\pminor{.001})."
 ```
 
 The sentence is LaTeX;

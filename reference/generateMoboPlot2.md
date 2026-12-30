@@ -24,7 +24,8 @@ generateMoboPlot2(
   horizontalLinePosY = 0.75,
   horizontalLineDistToText = 0.3,
   fillLabels = NULL,
-  annotationTextSize = 5
+  annotationTextSize = 5,
+  seed = NULL
 )
 
 plot_mobo2(
@@ -40,7 +41,8 @@ plot_mobo2(
   horizontalLinePosY = 0.75,
   horizontalLineDistToText = 0.3,
   fillLabels = NULL,
-  annotationTextSize = 5
+  annotationTextSize = 5,
+  seed = NULL
 )
 ```
 
@@ -117,6 +119,13 @@ plot_mobo2(
   numeric. The font size for embedded text annotations inside the plot
   (e.g., "Sampling", "Optimization" labels, and the regression
   equations). Default is `5.0`.
+
+- seed:
+
+  optional single number making the bootstrap error bars reproducible
+  (see
+  [`generateEffectPlot()`](https://m-colley.github.io/colleyRstats/reference/generateEffectPlot.md));
+  `NULL` (default) leaves them unseeded.
 
 ## Value
 

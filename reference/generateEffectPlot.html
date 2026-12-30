@@ -62,7 +62,8 @@
 <span>  xLabelsOverwrite <span class="op">=</span> <span class="cn">NULL</span>,</span>
 <span>  useLatexMarkup <span class="op">=</span> <span class="cn">FALSE</span>,</span>
 <span>  numberColors <span class="op">=</span> <span class="fu">lifecycle</span><span class="fu">::</span><span class="fu"><a href="https://lifecycle.r-lib.org/reference/deprecated.html" class="external-link">deprecated</a></span><span class="op">(</span><span class="op">)</span>,</span>
-<span>  subject <span class="op">=</span> <span class="cn">NULL</span></span>
+<span>  subject <span class="op">=</span> <span class="cn">NULL</span>,</span>
+<span>  seed <span class="op">=</span> <span class="cn">NULL</span></span>
 <span><span class="op">)</span></span>
 <span></span>
 <span><span class="fu">plot_effect</span><span class="op">(</span></span>
@@ -80,7 +81,8 @@
 <span>  xLabelsOverwrite <span class="op">=</span> <span class="cn">NULL</span>,</span>
 <span>  useLatexMarkup <span class="op">=</span> <span class="cn">FALSE</span>,</span>
 <span>  numberColors <span class="op">=</span> <span class="fu">lifecycle</span><span class="fu">::</span><span class="fu"><a href="https://lifecycle.r-lib.org/reference/deprecated.html" class="external-link">deprecated</a></span><span class="op">(</span><span class="op">)</span>,</span>
-<span>  subject <span class="op">=</span> <span class="cn">NULL</span></span>
+<span>  subject <span class="op">=</span> <span class="cn">NULL</span>,</span>
+<span>  seed <span class="op">=</span> <span class="cn">NULL</span></span>
 <span><span class="op">)</span></span></code></pre></div>
     </div>
 
@@ -150,6 +152,13 @@ colour per group. Passing it warns.</p></dd>
 <dd><p>optional participant-ID column (a string). Give it when
 <code>x</code> and/or <code>fillColourGroup</code> vary within participants, to get
 within-subject error bars (see Details). Default <code>NULL</code>.</p></dd>
+
+
+<dt id="arg-seed">seed<a class="anchor" aria-label="anchor" href="#arg-seed"></a></dt>
+<dd><p>optional single number. The bootstrap error bars
+(<code>subject = NULL</code>) are resampled when the plot is drawn; with a <code>seed</code>
+they are reproducible (via <code><a href="https://withr.r-lib.org/reference/with_seed.html" class="external-link">withr::with_seed()</a></code>, the global random state is
+left untouched). The default <code>NULL</code> keeps them unseeded.</p></dd>
 
 </dl></div>
     <div class="section level2">

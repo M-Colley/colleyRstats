@@ -109,23 +109,23 @@ produced.
 # \donttest{
 project <- file.path(tempdir(), "driving-study")
 use_study_project(project, questionnaires = c("nasa_tlx", "sus"), renv = FALSE)
-#> Creating study project 'driving-study' in /tmp/RtmpkCRHGH/driving-study
-#>   wrote: /tmp/RtmpkCRHGH/driving-study/_targets.R
-#>   wrote: /tmp/RtmpkCRHGH/driving-study/R/read.R
-#>   wrote: /tmp/RtmpkCRHGH/driving-study/R/prepare.R
-#>   wrote: /tmp/RtmpkCRHGH/driving-study/R/analysis.R
-#>   wrote: /tmp/RtmpkCRHGH/driving-study/R/figures.R
-#>   wrote: /tmp/RtmpkCRHGH/driving-study/report/report.qmd
-#>   wrote: /tmp/RtmpkCRHGH/driving-study/README.md
-#>   wrote: /tmp/RtmpkCRHGH/driving-study/.gitignore
-#>   wrote: /tmp/RtmpkCRHGH/driving-study/data-raw/example-study.csv
-#>   wrote: /tmp/RtmpkCRHGH/driving-study/data-raw/README.md
-#>   wrote: /tmp/RtmpkCRHGH/driving-study/paper/generated/README.md
-#>   wrote: /tmp/RtmpkCRHGH/driving-study/output/figures/README.md
-#>   wrote: /tmp/RtmpkCRHGH/driving-study/paper/colleyRstats.sty
+#> Creating study project 'driving-study' in /tmp/Rtmpgb7rGt/driving-study
+#>   wrote: /tmp/Rtmpgb7rGt/driving-study/_targets.R
+#>   wrote: /tmp/Rtmpgb7rGt/driving-study/R/read.R
+#>   wrote: /tmp/Rtmpgb7rGt/driving-study/R/prepare.R
+#>   wrote: /tmp/Rtmpgb7rGt/driving-study/R/analysis.R
+#>   wrote: /tmp/Rtmpgb7rGt/driving-study/R/figures.R
+#>   wrote: /tmp/Rtmpgb7rGt/driving-study/report/report.qmd
+#>   wrote: /tmp/Rtmpgb7rGt/driving-study/README.md
+#>   wrote: /tmp/Rtmpgb7rGt/driving-study/.gitignore
+#>   wrote: /tmp/Rtmpgb7rGt/driving-study/data-raw/example-study.csv
+#>   wrote: /tmp/Rtmpgb7rGt/driving-study/data-raw/README.md
+#>   wrote: /tmp/Rtmpgb7rGt/driving-study/paper/generated/README.md
+#>   wrote: /tmp/Rtmpgb7rGt/driving-study/output/figures/README.md
+#>   wrote: /tmp/Rtmpgb7rGt/driving-study/paper/colleyRstats.sty
 #> 
 #> Done. Next:
-#>   1. setwd("/tmp/RtmpkCRHGH/driving-study")
+#>   1. setwd("/tmp/Rtmpgb7rGt/driving-study")
 #>   2. targets::tar_make()            # runs end to end on the example data
 #>   3. replace data-raw/example-study.csv with yours, then edit R/read.R
 #>   4. targets::tar_visnetwork()      # see what is out of date

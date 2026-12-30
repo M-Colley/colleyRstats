@@ -56,7 +56,8 @@
 <span>  legendPos <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="fl">0.65</span>, <span class="fl">0.85</span><span class="op">)</span>,</span>
 <span>  numberSamplingSteps <span class="op">=</span> <span class="fl">5</span>,</span>
 <span>  labelPosFormulaY <span class="op">=</span> <span class="st">"top"</span>,</span>
-<span>  verticalLinePosY <span class="op">=</span> <span class="fl">0.75</span></span>
+<span>  verticalLinePosY <span class="op">=</span> <span class="fl">0.75</span>,</span>
+<span>  seed <span class="op">=</span> <span class="cn">NULL</span></span>
 <span><span class="op">)</span></span>
 <span></span>
 <span><span class="fu">plot_mobo</span><span class="op">(</span></span>
@@ -68,7 +69,8 @@
 <span>  legendPos <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="fl">0.65</span>, <span class="fl">0.85</span><span class="op">)</span>,</span>
 <span>  numberSamplingSteps <span class="op">=</span> <span class="fl">5</span>,</span>
 <span>  labelPosFormulaY <span class="op">=</span> <span class="st">"top"</span>,</span>
-<span>  verticalLinePosY <span class="op">=</span> <span class="fl">0.75</span></span>
+<span>  verticalLinePosY <span class="op">=</span> <span class="fl">0.75</span>,</span>
+<span>  seed <span class="op">=</span> <span class="cn">NULL</span></span>
 <span><span class="op">)</span></span></code></pre></div>
     </div>
 
@@ -110,6 +112,10 @@
 
 <dt id="arg-verticallineposy">verticalLinePosY<a class="anchor" aria-label="anchor" href="#arg-verticallineposy"></a></dt>
 <dd><p>A numeric value of the y-coordinate where the "sampling" and "optimization" line should be drawn.</p></dd>
+
+
+<dt id="arg-seed">seed<a class="anchor" aria-label="anchor" href="#arg-seed"></a></dt>
+<dd><p>optional single number making the bootstrap error bars reproducible (see <code><a href="generateEffectPlot.html">generateEffectPlot()</a></code>); <code>NULL</code> (default) leaves them unseeded.</p></dd>
 
 </dl></div>
     <div class="section level2">

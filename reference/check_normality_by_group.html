@@ -107,9 +107,11 @@ single test).</p></dd>
 out for lacking a condition.</p></dd>
 
 
-</dl><p>For a group with more than 5000 values, Shapiro-Wilk is computed on a
-random sample of 5000 (a warning is emitted), so the result is only
-reproducible with a seed set beforehand.</p>
+</dl><p>For a group with more than 5000 values (the limit of
+<code><a href="https://rdrr.io/r/stats/shapiro.test.html" class="external-link">stats::shapiro.test()</a></code>), Shapiro-Wilk is computed on 5000 evenly spaced
+values in data order (a warning is emitted). The subset is deterministic,
+so the result is reproducible without a seed (until 0.3.2 it was a
+random sample).</p>
     </div>
     <div class="section level2">
     <h2 id="details">Details<a class="anchor" aria-label="anchor" href="#details"></a></h2>

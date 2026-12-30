@@ -63,7 +63,8 @@ Appropriate if you use https://github.com/Pascal-Jansen/Bayesian-Optimization-fo
 <span>  horizontalLinePosY <span class="op">=</span> <span class="fl">0.75</span>,</span>
 <span>  horizontalLineDistToText <span class="op">=</span> <span class="fl">0.3</span>,</span>
 <span>  fillLabels <span class="op">=</span> <span class="cn">NULL</span>,</span>
-<span>  annotationTextSize <span class="op">=</span> <span class="fl">5</span></span>
+<span>  annotationTextSize <span class="op">=</span> <span class="fl">5</span>,</span>
+<span>  seed <span class="op">=</span> <span class="cn">NULL</span></span>
 <span><span class="op">)</span></span>
 <span></span>
 <span><span class="fu">plot_mobo2</span><span class="op">(</span></span>
@@ -79,7 +80,8 @@ Appropriate if you use https://github.com/Pascal-Jansen/Bayesian-Optimization-fo
 <span>  horizontalLinePosY <span class="op">=</span> <span class="fl">0.75</span>,</span>
 <span>  horizontalLineDistToText <span class="op">=</span> <span class="fl">0.3</span>,</span>
 <span>  fillLabels <span class="op">=</span> <span class="cn">NULL</span>,</span>
-<span>  annotationTextSize <span class="op">=</span> <span class="fl">5</span></span>
+<span>  annotationTextSize <span class="op">=</span> <span class="fl">5</span>,</span>
+<span>  seed <span class="op">=</span> <span class="cn">NULL</span></span>
 <span><span class="op">)</span></span></code></pre></div>
     </div>
 
@@ -137,6 +139,10 @@ Appropriate if you use https://github.com/Pascal-Jansen/Bayesian-Optimization-fo
 
 <dt id="arg-annotationtextsize">annotationTextSize<a class="anchor" aria-label="anchor" href="#arg-annotationtextsize"></a></dt>
 <dd><p>numeric. The font size for embedded text annotations inside the plot (e.g., "Sampling", "Optimization" labels, and the regression equations). Default is <code>5.0</code>.</p></dd>
+
+
+<dt id="arg-seed">seed<a class="anchor" aria-label="anchor" href="#arg-seed"></a></dt>
+<dd><p>optional single number making the bootstrap error bars reproducible (see <code><a href="generateEffectPlot.html">generateEffectPlot()</a></code>); <code>NULL</code> (default) leaves them unseeded.</p></dd>
 
 </dl></div>
     <div class="section level2">

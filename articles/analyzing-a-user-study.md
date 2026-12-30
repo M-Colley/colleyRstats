@@ -67,10 +67,11 @@ res <- analyze_and_report(
   design = "within", subject = "Participant",
   ylab = "Mental Demand (TLX)"
 )
-#> A Shapiro--Wilk test on the residuals of the additive model with participant and ConditionID as factors ($n = 72$) indicated no significant deviation from normality ($W = 0.98$, $p = 0.245$); therefore, parametric tests were used.
-#> An ANOVA estimation for factorial designs using 'afex' found a significant effect of \ConditionID{} on tlx\_mental (\F{1.92}{44.2}{5.75}, \p{0.007}, $\omega_{p}^{2}$ = 0.11).
-#> A Student's t post-hoc test (Holm-adjusted) found that Baseline was significantly higher (\m{54.92}, \sd{11.10}) in terms of tlx\_mental compared to HUD (\m{45.88}, \sd{9.76}; \padj{0.033}).
-#> A Student's t post-hoc test (Holm-adjusted) found that Baseline was significantly higher (\m{54.92}, \sd{11.10}) in terms of tlx\_mental compared to LED (\m{45.21}, \sd{12.51}; \padj{0.015}).
+#> A Shapiro--Wilk test on the residuals of the additive model with participant and ConditionID as factors ($n = 72$) indicated no significant deviation from normality ($W = .98$, $p = .245$); therefore, parametric tests were used.
+#> An ANOVA estimation for factorial designs using 'afex' found a significant effect of \ConditionID{} on tlx\_mental (\F{1.92}{44.2}{5.75}, \p{.007}, $\omega_{p}^{2}$ = .11, lower bound of the one-sided 95\% CI: .00).
+#> A Student's t post-hoc test (Holm-adjusted) found that Baseline was significantly higher (\m{54.92}, \sd{11.10}) in terms of tlx\_mental compared to HUD (\m{45.88}, \sd{9.76}; \padj{.033}).
+#> A Student's t post-hoc test (Holm-adjusted) found that Baseline was significantly higher (\m{54.92}, \sd{11.10}) in terms of tlx\_mental compared to LED (\m{45.21}, \sd{12.51}; \padj{.015}).
+#> A Student's t post-hoc test (Holm-adjusted) found no significant difference for tlx\_mental between HUD (\m{45.88}, \sd{9.76}) and LED (\m{45.21}, \sd{12.51}; \padj{.823}).
 ```
 
 The result carries everything separately, so you can place the pieces
@@ -86,12 +87,13 @@ res$plot
 ``` r
 
 res$methods  # for the Methods section
-#> [1] "A Shapiro--Wilk test on the residuals of the additive model with participant and ConditionID as factors ($n = 72$) indicated no significant deviation from normality ($W = 0.98$, $p = 0.245$); therefore, parametric tests were used."
+#> [1] "A Shapiro--Wilk test on the residuals of the additive model with participant and ConditionID as factors ($n = 72$) indicated no significant deviation from normality ($W = .98$, $p = .245$); therefore, parametric tests were used."
 res$text     # the omnibus result
-#> [1] "An ANOVA estimation for factorial designs using 'afex' found a significant effect of \\ConditionID{} on tlx\\_mental (\\F{1.92}{44.2}{5.75}, \\p{0.007}, $\\omega_{p}^{2}$ = 0.11). "
+#> [1] "An ANOVA estimation for factorial designs using 'afex' found a significant effect of \\ConditionID{} on tlx\\_mental (\\F{1.92}{44.2}{5.75}, \\p{.007}, $\\omega_{p}^{2}$ = .11, lower bound of the one-sided 95\\% CI: .00). "
 res$posthoc  # significant pairwise comparisons (NULL for 2 groups)
-#> [1] "A Student's t post-hoc test (Holm-adjusted) found that Baseline was significantly higher (\\m{54.92}, \\sd{11.10}) in terms of tlx\\_mental compared to HUD (\\m{45.88}, \\sd{9.76}; \\padj{0.033}). " 
-#> [2] "A Student's t post-hoc test (Holm-adjusted) found that Baseline was significantly higher (\\m{54.92}, \\sd{11.10}) in terms of tlx\\_mental compared to LED (\\m{45.21}, \\sd{12.51}; \\padj{0.015}). "
+#> [1] "A Student's t post-hoc test (Holm-adjusted) found that Baseline was significantly higher (\\m{54.92}, \\sd{11.10}) in terms of tlx\\_mental compared to HUD (\\m{45.88}, \\sd{9.76}; \\padj{.033}). " 
+#> [2] "A Student's t post-hoc test (Holm-adjusted) found that Baseline was significantly higher (\\m{54.92}, \\sd{11.10}) in terms of tlx\\_mental compared to LED (\\m{45.21}, \\sd{12.51}; \\padj{.015}). "
+#> [3] "A Student's t post-hoc test (Holm-adjusted) found no significant difference for tlx\\_mental between HUD (\\m{45.88}, \\sd{9.76}) and LED (\\m{45.21}, \\sd{12.51}; \\padj{.823}). "
 ```
 
 For a whole questionnaire battery,
@@ -108,13 +110,16 @@ battery <- report_all(
   design = "within", subject = "Participant",
   labels = c(tlx_mental = "Mental Demand", trust = "Trust")
 )
-#> A Shapiro--Wilk test on the residuals of the additive model with participant and ConditionID as factors ($n = 72$) indicated no significant deviation from normality ($W = 0.98$, $p = 0.245$); therefore, parametric tests were used.
-#> An ANOVA estimation for factorial designs using 'afex' found a significant effect of \ConditionID{} on tlx\_mental (\F{1.92}{44.2}{5.75}, \p{0.007}, $\omega_{p}^{2}$ = 0.11).
-#> A Student's t post-hoc test (Holm-adjusted) found that Baseline was significantly higher (\m{54.92}, \sd{11.10}) in terms of tlx\_mental compared to HUD (\m{45.88}, \sd{9.76}; \padj{0.033}).
-#> A Student's t post-hoc test (Holm-adjusted) found that Baseline was significantly higher (\m{54.92}, \sd{11.10}) in terms of tlx\_mental compared to LED (\m{45.21}, \sd{12.51}; \padj{0.015}).
-#> A Shapiro--Wilk test on the residuals of the additive model with participant and ConditionID as factors ($n = 72$) indicated no significant deviation from normality ($W = 0.97$, $p = 0.089$); therefore, parametric tests were used.
-#> An ANOVA estimation for factorial designs using 'afex' found a significant effect of \ConditionID{} on trust (\F{1.77}{40.77}{7.37}, \p{0.003}, $\omega_{p}^{2}$ = 0.14).
-#> A Student's t post-hoc test (Holm-adjusted) found that LED was significantly higher (\m{4.46}, \sd{0.78}) in terms of trust compared to Baseline (\m{3.42}, \sd{1.10}; \padj{0.002}).
+#> A Shapiro--Wilk test on the residuals of the additive model with participant and ConditionID as factors ($n = 72$) indicated no significant deviation from normality ($W = .98$, $p = .245$); therefore, parametric tests were used.
+#> An ANOVA estimation for factorial designs using 'afex' found a significant effect of \ConditionID{} on tlx\_mental (\F{1.92}{44.2}{5.75}, \p{.007}, $\omega_{p}^{2}$ = .11, lower bound of the one-sided 95\% CI: .00).
+#> A Student's t post-hoc test (Holm-adjusted) found that Baseline was significantly higher (\m{54.92}, \sd{11.10}) in terms of tlx\_mental compared to HUD (\m{45.88}, \sd{9.76}; \padj{.033}).
+#> A Student's t post-hoc test (Holm-adjusted) found that Baseline was significantly higher (\m{54.92}, \sd{11.10}) in terms of tlx\_mental compared to LED (\m{45.21}, \sd{12.51}; \padj{.015}).
+#> A Student's t post-hoc test (Holm-adjusted) found no significant difference for tlx\_mental between HUD (\m{45.88}, \sd{9.76}) and LED (\m{45.21}, \sd{12.51}; \padj{.823}).
+#> A Shapiro--Wilk test on the residuals of the additive model with participant and ConditionID as factors ($n = 72$) indicated no significant deviation from normality ($W = .97$, $p = .089$); therefore, parametric tests were used.
+#> An ANOVA estimation for factorial designs using 'afex' found a significant effect of \ConditionID{} on trust (\F{1.77}{40.77}{7.37}, \p{.003}, $\omega_{p}^{2}$ = .14, lower bound of the one-sided 95\% CI: .01).
+#> A Student's t post-hoc test (Holm-adjusted) found no significant difference for trust between Baseline (\m{3.42}, \sd{1.10}) and HUD (\m{4.12}, \sd{1.08}; \padj{.075}).
+#> A Student's t post-hoc test (Holm-adjusted) found that LED was significantly higher (\m{4.46}, \sd{0.78}) in terms of trust compared to Baseline (\m{3.42}, \sd{1.10}; \padj{.002}).
+#> A Student's t post-hoc test (Holm-adjusted) found no significant difference for trust between HUD (\m{4.12}, \sd{1.08}) and LED (\m{4.46}, \sd{0.78}; \padj{.175}).
 battery$summary
 #>           dv                                              method statistic
 #> 1 tlx_mental ANOVA estimation for factorial designs using 'afex'  5.754671
@@ -158,7 +163,7 @@ choice of test:
 ``` r
 
 assumption_methods_text(main_df, x = "ConditionID", y = "tlx_mental", subject = "Participant")
-#> A Shapiro--Wilk test on the residuals of the additive model with participant and ConditionID as factors ($n = 72$) indicated no significant deviation from normality ($W = 0.98$, $p = 0.245$); therefore, parametric tests were used.
+#> A Shapiro--Wilk test on the residuals of the additive model with participant and ConditionID as factors ($n = 72$) indicated no significant deviation from normality ($W = .98$, $p = .245$); therefore, parametric tests were used.
 ```
 
 ### 2. Plot with automatic test selection
@@ -204,7 +209,7 @@ m <- ARTool::art(
   data = main_df
 )
 reportART(anova(m), dv = "mental demand")
-#> The ART found a significant main effect of \ConditionID{} on mental demand (\F{2}{46}{5.56}, \p{0.007}, $\eta_{p}^{2}$ = 0.19, 95\% CI: [0.02, 0.38]).
+#> The ART found a significant main effect of \ConditionID{} on mental demand (\F{2}{46}{5.56}, \p{.007}, $\eta_{p}^{2}$ = .19, 95\% CI: [.02, .38], computed on aligned ranks).
 ```
 
 ``` r
@@ -215,7 +220,8 @@ reportArtCon(
   data = main_df, iv = "ConditionID", dv = "tlx_mental",
   paired = TRUE, id = "Participant"
 )
-#> An ART-C post-hoc test (Holm-adjusted) found that tlx\_mental for the \ConditionID{} Baseline was significantly higher (\mdn{56.00}, \iqr{12.75}) than for HUD (\mdn{46.50}, \iqr{11.75}; \padj{0.016}, \rankbiserial{0.54}) and LED (\mdn{47.00}, \iqr{12.50}; \padj{0.016}, \rankbiserial{0.64}).
+#> An ART-C post-hoc test (Holm-adjusted) found no significant difference for tlx\_mental between HUD (\mdn{46.50}, \iqr{11.75}) and LED (\mdn{47.00}, \iqr{12.50}; \padj{.948}, \rankbiserial{.07}, 95\% CI: [-.37, .48]).
+#> An ART-C post-hoc test (Holm-adjusted) found that tlx\_mental for the \ConditionID{} Baseline was significantly higher (\mdn{56.00}, \iqr{12.75}) than for HUD (\mdn{46.50}, \iqr{11.75}; \padj{.016}, \rankbiserial{.54}, 95\% CI: [.15, .79]) and LED (\mdn{47.00}, \iqr{12.50}; \padj{.016}, \rankbiserial{.64}, 95\% CI: [.29, .84]).
 ```
 
 ### 4. Descriptives
@@ -241,7 +247,7 @@ full-width 7 in):
 
 fig_path <- file.path(tempdir(), "tlx-mental.pdf")
 save_paper_figure(res$plot, fig_path, columns = 2)
-#> Saved figure to '/tmp/RtmpUnkL9r/tlx-mental.pdf' (7 x 4.66666666666667 in, base font 9 pt).
+#> Saved figure to '/tmp/RtmpyaogYi/tlx-mental.pdf' (7 x 4.66666666666667 in, base font 9 pt).
 ```
 
 The LaTeX macros used by the reporters (`\F`, `\p`, `\m`, …) are defined

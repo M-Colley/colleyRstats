@@ -85,10 +85,10 @@ needed).
 set.seed(1)
 d <- data.frame(g = rep(c("A", "B"), each = 20), v = rnorm(40))
 assumption_methods_text(d, x = "g", y = "v")
-#> Shapiro--Wilk tests in each of the 2 groups of g (Holm-corrected for 2 tests) indicated no significant deviation from normality (smallest $p$: $W = 0.95$, $p_{\mathrm{Holm}} = 0.625$ for group A); therefore, parametric tests were used.
+#> Shapiro--Wilk tests in each of the 2 groups of g (Holm-corrected for 2 tests) indicated no significant deviation from normality (smallest $p$: $W = .95$, $p_{\mathrm{Holm}} = .625$ for group A); therefore, parametric tests were used.
 
 # within subjects: the paired differences are tested
 d$id <- rep(1:20, times = 2)
 assumption_methods_text(d, x = "g", y = "v", subject = "id")
-#> A Shapiro--Wilk test on the within-participant differences between the two levels of g ($n = 20$) indicated no significant deviation from normality ($W = 0.95$, $p = 0.408$); therefore, parametric tests were used.
+#> A Shapiro--Wilk test on the within-participant differences between the two levels of g ($n = 20$) indicated no significant deviation from normality ($W = .95$, $p = .408$); therefore, parametric tests were used.
 ```

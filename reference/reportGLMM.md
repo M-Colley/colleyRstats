@@ -137,7 +137,7 @@ if (requireNamespace("lme4", quietly = TRUE) &&
   reportGLMM(m, dv = "reaction time")
 }
 #> A linear mixed model was fitted for reaction time. Model terms were tested with Type III $F$-tests and coefficients with $t$-tests, using Satterthwaite's degrees of freedom. Coefficients are treatment contrasts against each factor's reference level.
-#> The main effect of \textit{Days} on reaction time was significant (\F{1}{161}{169.40}, \pminor{0.001}).
-#> The slope of \textit{Days} on reaction time was significant ($b = 10.47$, 95\% CI $[8.88, 12.06]$, $t(161) = 13.02$, \pminor{0.001}).
+#> The main effect of \textit{Days} on reaction time was significant (\F{1}{161}{169.40}, \pminor{.001}).
+#> The slope of \textit{Days} on reaction time was significant ($b = 10.47$, 95\% CI $[8.88, 12.06]$, $t(161) = 13.02$, \pminor{.001}).
 # }
 ```

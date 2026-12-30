@@ -116,6 +116,17 @@ so a manuscript can <code>\input{}</code> it</p></dd>
 the text is also emitted via <code><a href="https://rdrr.io/r/base/message.html" class="external-link">message()</a></code>.</p>
     </div>
     <div class="section level2">
+    <h2 id="details">Details<a class="anchor" aria-label="anchor" href="#details"></a></h2>
+    <p>The effect size is followed by its confidence interval. statsExpressions
+returns one-sided intervals (upper bound 1) for eta, omega and epsilon
+squared and Kendall's W; these are never printed as two-sided intervals. For
+an F-based eta or omega squared the two-sided interval is recomputed with
+<code><a href="https://easystats.github.io/effectsize/reference/F_to_eta2.html" class="external-link">effectsize::F_to_omega2()</a></code> / <code><a href="https://easystats.github.io/effectsize/reference/F_to_eta2.html" class="external-link">effectsize::F_to_eta2()</a></code> when that reproduces
+the reported estimate; otherwise the one-sided lower bound is printed and
+labelled as such. Bootstrap intervals (rank-based tests) are not seeded:
+call <code><a href="https://rdrr.io/r/base/Random.html" class="external-link">set.seed()</a></code> (or fix the seed when making the plot) for reproducibility.</p>
+    </div>
+    <div class="section level2">
     <h2 id="naming">Naming<a class="anchor" aria-label="anchor" href="#naming"></a></h2>
 
 
@@ -152,7 +163,7 @@ for removal, and existing scripts keep working unchanged.</p>
 <span class="r-in"><span><span class="va">plt</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://www.indrapatil.com/ggstatsplot/reference/ggbetweenstats.html" class="external-link">ggbetweenstats</a></span><span class="op">(</span><span class="va">mtcars</span>, <span class="va">am</span>, <span class="va">mpg</span><span class="op">)</span></span></span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="fu">reportggstatsplot</span><span class="op">(</span><span class="va">plt</span>, iv <span class="op">=</span> <span class="st">"am"</span>, dv <span class="op">=</span> <span class="st">"mpg"</span><span class="op">)</span></span></span>
-<span class="r-msg co"><span class="r-pr">#&gt;</span> A Welch Two Sample t-test found a significant effect of \am{} on mpg (t(18.33)=-3.77, \p{0.001}, $g_{Hedges}$ = -1.35). </span>
+<span class="r-msg co"><span class="r-pr">#&gt;</span> A Welch Two Sample t-test found a significant effect of \am{} on mpg (t(18.33)=-3.77, \p{.001}, $g_{Hedges}$ = -1.35, 95\% CI: [-2.17, -0.51]). </span>
 <span class="r-in"><span><span class="co"># }</span></span></span>
 </code></pre></div>
     </div>

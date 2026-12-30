@@ -21,7 +21,8 @@ generateEffectPlot(
   xLabelsOverwrite = NULL,
   useLatexMarkup = FALSE,
   numberColors = lifecycle::deprecated(),
-  subject = NULL
+  subject = NULL,
+  seed = NULL
 )
 
 plot_effect(
@@ -39,7 +40,8 @@ plot_effect(
   xLabelsOverwrite = NULL,
   useLatexMarkup = FALSE,
   numberColors = lifecycle::deprecated(),
-  subject = NULL
+  subject = NULL,
+  seed = NULL
 )
 ```
 
@@ -108,6 +110,15 @@ plot_effect(
   optional participant-ID column (a string). Give it when `x` and/or
   `fillColourGroup` vary within participants, to get within-subject
   error bars (see Details). Default `NULL`.
+
+- seed:
+
+  optional single number. The bootstrap error bars (`subject = NULL`)
+  are resampled when the plot is drawn; with a `seed` they are
+  reproducible (via
+  [`withr::with_seed()`](https://withr.r-lib.org/reference/with_seed.html),
+  the global random state is left untouched). The default `NULL` keeps
+  them unseeded.
 
 ## Value
 

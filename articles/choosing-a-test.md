@@ -198,9 +198,9 @@ ratios (the multiplicative change in the odds of a higher rating):
 m_clmm <- ordinal::clmm(rating ~ cond + (1 | id), data = d)
 reportCLMM(m_clmm, dv = "rating")
 #> A cumulative link mixed model (logit link) was fitted for rating. Model terms were tested with Type III Wald $\chi^2$ tests. Coefficients are reported as odds ratios (OR) and are treatment contrasts against each factor's reference level.
-#> The main effect of \textit{cond} on rating was significant ($\chi^2(2) = 30.60$, \pminor{0.001}).
-#> The contrast \textit{B} vs.\ \textit{A} of \textit{cond} on rating was significant ($OR = 309.89$, 95\% CI $[26.21, 3664.28]$, $z = 4.55$, \pminor{0.001}).
-#> The contrast \textit{C} vs.\ \textit{A} of \textit{cond} on rating was significant ($OR = 10085.81$, 95\% CI $[384.33, 264679.23]$, $z = 5.53$, \pminor{0.001}).
+#> The main effect of \textit{cond} on rating was significant ($\chi^2(2) = 30.60$, \pminor{.001}).
+#> The contrast \textit{B} vs.\ \textit{A} of \textit{cond} on rating was significant ($OR = 309.89$, 95\% CI $[26.21, 3664.28]$, $z = 4.55$, \pminor{.001}).
+#> The contrast \textit{C} vs.\ \textit{A} of \textit{cond} on rating was significant ($OR = 10085.81$, 95\% CI $[384.33, 264679.23]$, $z = 5.53$, \pminor{.001}).
 ```
 
 For the **binary** recommendation, fit the binomial GLMM and report it
@@ -215,9 +215,9 @@ m_glmm <- lme4::glmer(correct ~ cond + (1 | id), data = d, family = binomial)
 #> boundary (singular) fit: see help('isSingular')
 reportGLMM(m_glmm, dv = "accuracy")
 #> A generalized linear mixed model (binomial family, logit link) was fitted for accuracy. Model terms were tested with Type III Wald $\chi^2$ tests. Coefficients are reported as odds ratios (OR) and are treatment contrasts against each factor's reference level.
-#> The main effect of \textit{cond} on accuracy was significant ($\chi^2(2) = 9.44$, \p{0.009}).
-#> The contrast \textit{B} vs.\ \textit{A} of \textit{cond} on accuracy was not significant ($OR = 2.80$, 95\% CI $[0.87, 9.06]$, $z = 1.72$, \p{0.086}).
-#> The contrast \textit{C} vs.\ \textit{A} of \textit{cond} on accuracy was significant ($OR = 7.60$, 95\% CI $[2.07, 27.89]$, $z = 3.06$, \p{0.002}).
+#> The main effect of \textit{cond} on accuracy was significant ($\chi^2(2) = 9.44$, \p{.009}).
+#> The contrast \textit{B} vs.\ \textit{A} of \textit{cond} on accuracy was not significant ($OR = 2.80$, 95\% CI $[0.87, 9.06]$, $z = 1.72$, \p{.086}).
+#> The contrast \textit{C} vs.\ \textit{A} of \textit{cond} on accuracy was significant ($OR = 7.60$, 95\% CI $[2.07, 27.89]$, $z = 3.06$, \p{.002}).
 ```
 
 [`reportGLMM()`](https://m-colley.github.io/colleyRstats/reference/reportGLMM.md)
@@ -232,9 +232,9 @@ m_lmm <- lme4::lmer(score ~ cond + (1 | id), data = d)
 #> boundary (singular) fit: see help('isSingular')
 reportGLMM(m_lmm, dv = "score")
 #> A linear mixed model was fitted for score. Model terms were tested with Type III $F$-tests and coefficients with $t$-tests, using Satterthwaite's degrees of freedom. Coefficients are treatment contrasts against each factor's reference level.
-#> The main effect of \textit{cond} on score was significant (\F{2}{69}{34.03}, \pminor{0.001}).
-#> The contrast \textit{B} vs.\ \textit{A} of \textit{cond} on score was significant ($b = 1.28$, 95\% CI $[0.74, 1.81]$, $t(69) = 4.77$, \pminor{0.001}).
-#> The contrast \textit{C} vs.\ \textit{A} of \textit{cond} on score was significant ($b = 2.20$, 95\% CI $[1.67, 2.73]$, $t(69) = 8.21$, \pminor{0.001}).
+#> The main effect of \textit{cond} on score was significant (\F{2}{69}{34.03}, \pminor{.001}).
+#> The contrast \textit{B} vs.\ \textit{A} of \textit{cond} on score was significant ($b = 1.28$, 95\% CI $[0.74, 1.81]$, $t(69) = 4.77$, \pminor{.001}).
+#> The contrast \textit{C} vs.\ \textit{A} of \textit{cond} on score was significant ($b = 2.20$, 95\% CI $[1.67, 2.73]$, $t(69) = 8.21$, \pminor{.001}).
 ```
 
 Both reporters return the sentences invisibly (and emit them via

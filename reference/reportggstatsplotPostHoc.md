@@ -15,7 +15,8 @@ reportggstatsplotPostHoc(
   label_mappings = NULL,
   sink_to = NULL,
   descriptives = c("auto", "mean", "median", "trimmed"),
-  subject = NULL
+  subject = NULL,
+  only_significant = FALSE
 )
 
 report_ggstatsplot_posthoc(
@@ -26,7 +27,8 @@ report_ggstatsplot_posthoc(
   label_mappings = NULL,
   sink_to = NULL,
   descriptives = c("auto", "mean", "median", "trimmed"),
-  subject = NULL
+  subject = NULL,
+  only_significant = FALSE
 )
 ```
 
@@ -75,6 +77,12 @@ report_ggstatsplot_posthoc(
   plot. When given, the descriptives and any direction statistic are
   computed only from participants observed in every level of `iv`, one
   row per participant and level.
+
+- only_significant:
+
+  if `FALSE` (default) non-significant comparisons are reported too, one
+  sentence each with the statistics; `TRUE` reports significant
+  comparisons only (the behaviour up to version 0.3.2).
 
 ## Value
 
@@ -165,8 +173,8 @@ reportggstatsplotPostHoc(
   dv = "mpg",
   label_mappings = list("4" = "four cylinders")
 )
-#> A Games-Howell post-hoc test (Holm-adjusted) found that four cylinders was significantly higher (\m{26.66}, \sd{4.51}) in terms of mpg compared to 6 (\m{19.74}, \sd{1.45}; \padj{0.001}). 
-#> A Games-Howell post-hoc test (Holm-adjusted) found that four cylinders was significantly higher (\m{26.66}, \sd{4.51}) in terms of mpg compared to 8 (\m{15.10}, \sd{2.56}; \padjminor{0.001}). 
-#> A Games-Howell post-hoc test (Holm-adjusted) found that 6 was significantly higher (\m{19.74}, \sd{1.45}) in terms of mpg compared to 8 (\m{15.10}, \sd{2.56}; \padjminor{0.001}). 
+#> A Games-Howell post-hoc test (Holm-adjusted) found that four cylinders was significantly higher (\m{26.66}, \sd{4.51}) in terms of mpg compared to 6 (\m{19.74}, \sd{1.45}; \padj{.001}). 
+#> A Games-Howell post-hoc test (Holm-adjusted) found that four cylinders was significantly higher (\m{26.66}, \sd{4.51}) in terms of mpg compared to 8 (\m{15.10}, \sd{2.56}; \padjminor{.001}). 
+#> A Games-Howell post-hoc test (Holm-adjusted) found that 6 was significantly higher (\m{19.74}, \sd{1.45}) in terms of mpg compared to 8 (\m{15.10}, \sd{2.56}; \padjminor{.001}). 
 # }
 ```

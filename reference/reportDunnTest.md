@@ -1,6 +1,6 @@
 # Report dunnTest as text
 
-Reports the significant comparisons of an
+Reports the comparisons of an
 [`FSA::dunnTest()`](https://fishr-core-team.github.io/FSA/reference/dunnTest.html)
 result as sentences such as "A Dunn post-hoc test (Holm-adjusted) found
 that ... for the Species virginica was significantly higher (Mdn=...,
@@ -18,7 +18,9 @@ reportDunnTest(
   iv = "testiv",
   dv = "testdv",
   sink_to = NULL,
-  descriptives = c("auto", "mean", "median", "trimmed")
+  descriptives = c("auto", "mean", "median", "trimmed"),
+  only_significant = FALSE,
+  subject = NULL
 )
 
 report_dunn_test(
@@ -27,7 +29,9 @@ report_dunn_test(
   iv = "testiv",
   dv = "testdv",
   sink_to = NULL,
-  descriptives = c("auto", "mean", "median", "trimmed")
+  descriptives = c("auto", "mean", "median", "trimmed"),
+  only_significant = FALSE,
+  subject = NULL
 )
 ```
 
@@ -60,6 +64,20 @@ report_dunn_test(
   median and IQR for this rank-based test), `"mean"`, `"median"` or
   `"trimmed"` (20% trimmed mean and 20% winsorized SD).
 
+- only_significant:
+
+  if `FALSE` (default) non-significant comparisons are reported too, one
+  sentence each with the statistics; `TRUE` restores the earlier
+  behaviour of reporting significant comparisons only.
+
+- subject:
+
+  optional name of the participant column. If a subject appears in more
+  than one level of `iv`, the groups are not independent and the
+  function stops; use a Durbin-Conover test after a Friedman test
+  ([`PMCMRplus::frdAllPairsConoverTest()`](https://rdrr.io/pkg/PMCMRplus/man/frdAllPairsConoverTest.html))
+  or paired Wilcoxon tests with Holm adjustment instead.
+
 ## Value
 
 Invisibly returns the reported sentence(s) as a character vector; the
@@ -85,6 +103,11 @@ Required commands in LaTeX (all part of
 [`latex_preamble()`](https://m-colley.github.io/colleyRstats/reference/latex_preamble.md)):
 `\padj`, `\padjminor`, `\p`, `\pminor`, `\mdn`, `\iqr`, `\m`, `\sd` and
 `\newcommand{\rankbiserial}[1]{$r_{rb} = #1$}`.
+
+The rank-biserial correlation is printed with its two-sided 95%
+confidence interval. Dunn's test assumes independent groups; pass
+`subject` to have the function stop when a subject occurs in more than
+one level of `iv`.
 
 ## Naming
 
@@ -137,7 +160,7 @@ if (requireNamespace("FSA", quietly = TRUE)) {
 #> 
 #> FWER = 0.05
 #> Reject Ho if adjusted p ≤ FWER with stopping rule, where (unadjusted) p = Pr(|Z| ≥ |z|)
-#> A Dunn post-hoc test (Holm-adjusted) found that Sepal.Length for the \Species{} versicolor was significantly higher (\mdn{5.90}, \iqr{0.70}) than for setosa (\mdn{5.00}, \iqr{0.40}; \padjminor{0.001}, \rankbiserial{0.87}). 
-#> A Dunn post-hoc test (Holm-adjusted) found that Sepal.Length for the \Species{} virginica was significantly higher (\mdn{6.50}, \iqr{0.67}) than for setosa (\mdn{5.00}, \iqr{0.40}; \padjminor{0.001}, \rankbiserial{0.97}) and versicolor (\mdn{5.90}, \iqr{0.70}; \padjminor{0.001}, \rankbiserial{0.58}). 
+#> A Dunn post-hoc test (Holm-adjusted) found that Sepal.Length for the \Species{} versicolor was significantly higher (\mdn{5.90}, \iqr{0.70}) than for setosa (\mdn{5.00}, \iqr{0.40}; \padjminor{.001}, \rankbiserial{.87}, 95\% CI: [.80, .91]). 
+#> A Dunn post-hoc test (Holm-adjusted) found that Sepal.Length for the \Species{} virginica was significantly higher (\mdn{6.50}, \iqr{0.67}) than for setosa (\mdn{5.00}, \iqr{0.40}; \padjminor{.001}, \rankbiserial{.97}, 95\% CI: [.95, .98]) and versicolor (\mdn{5.90}, \iqr{0.70}; \padjminor{.001}, \rankbiserial{.58}, 95\% CI: [.41, .71]). 
 # }
 ```

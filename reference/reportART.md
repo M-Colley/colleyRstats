@@ -1,4 +1,4 @@
-# Generate the Latex-text based on the ARTool (see <https://github.com/mjskay/ARTool>). The ART result must be piped into an anova(). Only significant main and interaction effects are reported. P-values are rounded for the third digit. Each effect is accompanied by its partial eta squared, derived from the F statistic and its degrees of freedom with [`effectsize::F_to_eta2()`](https://easystats.github.io/effectsize/reference/F_to_eta2.html), and a two-sided 95% confidence interval. A term is reported as an interaction when its name contains `":"`; each factor name is rendered as a `\Name` macro only when that is a safe new LaTeX command, and as escaped text otherwise. Attention: the independent variables of the formula and the term specifying the participant must be factors (i.e., use as.factor()).
+# Generate the Latex-text based on the ARTool (see <https://github.com/mjskay/ARTool>). The ART result must be piped into an anova(). Every main and interaction effect is reported, one sentence per term with F, df and p (see `only_significant`). P-values are rounded for the third digit. Each effect is accompanied by its partial eta squared, derived from the F statistic and its degrees of freedom with [`effectsize::F_to_eta2()`](https://easystats.github.io/effectsize/reference/F_to_eta2.html), and a two-sided 95% confidence interval. The effect size is labelled "computed on aligned ranks": the F test of an ART model is a test on aligned ranks, so the value does not describe the raw scores. A term is reported as an interaction when its name contains `":"`; each factor name is rendered as a `\Name` macro only when that is a safe new LaTeX command, and as escaped text otherwise. Attention: the independent variables of the formula and the term specifying the participant must be factors (i.e., use as.factor()).
 
 To easily copy and paste the results to your manuscript, the following
 commands must be defined in Latex:
@@ -12,14 +12,16 @@ reportART(
   model,
   dv = "Testdependentvariable",
   write_to_clipboard = FALSE,
-  sink_to = NULL
+  sink_to = NULL,
+  only_significant = FALSE
 )
 
 report_art(
   model,
   dv = "Testdependentvariable",
   write_to_clipboard = FALSE,
-  sink_to = NULL
+  sink_to = NULL,
+  only_significant = FALSE
 )
 ```
 
@@ -41,6 +43,13 @@ report_art(
 
   optional path of a `.tex` file to write the sentences to, so a
   manuscript can `\input{}` them
+
+- only_significant:
+
+  if `FALSE` (default) non-significant terms are reported too ("found no
+  significant main effect of ..." with F, df, p and partial eta
+  squared); `TRUE` reports significant terms only (the behaviour up to
+  version 0.3.2).
 
 ## Value
 
@@ -90,6 +99,8 @@ if (requireNamespace("ARTool", quietly = TRUE)) {
 #> Warning: Error() model is singular
 #> Warning: Error() model is singular
 #> Warning: Error() model is singular
-#> The ART found no significant effects on mental demand. 
+#> The ART found no significant main effect of \Video{} on mental demand (\F{1}{18}{0.11}, \p{.745}, $\eta_{p}^{2}$ = .01, 95\% CI: [.00, .21], computed on aligned ranks). 
+#> The ART found no significant main effect of \gesture{} on mental demand (\F{1}{18}{0.05}, \p{.820}, $\eta_{p}^{2}$ = .00, 95\% CI: [.00, .18], computed on aligned ranks). 
+#> The ART found no significant interaction effect of \Video{} $\times$ \gesture{} on mental demand (\F{1}{18}{0.41}, \p{.530}, $\eta_{p}^{2}$ = .02, 95\% CI: [.00, .27], computed on aligned ranks). 
 # }
 ```

@@ -245,9 +245,9 @@ multiplicative change in the odds of a higher rating):</p>
 <code class="sourceCode R"><span><span class="va">m_clmm</span> <span class="op">&lt;-</span> <span class="fu">ordinal</span><span class="fu">::</span><span class="fu"><a href="https://rdrr.io/pkg/ordinal/man/clmm.html" class="external-link">clmm</a></span><span class="op">(</span><span class="va">rating</span> <span class="op">~</span> <span class="va">cond</span> <span class="op">+</span> <span class="op">(</span><span class="fl">1</span> <span class="op">|</span> <span class="va">id</span><span class="op">)</span>, data <span class="op">=</span> <span class="va">d</span><span class="op">)</span></span>
 <span><span class="fu"><a href="../reference/reportCLMM.html">reportCLMM</a></span><span class="op">(</span><span class="va">m_clmm</span>, dv <span class="op">=</span> <span class="st">"rating"</span><span class="op">)</span></span>
 <span><span class="co">#&gt; A cumulative link mixed model (logit link) was fitted for rating. Model terms were tested with Type III Wald $\chi^2$ tests. Coefficients are reported as odds ratios (OR) and are treatment contrasts against each factor's reference level.</span></span>
-<span><span class="co">#&gt; The main effect of \textit{cond} on rating was significant ($\chi^2(2) = 30.60$, \pminor{0.001}).</span></span>
-<span><span class="co">#&gt; The contrast \textit{B} vs.\ \textit{A} of \textit{cond} on rating was significant ($OR = 309.89$, 95\% CI $[26.21, 3664.28]$, $z = 4.55$, \pminor{0.001}).</span></span>
-<span><span class="co">#&gt; The contrast \textit{C} vs.\ \textit{A} of \textit{cond} on rating was significant ($OR = 10085.81$, 95\% CI $[384.33, 264679.23]$, $z = 5.53$, \pminor{0.001}).</span></span></code></pre></div>
+<span><span class="co">#&gt; The main effect of \textit{cond} on rating was significant ($\chi^2(2) = 30.60$, \pminor{.001}).</span></span>
+<span><span class="co">#&gt; The contrast \textit{B} vs.\ \textit{A} of \textit{cond} on rating was significant ($OR = 309.89$, 95\% CI $[26.21, 3664.28]$, $z = 4.55$, \pminor{.001}).</span></span>
+<span><span class="co">#&gt; The contrast \textit{C} vs.\ \textit{A} of \textit{cond} on rating was significant ($OR = 10085.81$, 95\% CI $[384.33, 264679.23]$, $z = 5.53$, \pminor{.001}).</span></span></code></pre></div>
 <p>For the <strong>binary</strong> recommendation, fit the binomial GLMM
 and report it with <code><a href="../reference/reportGLMM.html">reportGLMM()</a></code>; the binomial family is
 likewise exponentiated to odds ratios, with a <code>z</code>
@@ -257,9 +257,9 @@ statistic:</p>
 <span><span class="co">#&gt; boundary (singular) fit: see help('isSingular')</span></span>
 <span><span class="fu"><a href="../reference/reportGLMM.html">reportGLMM</a></span><span class="op">(</span><span class="va">m_glmm</span>, dv <span class="op">=</span> <span class="st">"accuracy"</span><span class="op">)</span></span>
 <span><span class="co">#&gt; A generalized linear mixed model (binomial family, logit link) was fitted for accuracy. Model terms were tested with Type III Wald $\chi^2$ tests. Coefficients are reported as odds ratios (OR) and are treatment contrasts against each factor's reference level.</span></span>
-<span><span class="co">#&gt; The main effect of \textit{cond} on accuracy was significant ($\chi^2(2) = 9.44$, \p{0.009}).</span></span>
-<span><span class="co">#&gt; The contrast \textit{B} vs.\ \textit{A} of \textit{cond} on accuracy was not significant ($OR = 2.80$, 95\% CI $[0.87, 9.06]$, $z = 1.72$, \p{0.086}).</span></span>
-<span><span class="co">#&gt; The contrast \textit{C} vs.\ \textit{A} of \textit{cond} on accuracy was significant ($OR = 7.60$, 95\% CI $[2.07, 27.89]$, $z = 3.06$, \p{0.002}).</span></span></code></pre></div>
+<span><span class="co">#&gt; The main effect of \textit{cond} on accuracy was significant ($\chi^2(2) = 9.44$, \p{.009}).</span></span>
+<span><span class="co">#&gt; The contrast \textit{B} vs.\ \textit{A} of \textit{cond} on accuracy was not significant ($OR = 2.80$, 95\% CI $[0.87, 9.06]$, $z = 1.72$, \p{.086}).</span></span>
+<span><span class="co">#&gt; The contrast \textit{C} vs.\ \textit{A} of \textit{cond} on accuracy was significant ($OR = 7.60$, 95\% CI $[2.07, 27.89]$, $z = 3.06$, \p{.002}).</span></span></code></pre></div>
 <p><code><a href="../reference/reportGLMM.html">reportGLMM()</a></code> also covers <strong>Gaussian</strong> mixed
 and ordinary models. Here a linear mixed model is reported on the raw
 coefficient scale, with <code>b</code> and a <code>t(df)</code>
@@ -270,9 +270,9 @@ the family automatically:</p>
 <span><span class="co">#&gt; boundary (singular) fit: see help('isSingular')</span></span>
 <span><span class="fu"><a href="../reference/reportGLMM.html">reportGLMM</a></span><span class="op">(</span><span class="va">m_lmm</span>, dv <span class="op">=</span> <span class="st">"score"</span><span class="op">)</span></span>
 <span><span class="co">#&gt; A linear mixed model was fitted for score. Model terms were tested with Type III $F$-tests and coefficients with $t$-tests, using Satterthwaite's degrees of freedom. Coefficients are treatment contrasts against each factor's reference level.</span></span>
-<span><span class="co">#&gt; The main effect of \textit{cond} on score was significant (\F{2}{69}{34.03}, \pminor{0.001}).</span></span>
-<span><span class="co">#&gt; The contrast \textit{B} vs.\ \textit{A} of \textit{cond} on score was significant ($b = 1.28$, 95\% CI $[0.74, 1.81]$, $t(69) = 4.77$, \pminor{0.001}).</span></span>
-<span><span class="co">#&gt; The contrast \textit{C} vs.\ \textit{A} of \textit{cond} on score was significant ($b = 2.20$, 95\% CI $[1.67, 2.73]$, $t(69) = 8.21$, \pminor{0.001}).</span></span></code></pre></div>
+<span><span class="co">#&gt; The main effect of \textit{cond} on score was significant (\F{2}{69}{34.03}, \pminor{.001}).</span></span>
+<span><span class="co">#&gt; The contrast \textit{B} vs.\ \textit{A} of \textit{cond} on score was significant ($b = 1.28$, 95\% CI $[0.74, 1.81]$, $t(69) = 4.77$, \pminor{.001}).</span></span>
+<span><span class="co">#&gt; The contrast \textit{C} vs.\ \textit{A} of \textit{cond} on score was significant ($b = 2.20$, 95\% CI $[1.67, 2.73]$, $t(69) = 8.21$, \pminor{.001}).</span></span></code></pre></div>
 <p>Both reporters return the sentences invisibly (and emit them via
 <code><a href="https://rdrr.io/r/base/message.html" class="external-link">message()</a></code>), and can optionally copy to the clipboard
 (<code>write_to_clipboard = TRUE</code>) or write a <code>.tex</code>

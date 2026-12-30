@@ -67,7 +67,8 @@ kept next to a manuscript.</p>
 <span>  iv <span class="op">=</span> <span class="st">"testiv"</span>,</span>
 <span>  dv <span class="op">=</span> <span class="st">"testdv"</span>,</span>
 <span>  sink_to <span class="op">=</span> <span class="cn">NULL</span>,</span>
-<span>  as_comment <span class="op">=</span> <span class="cn">FALSE</span></span>
+<span>  as_comment <span class="op">=</span> <span class="cn">FALSE</span>,</span>
+<span>  descriptives <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"mean"</span>, <span class="st">"median"</span>, <span class="st">"trimmed"</span><span class="op">)</span></span>
 <span><span class="op">)</span></span>
 <span></span>
 <span><span class="fu">report_mean_sd</span><span class="op">(</span></span>
@@ -75,7 +76,8 @@ kept next to a manuscript.</p>
 <span>  iv <span class="op">=</span> <span class="st">"testiv"</span>,</span>
 <span>  dv <span class="op">=</span> <span class="st">"testdv"</span>,</span>
 <span>  sink_to <span class="op">=</span> <span class="cn">NULL</span>,</span>
-<span>  as_comment <span class="op">=</span> <span class="cn">FALSE</span></span>
+<span>  as_comment <span class="op">=</span> <span class="cn">FALSE</span>,</span>
+<span>  descriptives <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"mean"</span>, <span class="st">"median"</span>, <span class="st">"trimmed"</span><span class="op">)</span></span>
 <span><span class="op">)</span></span></code></pre></div>
     </div>
 
@@ -104,6 +106,15 @@ so a manuscript can <code>\input{}</code> them</p></dd>
 <dd><p>if <code>TRUE</code>, every line is prefixed with a percent
 sign (a LaTeX comment) and written one per line, as before 0.3.0.
 Defaults to <code>FALSE</code>: real text.</p></dd>
+
+
+<dt id="arg-descriptives">descriptives<a class="anchor" aria-label="anchor" href="#arg-descriptives"></a></dt>
+<dd><p>which descriptives to print per level: <code>"mean"</code>
+(default; <code>\m</code> and <code>\sd</code>), <code>"median"</code> (<code>\mdn</code> and
+<code>\iqr</code>, the pair that accompanies rank-based tests) or
+<code>"trimmed"</code> (20% trimmed mean and 20% winsorized SD, for Yuen's
+test). The same descriptives as in <code><a href="reportDunnTest.html">reportDunnTest()</a></code> and the other post
+hoc reporters.</p></dd>
 
 </dl></div>
     <div class="section level2">

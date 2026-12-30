@@ -159,17 +159,20 @@ APA-compliant, LaTeX-ready sentences and tables for each model family.
 
   Generate the Latex-text based on the ARTool (see
   <https://github.com/mjskay/ARTool>). The ART result must be piped into
-  an anova(). Only significant main and interaction effects are
-  reported. P-values are rounded for the third digit. Each effect is
-  accompanied by its partial eta squared, derived from the F statistic
-  and its degrees of freedom with
+  an anova(). Every main and interaction effect is reported, one
+  sentence per term with F, df and p (see `only_significant`). P-values
+  are rounded for the third digit. Each effect is accompanied by its
+  partial eta squared, derived from the F statistic and its degrees of
+  freedom with
   [`effectsize::F_to_eta2()`](https://easystats.github.io/effectsize/reference/F_to_eta2.html),
-  and a two-sided 95% confidence interval. A term is reported as an
-  interaction when its name contains `":"`; each factor name is rendered
-  as a `\Name` macro only when that is a safe new LaTeX command, and as
-  escaped text otherwise. Attention: the independent variables of the
-  formula and the term specifying the participant must be factors (i.e.,
-  use as.factor()).
+  and a two-sided 95% confidence interval. The effect size is labelled
+  "computed on aligned ranks": the F test of an ART model is a test on
+  aligned ranks, so the value does not describe the raw scores. A term
+  is reported as an interaction when its name contains `":"`; each
+  factor name is rendered as a `\Name` macro only when that is a safe
+  new LaTeX command, and as escaped text otherwise. Attention: the
+  independent variables of the formula and the term specifying the
+  participant must be factors (i.e., use as.factor()).
 
 - [`reportArtCon()`](https://m-colley.github.io/colleyRstats/reference/reportArtCon.md)
   [`report_art_con()`](https://m-colley.github.io/colleyRstats/reference/reportArtCon.md)
@@ -225,13 +228,14 @@ APA-compliant, LaTeX-ready sentences and tables for each model family.
   :
 
   Generate the Latex-text based on the NPAV by Lüpsen (see
-  <https://www.uni-koeln.de/~luepsen/R/>). Only significant main and
-  interaction effects are reported. P-values are rounded for the third
-  digit and partial eta squared values, with a two-sided 95% confidence
-  interval, are provided when possible. A term is reported as an
-  interaction when its name contains `":"`. Attention: the independent
-  variables of the formula and the term specifying the participant must
-  be factors (i.e., use as.factor()).
+  <https://www.uni-koeln.de/~luepsen/R/>). Every main and interaction
+  effect is reported, one sentence per term with its statistics (see
+  `only_significant`). P-values are rounded for the third digit and
+  partial eta squared values, with a two-sided 95% confidence interval,
+  are provided when possible. A term is reported as an interaction when
+  its name contains `":"`. Attention: the independent variables of the
+  formula and the term specifying the participant must be factors (i.e.,
+  use as.factor()).
 
 ## Effect sizes
 
@@ -239,7 +243,7 @@ APA-compliant, LaTeX-ready sentences and tables for each model family.
   :
 
   Calculation based on Rosenthal's formula (1994). N stands for the
-  *number of measurements*.
+  *number of observations*.
 
 - [`rFromWilcoxAdjusted()`](https://m-colley.github.io/colleyRstats/reference/rFromWilcoxAdjusted.md)
   **\[deprecated\]** : Effect size r from a multiplicity-inflated
@@ -249,7 +253,7 @@ APA-compliant, LaTeX-ready sentences and tables for each model family.
   :
 
   Calculation based on Rosenthal's formula (1994). N stands for the
-  *number of measurements*.
+  *number of observations*.
 
 ## LaTeX and Overleaf output
 

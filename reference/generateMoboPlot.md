@@ -18,7 +18,8 @@ generateMoboPlot(
   legendPos = c(0.65, 0.85),
   numberSamplingSteps = 5,
   labelPosFormulaY = "top",
-  verticalLinePosY = 0.75
+  verticalLinePosY = 0.75,
+  seed = NULL
 )
 
 plot_mobo(
@@ -30,7 +31,8 @@ plot_mobo(
   legendPos = c(0.65, 0.85),
   numberSamplingSteps = 5,
   labelPosFormulaY = "top",
-  verticalLinePosY = 0.75
+  verticalLinePosY = 0.75,
+  seed = NULL
 )
 ```
 
@@ -87,6 +89,13 @@ plot_mobo(
 
   A numeric value of the y-coordinate where the "sampling" and
   "optimization" line should be drawn.
+
+- seed:
+
+  optional single number making the bootstrap error bars reproducible
+  (see
+  [`generateEffectPlot()`](https://m-colley.github.io/colleyRstats/reference/generateEffectPlot.md));
+  `NULL` (default) leaves them unseeded.
 
 ## Value
 

@@ -63,9 +63,11 @@ check_normality_by_group(data, x, y, subject = NULL, p_adjust = "holm")
 
   within subjects: the participants left out for lacking a condition.
 
-For a group with more than 5000 values, Shapiro-Wilk is computed on a
-random sample of 5000 (a warning is emitted), so the result is only
-reproducible with a seed set beforehand.
+For a group with more than 5000 values (the limit of
+[`stats::shapiro.test()`](https://rdrr.io/r/stats/shapiro.test.html)),
+Shapiro-Wilk is computed on 5000 evenly spaced values in data order (a
+warning is emitted). The subset is deterministic, so the result is
+reproducible without a seed (until 0.3.2 it was a random sample).
 
 ## Details
 

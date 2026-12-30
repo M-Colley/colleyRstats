@@ -32,5 +32,5 @@ Invisibly, the path to the written `.sty` file.
 
 ``` r
 use_colleyrstats_sty(tempdir(), overwrite = TRUE)
-#> Wrote '/tmp/RtmpkCRHGH/colleyRstats.sty'. Add \usepackage{colleyRstats} to your document.
+#> Wrote '/tmp/Rtmpgb7rGt/colleyRstats.sty'. Add \usepackage{colleyRstats} to your document.
 ```

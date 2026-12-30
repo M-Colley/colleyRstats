@@ -1,7 +1,9 @@
 # report Dunn test as a table. Customizable with sensible defaults.
 
-The table lists the significant comparisons with their \\Z\\, p-value
-and rank-biserial correlation. FSA's \\Z\\ for "A - B" is positive when
+The table lists the comparisons with their \\Z\\, p-value, rank-biserial
+correlation and its 95% confidence interval; significance is marked in
+the `Sig.` column (unless `only_significant = TRUE`, which lists
+significant comparisons only). FSA's \\Z\\ for "A - B" is positive when
 A has the higher mean rank, which the caption states. The p-value column
 is headed "p-adjusted" and the caption names the correction read from
 the test object; a test run with `method = "none"` gets the header "p"
@@ -21,7 +23,9 @@ reportDunnTestTable(
   latexSize = "small",
   orderText = TRUE,
   style = c("hline", "booktabs"),
-  sink_to = NULL
+  sink_to = NULL,
+  only_significant = FALSE,
+  subject = NULL
 )
 
 report_dunn_test_table(
@@ -34,7 +38,9 @@ report_dunn_test_table(
   latexSize = "small",
   orderText = TRUE,
   style = c("hline", "booktabs"),
-  sink_to = NULL
+  sink_to = NULL,
+  only_significant = FALSE,
+  subject = NULL
 )
 ```
 
@@ -83,6 +89,17 @@ report_dunn_test_table(
 
   optional path of a `.tex` file to write the table to, so a manuscript
   can `\input{}` it
+
+- only_significant:
+
+  if `FALSE` (default) all comparisons are listed and the `Sig.` column
+  marks the significant ones; `TRUE` lists significant comparisons only.
+
+- subject:
+
+  optional name of the participant column; the function stops if a
+  subject occurs in more than one level of `iv` (see
+  [`reportDunnTest()`](https://m-colley.github.io/colleyRstats/reference/reportDunnTest.md)).
 
 ## Value
 
@@ -142,19 +159,19 @@ if (requireNamespace("FSA", quietly = TRUE)) {
 #> FWER = 0.05
 #> Reject Ho if adjusted p ≤ FWER with stopping rule, where (unadjusted) p = Pr(|Z| ≥ |z|)
 #> % latex table generated in R 4.6.2 by xtable 1.8-8 package
-#> % Wed Dec 30 17:25:03 2026
+#> % Wed Dec 30 17:28:56 2026
 #> \begin{table}[ht]
 #> \centering
-#> \caption{Dunn post-hoc comparisons for independent variable \Species{} and dependent variable Sepal.Length. Positive Z-values mean that the first-named level has the higher mean rank; for negative Z-values, the second-named level does. p-values are Holm-adjusted. Effect size reported as rank-biserial correlation (r).} 
+#> \caption{Dunn post-hoc comparisons for independent variable \Species{} and dependent variable Sepal.Length. Positive Z-values mean that the first-named level has the higher mean rank; for negative Z-values, the second-named level does. p-values are Holm-adjusted. Effect size reported as rank-biserial correlation (r) with a two-sided 95\% confidence interval.} 
 #> \label{tab:posthoc-Species-Sepal.Length}
 #> \begingroup\small
-#> \begin{tabular}{lrll}
+#> \begin{tabular}{lrllll}
 #>   \hline
-#> Comparison & Z & p-adjusted & r \\ 
+#> Comparison & Z & p-adjusted & r & 95\% CI & Sig. \\ 
 #>   \hline
-#> setosa - versicolor & -6.1063 & $<$0.001 & 0.87 \\ 
-#>   setosa - virginica & -9.7418 & $<$0.001 & 0.97 \\ 
-#>   versicolor - virginica & -3.6355 & $<$0.001 & 0.58 \\ 
+#> setosa - versicolor & -6.1063 & $<$.001 & .87 & [.80, .91] & yes \\ 
+#>   setosa - virginica & -9.7418 & $<$.001 & .97 & [.95, .98] & yes \\ 
+#>   versicolor - virginica & -3.6355 & $<$.001 & .58 & [.41, .71] & yes \\ 
 #>    \hline
 #> \end{tabular}
 #> \endgroup

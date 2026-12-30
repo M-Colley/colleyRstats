@@ -214,9 +214,9 @@ if (requireNamespace("lme4", quietly = TRUE)) {
 #>   Contrasts   : 3 comparison(s) in $contrasts
 #>   Reported as :
 #>     A linear mixed model was fitted for score. Model terms were tested with Type III $F$-tests and coefficients with $t$-tests, using Satterthwaite's degrees of freedom. Coefficients are treatment contrasts against each factor's reference level.
-#>     The main effect of \textit{cond} on score was not significant (\F{2}{57}{0.20}, \p{0.817}).
-#>     The contrast \textit{B} vs.\ \textit{A} of \textit{cond} on score was not significant ($b = 0.05$, 95\% CI $[-0.49, 0.60]$, $t(57) = 0.20$, \p{0.843}).
-#>     The contrast \textit{C} vs.\ \textit{A} of \textit{cond} on score was not significant ($b = -0.12$, 95\% CI $[-0.67, 0.43]$, $t(57) = -0.42$, \p{0.673}).
+#>     The main effect of \textit{cond} on score was not significant (\F{2}{57}{0.20}, \p{.817}).
+#>     The contrast \textit{B} vs.\ \textit{A} of \textit{cond} on score was not significant ($b = 0.05$, 95\% CI $[-0.49, 0.60]$, $t(57) = 0.20$, \p{.843}).
+#>     The contrast \textit{C} vs.\ \textit{A} of \textit{cond} on score was not significant ($b = -0.12$, 95\% CI $[-0.67, 0.43]$, $t(57) = -0.42$, \p{.673}).
 #> 
 #> Omnibus tests:
 #>  term df1 df2 statistic     p

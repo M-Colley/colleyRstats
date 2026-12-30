@@ -808,6 +808,31 @@ test_that("ART simple effects with a Tukey request are described as Holm-adjuste
   expect_no_match(f$methods, "Tukey-adjusted within each level", fixed = TRUE)
 })
 
+test_that("contrasts stored in the data do not change a mixed model", {
+  skip_if_not_installed("lmerTest")
+  set.seed(1)
+  d <- expand.grid(r = 1:4, a = factor(c("a1", "a2", "a3")), id = factor(1:14))
+  d$y <- stats::rnorm(14)[d$id] + stats::rnorm(42)[interaction(d$id, d$a)] + stats::rnorm(168)
+  d$rating <- as.integer(cut(d$y, c(-Inf, -1, 0.5, Inf)))
+  fit <- function(contrasts = NULL, levels = NULL, outcome = "y") {
+    if (!is.null(levels)) d$a <- factor(d$a, levels = levels)
+    if (!is.null(contrasts)) stats::contrasts(d$a) <- contrasts
+    f <- suppressWarnings(fit_recommended(d, outcome, "a", cluster = "id", rm_method = "lmm", contrasts = FALSE, verbose = FALSE))
+    c(f$random, format(f$anova$p, digits = 3))
+  }
+  expected <- fit()
+  expect_identical(fit(stats::contr.treatment(3)), expected)
+  expect_identical(fit(stats::contr.sum(3)), expected)
+  expect_identical(fit(cbind(linear = c(-1, 0, 1), quadratic = c(1, -2, 1))), expected)
+  # with a level that has no observations
+  expect_identical(fit(levels = c("a0", "a1", "a2", "a3")), expected)
+  expect_identical(fit(stats::contr.sum(4), levels = c("a0", "a1", "a2", "a3")), expected)
+
+  skip_on_cran()
+  skip_if_not_installed("ordinal")
+  expect_identical(fit(stats::contr.sum(3), outcome = "rating"), fit(outcome = "rating"))
+})
+
 test_that("a model with interactions needs observations in every cell", {
   skip_if_not_installed("car")
   set.seed(1)

@@ -235,7 +235,15 @@
   if (length(v) > 1L || length(v[[1L]]) == 1L) {
     return(min(sqrt(vapply(v, `[[`, numeric(1), 1L))))
   }
-  x <- stats::model.matrix(stats::as.formula(paste("~", .re_lhs(terms))), droplevels(data))
+  # The design matrix of the fit: clmm() ignores contrasts that are stored in the
+  # data, the other functions use them.
+  f <- stats::as.formula(paste("~", .re_lhs(terms)))
+  frame <- if (inherits(m, "clmm")) {
+    droplevels(data)
+  } else {
+    suppressWarnings(stats::model.frame(f, data, drop.unused.levels = TRUE))
+  }
+  x <- stats::model.matrix(f, frame)
   e <- eigen(v[[1L]], symmetric = TRUE)
   root <- e$vectors %*% diag(sqrt(pmax(e$values, 0)))
   min(svd(x[, rownames(v[[1L]]), drop = FALSE] %*% root, 0L, 0L)$d) / sqrt(nrow(x))

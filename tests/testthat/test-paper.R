@@ -621,6 +621,7 @@ test_that("analyze_and_report and report_all warn about ordinal outcomes and lea
 
 
 test_that("report_all() writes one file per dependent variable whatever its name", {
+  skip_on_cran() # slow
   d <- stats::setNames(mtcars[c("mpg", "hp", "cyl")], c("Speed (km/h)", "speed (km:h)", "cyl"))
   dir <- withr::local_tempdir()
   suppressWarnings(suppressMessages(report_all(d, dvs = names(d)[1:2], iv = "cyl", sink_dir = dir)))

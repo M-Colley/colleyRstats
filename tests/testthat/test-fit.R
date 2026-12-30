@@ -197,6 +197,7 @@ test_that("print.colley_fit summarises the analysis", {
 # -------------------------------------------------------------------------
 
 test_that("the stored recommendation describes the model actually fitted", {
+  skip_on_cran() # slow
   skip_if_not_installed("lme4")
   # recommend_test() writes a main-effects fit_call ("y ~ a + b"), but a
   # factorial design is fitted with the interaction. Left unreconciled, the
@@ -364,6 +365,7 @@ test_that("recommended rank-based and mixed routes can actually be fitted", {
 
 
 test_that("numeric covariates are not silently turned into factors", {
+  skip_on_cran() # slow
   skip_if_not_installed("lme4")
   # Eight participants with eight distinct ages: as an eight-level factor, age
   # was aliased with the participant random effect and lmer failed.
@@ -1201,6 +1203,7 @@ make_slope_study <- function(seed, N = 12) {
 }
 
 test_that("stepwise random-effects reduction keeps the slope that legacy drops (C2)", {
+  skip_on_cran() # slow
   skip_if_not_installed("lme4")
   skip_if_not_installed("lmerTest")
   skip_if_not_installed("afex")
@@ -1232,6 +1235,7 @@ test_that("stepwise random-effects reduction keeps the slope that legacy drops (
 })
 
 test_that("a singular correlated fit falls back to the uncorrelated model (C2)", {
+  skip_on_cran() # slow
   skip_if_not_installed("lme4")
   skip_if_not_installed("lmerTest")
   skip_if_not_installed("afex")
@@ -1277,6 +1281,7 @@ test_that("a singular generalized mixed model falls back to afex::mixed with exp
 
 
 test_that("omnibus_test = 'LRT' gives likelihood-ratio tests for GLMMs and CLMMs (C8)", {
+  skip_on_cran() # slow
   skip_if_not_installed("lme4")
   skip_if_not_installed("afex")
   skip_if_not_installed("ordinal")

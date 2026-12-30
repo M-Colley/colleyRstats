@@ -211,6 +211,15 @@
 }
 
 
+# Internal: the singularity tolerance of the stepwise reduction, a standard
+# deviation relative to the residual one. The default of lme4::isSingular(), 1e-4,
+# is within the accuracy of the optimizer: a singular fit then passed or failed
+# depending on the order of the factor levels, and the p-values changed with it.
+# In simulated fits with factors of two and three levels the smallest component of
+# a singular fit was rarely above 0.01.
+.re_singular_tol <- 0.01
+
+
 # Internal: fit a mixed model with the maximal justified random-effects
 # structure, simplifying it step by step -- interaction slopes, then main-effect
 # slopes, then random intercepts only -- while the fit is singular or fails to
@@ -397,7 +406,7 @@
     res$optimizer <- NULL
     if (is.null(res$error)) {
       res$converged <- !conv_bad(res$warnings)
-      res$singular <- isTRUE(tryCatch(.is_singular_fit(res$model), error = function(e) FALSE))
+      res$singular <- isTRUE(tryCatch(.is_singular_fit(res$model, .re_singular_tol), error = function(e) FALSE))
       if (!res$converged && inherits(res$model, "merMod")) {
         ff <- tryCatch(
           suppressWarnings(suppressMessages(lme4::allFit(res$model, verbose = FALSE))),
@@ -405,7 +414,7 @@
         )
         ok <- Filter(function(m) inherits(m, "merMod") && .merMod_converged(m), as.list(ff))
         if (length(ok) > 0L) {
-          sing <- vapply(ok, function(m) isTRUE(tryCatch(.is_singular_fit(m), error = function(e) FALSE)), logical(1))
+          sing <- vapply(ok, function(m) isTRUE(tryCatch(.is_singular_fit(m, .re_singular_tol), error = function(e) FALSE)), logical(1))
           pick <- if (any(!sing)) which(!sing)[[1L]] else 1L
           res$model <- ok[[pick]]
           res$optimizer <- names(ok)[[pick]]
@@ -693,7 +702,8 @@
   )
   term <- sub("^.*\\+ (\\(.*\\))$", "\\1", gsub("`", "", steps$formula))
   paste0(
-    "The random-effects structure was reduced stepwise (Bates et al., 2015; Matuschek et al., 2017): ",
+    "The random-effects structure was reduced stepwise (Bates et al., 2015; Matuschek et al., 2017; ",
+    "singular: `lme4::isSingular(tol = ", .re_singular_tol, ")`): ",
     paste0(steps$step, ", `", term, "` ", status, collapse = "; "), "."
   )
 }
@@ -2075,7 +2085,7 @@
 #' step-down adjustments such as Holm into intervals and Bonferroni-adjusts
 #' those intervals. ART-C contrasts are differences in aligned ranks, so their
 #' sentences give the t test and a rank-biserial correlation with a two-sided
-#' 95\% CI on the raw outcome instead of the estimate. When the omnibus ART
+#' 95% CI on the raw outcome instead of the estimate. When the omnibus ART
 #' uses \code{Error()} strata, main-effect ART-C contrasts use those strata
 #' (each within effect against its own error term), and simple effects come
 #' from the random-intercept ART model: ART-C on the strata model cannot
@@ -2154,7 +2164,11 @@
 #'   generalized linear mixed model (\pkg{lme4}) is reduced when the full
 #'   structure fails. \code{"stepwise"} (default): fit the full structure; on
 #'   non-convergence try the optimizers of \code{lme4::allFit()} and keep the
-#'   first converged, non-singular fit; if the fit is singular, fit the
+#'   first converged, non-singular fit; if the fit is singular
+#'   (\code{lme4::isSingular(tol = 0.01)}: a component of the random effects has a
+#'   standard deviation below 1% of the residual one; with the default of
+#'   \pkg{lme4}, \code{1e-4}, the result could depend on the order of the factor
+#'   levels), fit the
 #'   uncorrelated model (\code{afex::lmer_alt(..., expand_re = TRUE)} for linear
 #'   models, \code{afex::mixed(..., expand_re = TRUE, method = "LRT")} for
 #'   generalized linear models, both with sum-to-zero contrasts; for a factor

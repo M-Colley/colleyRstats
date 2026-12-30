@@ -760,6 +760,27 @@ test_that("ART simple effects with a Tukey request are described as Holm-adjuste
   expect_no_match(f$methods, "Tukey-adjusted within each level", fixed = TRUE)
 })
 
+test_that("a model with interactions needs observations in every cell", {
+  skip_if_not_installed("car")
+  set.seed(1)
+  d <- expand.grid(r = 1:8, a = c("a1", "a2", "a3"), "b b" = c("b1", "b2"))
+  d$y <- stats::rnorm(48)
+  # the outcome is missing in one cell
+  d$y[d$a == "a2" & d[["b b"]] == "b2"] <- NA
+  fit <- function(...) fit_recommended(d, "y", c("a", "b b"), verbose = FALSE, ...)
+  expect_error(fit(), "no observations with `a` = a2 and `b b` = b2, so", fixed = TRUE)
+  expect_error(fit(), "`interaction(a, `b b`, drop = TRUE)`", fixed = TRUE)
+  additive <- fit(interaction = FALSE)
+  expect_identical(additive$anova$term, c("a", "b b"))
+  expect_false(anyNA(additive$anova$p))
+  d$y[d$a == "a3" & d[["b b"]] == "b1"] <- NA
+  expect_error(fit(), "(and in 1 other combination)", fixed = TRUE)
+  # A numeric predictor has no cells, and an unused level is none of them.
+  d <- data.frame(g = factor(rep(c("u", "v"), 15), levels = c("u", "v", "w")), h = rep(c("p", "q", "q"), 10), x = 1:30, y = stats::rnorm(30))
+  expect_no_error(colleyRstats:::.check_cells(d, c("g", "h")))
+  expect_no_error(suppressWarnings(fit_recommended(d, "y", c("g", "x"), verbose = FALSE)))
+})
+
 test_that("nparLD is fitted on the participants observed in every condition", {
   skip_if_not_installed("nparLD")
   set.seed(6)

@@ -162,6 +162,10 @@ existing scripts. To reproduce the tests and numbers of 0.3.2 with
 - `fit_recommended()` gave wrong main effects in an aligned rank transform when a
   factor carried its own contrasts (`contrasts(data$x) <- ...`): p = .015 instead
   of .231 in an example. The Type III tests need sum-to-zero contrasts.
+- `fit_recommended()` stops when a combination of factor levels has no observations
+  and the model has interactions. The message says how to analyse such a design. It
+  used to report main effects that are not defined, to leave out other tests without
+  a word, or to stop with "aliased coefficients".
 - The Shapiro-Wilk result in the methods text of `fit_recommended()` could belong
   to another model than the fitted one, for example with `interaction = FALSE`. It
   now describes the residuals of the fitted model, or it names the model.

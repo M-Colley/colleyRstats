@@ -1886,7 +1886,9 @@ print.colley_recommendation <- function(x, ...) {
 
 # Internal: the numeric covariates of a model and their means, as a named list,
 # read from emmeans' reference grid (which holds a covariate at its mean and a
-# factor at its levels). Empty when there are none or emmeans cannot tell.
+# factor at its levels). Empty when there are none. A covariate that emmeans cannot
+# handle (`log(x)` as a column name) is an error: the tests of lmerTest would then
+# be about another hypothesis.
 .omnibus_covariates <- function(model) {
   if (!requireNamespace("emmeans", quietly = TRUE)) {
     return(list())
@@ -1894,9 +1896,19 @@ print.colley_recommendation <- function(x, ...) {
   # A probe only: for a backticked name such as `Condition ID` model.frame()
   # warns that the variable "is not a factor" while emmeans still reads its
   # levels correctly, so that warning is noise here.
-  rg <- tryCatch(suppressWarnings(suppressMessages(emmeans::ref_grid(model))),
-                 error = function(e) NULL)
-  if (is.null(rg)) {
+  rg <- tryCatch(suppressWarnings(suppressMessages(emmeans::ref_grid(model))), error = identity)
+  if (inherits(rg, "error")) {
+    mf <- .model_frame(model)
+    used <- attr(.fixed_terms(model), "factors")
+    vars <- gsub("^`|`$", "", rownames(used)[rowSums(used) > 0])
+    if (any(vapply(vars, function(v) is.numeric(mf[[v]]), logical(1)))) {
+      odd <- vars[make.names(vars) != vars]
+      stop(if (length(odd)) {
+        paste0("'emmeans' cannot read the column name", if (length(odd) > 1L) "s", " ", .and_list(paste0("`", odd, "`")))
+      } else {
+        conditionMessage(rg)
+      }, call. = FALSE)
+    }
     return(list())
   }
   lv <- rg@levels
@@ -2186,7 +2198,10 @@ print.colley_recommendation <- function(x, ...) {
 # (performance::icc), random-effect SDs and correlations with Wald intervals
 # (parameters::model_parameters(effects = "random")), and the number of
 # observations and clusters. Each part is dropped silently when the package
-# cannot compute it for the model class.
+# cannot compute it for the model class. For count models insight refits the model
+# without predictors. When that fails, e.g. because the name of the cluster needs
+# backticks, it returns a residual variance of zero, so that both R squared and the
+# ICC are 1.
 .mixed_summary_sentences <- function(model, info) {
   if (!isTRUE(info$has_random)) {
     return(character(0))
@@ -2214,6 +2229,11 @@ print.colley_recommendation <- function(x, ...) {
   }
   r2 <- quiet(performance::r2_nakagawa(model))
   icc <- quiet(performance::icc(model))
+  if (!is.null(r2$R2_conditional) && isTRUE(r2$R2_conditional[[1]] > 1 - 1e-8)) {
+    message("R squared and the ICC are not reported: 'insight' could not compute the residual variance.")
+    r2 <- NULL
+    icc <- NULL
+  }
   fit_txt <- character(0)
   if (!is.null(r2) && all(c("R2_marginal", "R2_conditional") %in% names(r2)) &&
       !anyNA(c(r2$R2_marginal[[1]], r2$R2_conditional[[1]]))) {

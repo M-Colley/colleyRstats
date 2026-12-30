@@ -728,33 +728,95 @@
 }
 
 
-# Internal: rename columns with non-syntactic names ("Condition ID",
-# "tlx-mental") to syntactic ones for the engines that cannot take backticked
-# names (ARTool, nparLD, mclogit). Returns the renamed data and the map
-# original -> safe name.
-.safe_rename <- function(data, vars) {
+# Internal: names that emmeans uses for the columns of its tables, and two names that
+# ARTool uses itself. A factor with such a name would be mistaken for the statistic.
+.reserved_names <- c(
+  ".y", "Error",
+  "contrast", "emmean", "estimate", "odds.ratio", "ratio", "difference", "SE", "df", "null",
+  "t.ratio", "z.ratio", "p.value", "lower.CL", "upper.CL", "asymp.LCL", "asymp.UCL"
+)
+
+
+# Internal: syntactic names for the columns whose names the model packages cannot
+# handle, as c(`Time (s)` = "Time_s_"); empty when there are none. emmeans reads
+# `Time (s)` as a function call and insight splits `P ID` at the space, so that a
+# test or a variance was wrong or missing. A new name ends with "_" and does not
+# occur in the data, so that .restore_names() can find it in any text.
+.safe_names <- function(data, vars) {
   vars <- unique(vars)
-  safe <- make.names(vars, unique = TRUE)
-  need <- safe != vars
-  if (!any(need)) {
-    return(list(data = data, map = stats::setNames(vars, vars), renamed = FALSE))
+  need <- vars[make.names(vars) != vars | vars %in% .reserved_names]
+  taken <- c(names(data), unlist(lapply(data[vars], function(v) if (!is.numeric(v)) unique(as.character(v)))))
+  map <- character(0)
+  for (v in need) {
+    new <- paste0(sub("_+$", "", gsub("[^[:alnum:]]+", "_", make.names(v))), "_")
+    while (any(grepl(new, c(taken, map), fixed = TRUE))) new <- paste0(new, "_")
+    map[[v]] <- new
   }
-  taken <- setdiff(names(data), vars)
-  for (i in which(need)) {
-    while (safe[[i]] %in% c(taken, safe[-i])) safe[[i]] <- paste0(safe[[i]], "_")
-  }
-  names(data)[match(vars, names(data))] <- safe
-  list(data = data, map = stats::setNames(safe, vars), renamed = TRUE)
+  map
 }
 
-# Internal: map "safe1:safe2" term labels back to the original names.
-.unsafe_term <- function(x, map) {
-  vapply(as.character(x), function(t) {
-    parts <- strsplit(trimws(t), ":", fixed = TRUE)[[1]]
-    idx <- match(parts, map)
-    parts[!is.na(idx)] <- names(map)[idx[!is.na(idx)]]
-    paste(parts, collapse = ":")
-  }, character(1), USE.NAMES = FALSE)
+
+# Internal: put the names of the data back into `x`, a character vector with names
+# from .safe_names(). `style` is "text" for tables and running text, "code" for calls,
+# formulas and messages, where a non-syntactic name needs backticks, or "tex".
+.restore_names <- function(x, map, style = "text") {
+  for (new in map[order(nchar(map), decreasing = TRUE)]) {
+    old <- names(map)[match(new, map)]
+    if (identical(style, "code")) {
+      for (q in c("`", "\"")) x <- gsub(paste0(q, new, q), paste0(q, old, q), x, fixed = TRUE)
+      old <- .bt(old)
+    } else if (identical(style, "tex")) {
+      new <- latex_escape(new)
+      old <- latex_escape(old)
+    }
+    x <- gsub(new, old, x, fixed = TRUE)
+  }
+  x
+}
+
+
+# Internal: evaluate `expr`, a fit_recommended() call on renamed columns, and return
+# its result, messages, warnings and errors with the names of the data.
+.with_data_names <- function(expr, map) {
+  text <- function(cond) .restore_names(conditionMessage(cond), map, "code")
+  fit <- tryCatch(
+    withCallingHandlers(expr,
+      message = function(m) {
+        message(text(m), appendLF = FALSE)
+        invokeRestart("muffleMessage")
+      },
+      warning = function(w) {
+        warning(text(w), call. = FALSE)
+        invokeRestart("muffleWarning")
+      }
+    ),
+    error = function(e) if (identical(text(e), conditionMessage(e))) stop(e) else stop(text(e), call. = FALSE)
+  )
+  walk <- function(x, key) {
+    if (is.character(x)) {
+      code <- key %in% c("fit_call", "formula", "warnings") | grepl("^\\(.* \\| ", x)
+      x[code] <- .restore_names(x[code], map, "code")
+      x[!code] <- .restore_names(x[!code], map, if (identical(key, "text")) "tex" else "text")
+    } else if (is.list(x)) {
+      x[] <- Map(walk, x, if (is.null(names(x))) "" else names(x))
+      if (is.character(attr(x, "row.names"))) rownames(x) <- .restore_names(rownames(x), map)
+    }
+    if (!is.null(names(x))) names(x) <- .restore_names(names(x), map)
+    x
+  }
+  keep <- c("model", "emmeans", "formula")
+  fit[setdiff(names(fit), keep)] <- walk(unclass(fit)[setdiff(names(fit), keep)], "")
+  if (length(fit$emmeans)) names(fit$emmeans) <- .restore_names(names(fit$emmeans), map)
+  if (!is.null(fit$formula)) {
+    fit$formula <- stats::as.formula(
+      .restore_names(paste(deparse(fit$formula, width.cutoff = 500L), collapse = " "), map, "code"),
+      env = globalenv()
+    )
+  }
+  fit$recommendation$methods_tex <- .methods_tex(fit$recommendation$methods_text)
+  fit$methods_tex <- .methods_tex(fit$methods)
+  fit$sentences <- c(fit$methods_tex, fit$text)
+  fit
 }
 
 
@@ -874,24 +936,20 @@
 }
 
 
-# Internal: generalized eta squared with a two-sided 95% CI for the terms of an
-# afex ANOVA with within-subject factors (columns ges, ges_low, ges_high for
-# `.omnibus_sentences()`); `omni` is returned unchanged for any other model.
-.add_ges <- function(omni, model) {
-  if (is.null(omni) || !inherits(model, "afex_aov") || length(attr(model, "within")) == 0L) {
-    return(omni)
-  }
-  es <- tryCatch(
-    as.data.frame(effectsize::eta_squared(model, generalized = TRUE, alternative = "two.sided")),
-    error = function(e) NULL
-  )
-  if (is.null(es) || !"Eta2_generalized" %in% names(es)) {
-    return(omni)
-  }
-  i <- match(omni$term, gsub("`", "", es$Parameter))
-  omni$ges <- es$Eta2_generalized[i]
-  omni$ges_low <- es$CI_low[i]
-  omni$ges_high <- es$CI_high[i]
+# Internal: add the generalized eta squared of a repeated-measures ANOVA to its
+# omnibus table, with a two-sided 95% CI (columns ges, ges_low, ges_high for
+# .omnibus_sentences()). `ges` are the values of afex. The interval is the one of
+# effectsize::eta_squared(generalized = TRUE), which cannot be used itself: version
+# 1.0.3 assigns the terms to their error strata by words in their names, so that the
+# estimates are wrong for factors such as `ui.type` and `type`.
+.add_ges <- function(omni, ges) {
+  uncorrected <- ifelse(is.na(omni$epsilon), 1, omni$epsilon)
+  df1 <- omni$df1 / uncorrected
+  df2 <- omni$df2 / uncorrected
+  lim <- effectsize::F_to_eta2((ges / df1) / ((1 - ges) / df2), df1, df2, alternative = "two.sided")
+  omni$ges <- ges
+  omni$ges_low <- lim$CI_low
+  omni$ges_high <- lim$CI_high
   omni
 }
 
@@ -1039,7 +1097,7 @@
   result <- function(model, engine, reporter, fun, call_str, report_object = NULL,
                      anova = NULL, random = NULL, dropped = NULL, singular = FALSE,
                      converged = NULL, warnings = character(0), messages = character(0),
-                     name_map = NULL, notes = character(0), art_error = NULL, re_steps = NULL,
+                     notes = character(0), art_error = NULL, re_steps = NULL,
                      rm_within = NULL, con_model = NULL, level_map = NULL, slopes = NULL) {
     list(art_error = art_error, re_steps = re_steps, rm_within = rm_within, con_model = con_model,
       level_map = level_map, slopes = slopes,
@@ -1048,7 +1106,7 @@
       random = random, dropped = dropped, singular = singular,
       converged = if (is.null(converged)) .fit_converged(model, warnings) else converged,
       warnings = warnings, messages = messages,
-      name_map = name_map, notes = notes
+      notes = notes
     )
   }
   mixed <- function(fun_chr, fun, extra = list(), extra_str = NULL, engine, reporter,
@@ -1199,21 +1257,17 @@
           call. = FALSE
         )
       }
-      sr <- .safe_rename(data, c(outcome, predictors, cluster))
-      m <- sr$map
       # Contrasts stored with a factor override the sum-to-zero contrasts that
       # ARTool sets for its Type III tests.
-      for (v in unname(m[predictors])) attr(sr$data[[v]], "contrasts") <- NULL
+      for (v in predictors) attr(data[[v]], "contrasts") <- NULL
       # Complete repeated-measures design, one value per participant and cell:
       # a separate error term per within effect (Error(id/(W1*W2))), as in a
       # repeated-measures ANOVA, unless art_error = "mixed" asks for the 0.3.2
       # random intercept.
       strata <- !is.null(cluster) && isTRUE(rec$rm_design$complete) && !identical(rec$art_error, "mixed")
       rm_w <- rec$rm_design$within
-      err_term <- if (strata) .rm_error_term(m[[cluster]], unname(m[rm_w]))
-      fml <- .fit_formula(m[[outcome]], unname(m[predictors]), if (!is.null(cluster)) m[[cluster]] else NULL,
-        random = err_term)
-      r <- .fit_eval(quote(ARTool::art), fml, sr$data)
+      fml <- .fit_formula(outcome, predictors, cluster, random = if (strata) .rm_error_term(cluster, rm_w))
+      r <- .fit_eval(quote(ARTool::art), fml, data)
       # Simple effects (ART-C contrasts of cells) come from the random-intercept
       # ART model that ART-C was validated on (Elkin et al., 2021). On the
       # Error() strata model, ARTool <= 0.11.2 returns invalid cell contrasts
@@ -1225,13 +1279,11 @@
       # installed version. Main-effect contrasts use the strata model: each
       # within effect is tested against its own error term, as in the omnibus.
       con_model <- if (strata) {
-        .fit_eval(quote(ARTool::art),
-          .fit_formula(m[[outcome]], unname(m[predictors]), m[[cluster]]), sr$data)$model
+        .fit_eval(quote(ARTool::art), .fit_formula(outcome, predictors, cluster), data)$model
       }
       # report_art() reports an ANOVA table, not the art object -- its first act
       # is to look for a "Pr(>F)" column. Keep the art fit in $model (art.con()
-      # needs it) and hand the reporter the table, labelled with the original
-      # column names.
+      # needs it) and hand the reporter the table.
       # anova() refits ARTool's per-effect models; their lme4 chatter is about
       # those internal aligned-rank fits, not the user's model.
       tab <- suppressMessages(stats::anova(r$model))
@@ -1265,7 +1317,6 @@
           "F values of the effects not of interest are approximately 0)."
         )
       }
-      if (sr$renamed && "Term" %in% names(tab)) tab$Term <- .unsafe_term(tab$Term, m)
       if (strata) {
         art_notes <- c(art_notes, paste0(
           "The aligned rank transform used the error term `", gsub("`", "", .rm_error_term(cluster, rm_w)),
@@ -1275,13 +1326,10 @@
       }
       result(
         r$model, "art", "report_art", "ARTool::art",
-        .call_string("ARTool::art", .fit_formula(
-          outcome, predictors, cluster,
-          random = if (strata) .rm_error_term(cluster, rm_w)
-        )),
+        .call_string("ARTool::art", fml),
         report_object = tab, anova = .anova_rows(tab),
         random = if (!is.null(cluster) && !strata) paste0("(1 | ", .bt(cluster), ")") else NULL,
-        warnings = r$warnings, messages = r$messages, name_map = m,
+        warnings = r$warnings, messages = r$messages,
         notes = art_notes, art_error = if (strata) "strata" else if (!is.null(cluster)) "mixed" else NULL,
         rm_within = if (strata) rm_w, con_model = con_model
       )
@@ -1307,29 +1355,19 @@
       data[c(predictors, cluster)] <- lapply(data[c(predictors, cluster)], function(v) {
         if (is.factor(v)) droplevels(v) else v
       })
-      sr <- .safe_rename(data, c(outcome, predictors, cluster))
-      m <- sr$map
-      f <- stats::as.formula(paste(m[[outcome]], "~", m[[predictors]]))
+      f <- .fit_formula(outcome, predictors)
       # nparLD before 2.3.0 prints a description of the design to stdout and
       # offers no argument to turn it off, so it is captured rather than passed.
       model <- NULL
       invisible(utils::capture.output(
-        model <- nparLD::nparLD(f, data = as.data.frame(sr$data), subject = m[[cluster]])
+        model <- nparLD::nparLD(f, data = data, subject = cluster)
       ))
-      if (sr$renamed) {
-        for (nm in c("ANOVA.test", "ATS", "Wald.test", "ANOVA.test.mod.Box")) {
-          if (!is.null(model[[nm]]) && !is.null(rownames(model[[nm]]))) {
-            rownames(model[[nm]]) <- .unsafe_term(rownames(model[[nm]]), m)
-          }
-        }
-      }
       result(
         model, "nparld", "report_nparld", "nparLD::nparLD",
         paste0(
           "nparLD::nparLD(", .bt(outcome), " ~ ", .bt(predictors), ", subject = \"",
           cluster, "\", data = your_data)"
-        ),
-        name_map = m
+        )
       )
     },
     "stats::aov" = {
@@ -1339,35 +1377,27 @@
     },
     "afex::aov_car" = if (!is.null(cluster)) {
       .fit_need("afex", "a repeated-measures ANOVA")
-      sr <- .safe_rename(data, c(outcome, predictors, cluster))
-      m <- sr$map
-      pr <- unname(m[predictors])
       rm_w <- rec$rm_design$within
       # afex turns the levels of the within factors into column names of the wide
       # data, joined with "_": "3 m" becomes "X3.m", and levels that hold an
       # underscore can collide. Fit on unambiguous names and keep the way back,
       # so that tables and sentences name the conditions as the data do.
       level_map <- lapply(stats::setNames(rm_w, rm_w), function(v) {
-        lev <- levels(droplevels(as.factor(sr$data[[m[[v]]]])))
+        lev <- levels(droplevels(as.factor(data[[v]])))
         stats::setNames(lev, make.names(gsub("_", ".", lev, fixed = TRUE), unique = TRUE))
       })
       for (v in rm_w) {
-        sr$data[[m[[v]]]] <- factor(sr$data[[m[[v]]]], levels = level_map[[v]], labels = names(level_map[[v]]))
+        data[[v]] <- factor(data[[v]], levels = level_map[[v]], labels = names(level_map[[v]]))
       }
-      fml <- stats::as.formula(paste0(
-        .bt(m[[outcome]]), " ~ ", paste(.bt(pr), collapse = " * "),
-        " + ", .rm_error_term(m[[cluster]], unname(m[rm_w]))
-      ))
-      r <- .fit_eval(quote(afex::aov_car), fml, sr$data,
-        anova_table = list(correction = "GG", es = "ges"))
+      fml <- .fit_formula(outcome, predictors, random = .rm_error_term(cluster, rm_w))
+      r <- .fit_eval(quote(afex::aov_car), fml, data, anova_table = list(correction = "GG", es = "ges"))
       tab <- r$model$anova_table
       omni <- .anova_rows(tab)
-      omni <- .add_ges(omni, r$model)
       adj <- tryCatch(suppressWarnings(summary(r$model)$pval.adjustments), error = function(e) NULL)
       omni$epsilon <- if (is.null(adj)) NA_real_ else unname(adj[match(omni$term, rownames(adj)), "GG eps"])
       # Between-subjects terms of a mixed design are ordinary F tests (no epsilon).
       omni$method <- ifelse(is.na(omni$epsilon), "F", "GG")
-      omni$term <- .unsafe_term(omni$term, m)
+      omni <- .add_ges(omni, tab[omni$term, "ges"])
       result(
         r$model, "afex_rm", NA_character_, "afex::aov_car",
         paste0(
@@ -1376,8 +1406,7 @@
           ", data = your_data, anova_table = list(correction = \"GG\", es = \"ges\"))"
         ),
         report_object = tab, anova = omni,
-        warnings = r$warnings, messages = r$messages, name_map = m, rm_within = rm_w,
-        level_map = level_map,
+        warnings = r$warnings, messages = r$messages, rm_within = rm_w, level_map = level_map,
         notes = paste0(
           "Degrees of freedom are Greenhouse-Geisser corrected (the epsilon is reported with each ",
           "test) and the effect size is generalized eta squared (Olejnik & Algina, 2003)."
@@ -1403,7 +1432,7 @@
             " + Error(row_id), data = ", .your_data_with_row_id, ")"
           ),
           report_object = r$model$anova_table,
-          anova = .add_ges(.anova_rows(r$model$anova_table), r$model),
+          anova = .anova_rows(r$model$anova_table),
           warnings = r$warnings, messages = r$messages
         )
       } else {
@@ -1468,10 +1497,7 @@
       if (is.null(cluster)) {
         stop("A clustered nominal outcome needs the `cluster` column.", call. = FALSE)
       }
-      sr <- .safe_rename(data, c(outcome, predictors, cluster))
-      m <- sr$map
-      fml <- .fit_formula(m[[outcome]], unname(m[predictors]), NULL, interaction = interaction)
-      rnd <- stats::as.formula(paste("~ 1 |", m[[cluster]]))
+      rnd <- stats::as.formula(paste("~ 1 |", cluster))
       # The analytic gradient of mclogit 0.9.15 is wrong with three or more categories
       # (fixed in its development version): the default fit stops before the optimum
       # and warns about "false convergence" in nearly every data set.
@@ -1479,7 +1505,7 @@
       # with trace = FALSE; its warnings are still captured by .fit_eval().
       r <- NULL
       invisible(utils::capture.output(utils::capture.output(
-        r <- .fit_eval(quote(mclogit::mblogit), fml, sr$data,
+        r <- .fit_eval(quote(mclogit::mblogit), no_re, data,
           random = rnd, trace = FALSE, use.gradient = "numeric"
         ),
         type = "message"
@@ -1488,7 +1514,7 @@
         r$model, "mblogit", NA_character_, "mclogit::mblogit",
         .call_string("mclogit::mblogit", no_re, paste0("random = ~ 1 | ", .bt(cluster), ", use.gradient = \"numeric\"")),
         random = paste0("(1 | ", .bt(cluster), ")"),
-        warnings = r$warnings, messages = r$messages, name_map = m
+        warnings = r$warnings, messages = r$messages
       )
     },
     stop(
@@ -1507,12 +1533,7 @@
 #   * mclogit::mblogit(): Wald tests, because it maximizes a quasi-likelihood.
 .omnibus_nominal <- function(fit, rec, data) {
   if (identical(fit$engine, "mblogit")) {
-    m <- fit$name_map
-    tab <- .omnibus_table(fit$model, response = m[[rec$outcome]])
-    tab$term <- vapply(strsplit(tab$term, ":", fixed = TRUE), function(v) {
-      paste(names(m)[match(v, m)], collapse = ":")
-    }, character(1))
-    return(tab)
+    return(.omnibus_table(fit$model, response = rec$outcome))
   }
   if (!requireNamespace("car", quietly = TRUE)) {
     stop("the 'car' package is needed for omnibus tests of this model class", call. = FALSE)
@@ -1633,18 +1654,14 @@
 }
 
 
-# Internal: the original factor and level names in an emmeans grid of a
-# repeated-measures ANOVA, which is fitted on syntactic ones (see the
-# "afex::aov_car" branch of .fit_dispatch()).
-.restore_grid_names <- function(em, name_map, level_map) {
-  safe <- names(em@levels)
-  vars <- names(name_map)[match(safe, name_map)]
-  new <- lapply(seq_along(vars), function(i) {
-    lev <- as.character(em@levels[[i]])
-    orig <- level_map[[vars[[i]]]]
-    if (is.null(orig)) lev else unname(orig[lev])
+# Internal: the original level names in an emmeans grid of a repeated-measures ANOVA
+# (see the "afex::aov_car" branch of .fit_dispatch()).
+.restore_grid_levels <- function(em, level_map) {
+  levels <- lapply(stats::setNames(nm = names(em@levels)), function(v) {
+    lev <- as.character(em@levels[[v]])
+    if (is.null(level_map[[v]])) lev else unname(level_map[[v]][lev])
   })
-  stats::update(em, levels = stats::setNames(new, vars))
+  stats::update(em, levels = levels)
 }
 
 
@@ -1654,9 +1671,8 @@
 .contrast_family <- function(fit, f, by, adjust, rec, data) {
   term <- if (length(by)) paste0(f, " | ", paste(by, collapse = ", ")) else f
   if (identical(fit$engine, "art")) {
-    m <- fit$name_map
     if (!length(by)) {
-      con <- ARTool::art.con(fit$model, unname(m[[f]]), adjust = adjust)
+      con <- ARTool::art.con(fit$model, f, adjust = adjust)
       tab <- .std_contrasts(as.data.frame(con), term, NULL, adjust, .contrast_level_pairs(con))
       tab$scale <- "aligned ranks"
       return(list(grid = con, table = .art_contrast_effect_sizes(tab, f, NULL, rec, data)))
@@ -1665,9 +1681,9 @@
     # pairs that share the levels of `by`, adjusting within each of its levels.
     vars <- rec$predictors[rec$predictors %in% c(f, by)]
     mod <- if (!is.null(fit$con_model)) fit$con_model else fit$model
-    con <- ARTool::art.con(mod, paste(unname(m[vars]), collapse = ":"), adjust = "none")
+    con <- ARTool::art.con(mod, paste(vars, collapse = ":"), adjust = "none")
     s <- as.data.frame(con)
-    lv <- .art_con_cell_pairs(con, mod$data, unname(m[vars]))
+    lv <- .art_con_cell_pairs(con, mod$data, vars)
     fi <- match(f, vars)
     bi <- match(by, vars)
     keep <- vapply(lv, function(z) {
@@ -1688,13 +1704,8 @@
   args <- list(fit$model, specs = f)
   if (length(by)) args$by <- by
   if (identical(fit$engine, "lm_hc3")) args$vcov. <- car::hccm(fit$model, type = "hc3")
-  if (identical(fit$engine, "afex_rm")) {
-    # A separate error term per contrast: no sphericity assumption.
-    args$model <- "multivariate"
-    m <- fit$name_map
-    args$specs <- unname(m[[f]])
-    if (length(by)) args$by <- unname(m[by])
-  }
+  # A separate error term per contrast: no sphericity assumption.
+  if (identical(fit$engine, "afex_rm")) args$model <- "multivariate"
   # Same degrees of freedom as the omnibus test (Satterthwaite); emmeans'
   # default for lmer fits is Kenward-Roger, and beyond `lmerTest.limit` rows
   # (3000) it uses z-tests. emmeans' own messages (e.g. that results may be
@@ -1705,8 +1716,8 @@
     args$lmerTest.limit <- nrow(data)
   }
   em <- do.call(emmeans::emmeans, args)
-  if (identical(fit$engine, "afex_rm")) em <- .restore_grid_names(em, fit$name_map, fit$level_map)
-  # Renaming the grid clears its grouping.
+  if (identical(fit$engine, "afex_rm")) em <- .restore_grid_levels(em, fit$level_map)
+  # Renaming the levels clears the grouping of the grid.
   if (length(by)) em <- stats::update(em, by.vars = by)
   con <- emmeans::contrast(em, method = "pairwise", adjust = adjust)
   sum_args <- list(con, infer = c(TRUE, TRUE))
@@ -2179,7 +2190,10 @@
 #' random intercept only and gets Type III Wald tests
 #' (\code{emmeans::joint_tests()}). Pairwise contrasts are not computed.
 #'
-#' @param data The data frame.
+#' @param data The data frame. Column names can contain any character. The model is
+#'   fitted on syntactic versions of names such as \code{Time (s)} or
+#'   \code{estimate} (a column of the \pkg{emmeans} tables), which \code{$model} and
+#'   \code{$emmeans} show. All other results have the names of the data.
 #' @param outcome The dependent variable (column name as string).
 #' @param predictors Character vector of independent variable column names.
 #' @param cluster Optional column identifying the subject or cluster for
@@ -2381,6 +2395,23 @@ fit_recommended <- function(data, outcome, predictors = NULL, cluster = NULL,
   omnibus_test <- match.arg(omnibus_test)
   eq_bounds <- .check_equivalence_bounds(equivalence_bounds)
   .check_columns(data, c(outcome, predictors, cluster))
+
+  map <- .safe_names(data, c(outcome, predictors, cluster))
+  if (length(map) > 0L) {
+    new <- function(x) if (!is.null(x)) unname(ifelse(x %in% names(map), map[x], x))
+    data <- as.data.frame(data)
+    names(data) <- new(names(data))
+    fit <- .with_data_names(map = map, fit_recommended(
+      data, new(outcome), new(predictors), new(cluster),
+      design = design, outcome_type = outcome_type, ordinal_max_levels = ordinal_max_levels,
+      interaction = interaction, contrasts = contrasts, adjust = adjust, verbose = verbose,
+      factors = new(factors), random_slopes = new(random_slopes), alpha = alpha,
+      selection = selection, rm_method = rm_method, art_error = art_error,
+      re_reduction = re_reduction, omnibus_test = omnibus_test, equivalence_bounds = equivalence_bounds
+    ))
+    if (!is.null(sink_to)) .write_tex(fit$sentences, sink_to)
+    return(fit)
+  }
 
   # recommend_test() accepts this combination and writes a `cluster_id`
   # placeholder into its fit_call string, but there is nothing to fit a random

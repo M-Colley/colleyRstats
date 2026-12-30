@@ -170,6 +170,16 @@ existing scripts. To reproduce the tests and numbers of 0.3.2 with
   29 simulated data sets, the standard errors were off by up to 9%. The numeric
   gradient is used now. The warning about "false convergence", which appeared for
   every model, is gone.
+- Unusual column names no longer change the results of `fit_recommended()`. With a
+  numeric predictor such as `log(x)` or `cost $`, the main effect of the condition
+  was tested where this predictor is zero (p = .481 instead of p < .001 in an
+  example), and other tests were missing. With a cluster such as `P ID`, models of
+  counts had an R squared and an ICC of 1.00. A factor with the name of a column in
+  the tables of 'emmeans', such as `estimate`, stopped the analysis. The model is
+  now fitted on syntactic names, which `$model` and `$emmeans` show. All other
+  results have the names of the data. **Re-run analyses with such names.**
+  `reportGLMM()` says so when it has to leave out a test or R squared for this
+  reason.
 - Printing a multinomial model no longer shows the source code of
   `nnet::multinom()` and all data.
 - `fit_recommended()` stops when a combination of factor levels has no observations

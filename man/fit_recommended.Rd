@@ -52,7 +52,9 @@ are genuinely ambiguous from the data alone.}
 \item{interaction}{Logical. With more than one predictor, fit the full
 factorial model (\code{TRUE}, default) or main effects only
 (\code{FALSE}). The aligned rank transform always needs the full model, so
-\code{FALSE} is refused on that route.}
+\code{FALSE} is refused on that route. A design without observations in one
+of the cells is refused with \code{TRUE}, because its main effects are not
+defined in a model with interactions.}
 
 \item{contrasts}{Logical. Compute post-hoc contrasts between the levels of
 the categorical predictors. Default \code{TRUE}.}

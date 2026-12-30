@@ -981,6 +981,33 @@
 }
 
 
+# Internal: a model with interactions needs observations in every combination of the
+# factor levels. Otherwise its Type III main effects are not defined, and the
+# fitting functions drop a coefficient without a word or stop with "aliased
+# coefficients".
+.check_cells <- function(data, factors) {
+  if (length(factors) < 2L) {
+    return(invisible())
+  }
+  n <- table(lapply(data[factors], function(v) droplevels(as.factor(v))))
+  empty <- which(n == 0L, arr.ind = TRUE)
+  others <- nrow(empty) - 1L
+  if (others < 0L) {
+    return(invisible())
+  }
+  stop(
+    "There are no observations with ",
+    paste0("`", factors, "` = ", mapply(`[[`, dimnames(n), empty[1L, ]), collapse = " and "),
+    if (others > 0L) paste0(" (and in ", others, " other combination", if (others > 1L) "s", ")"),
+    ", so the main effects are not defined in a model with interactions. Use ",
+    "`interaction = FALSE` to test the main effects only, or compare the observed ",
+    "combinations as the levels of one predictor: `interaction(", paste(.bt(factors), collapse = ", "),
+    ", drop = TRUE)`.",
+    call. = FALSE
+  )
+}
+
+
 # Internal: fit the model a recommendation names. Returns the fitted object
 # plus the engine that produced it, the function actually called, the call as
 # a string, and -- for mixed models -- the random-effects structure that was
@@ -2116,7 +2143,9 @@
 #' @param interaction Logical. With more than one predictor, fit the full
 #'   factorial model (\code{TRUE}, default) or main effects only
 #'   (\code{FALSE}). The aligned rank transform always needs the full model, so
-#'   \code{FALSE} is refused on that route.
+#'   \code{FALSE} is refused on that route. A design without observations in one
+#'   of the cells is refused with \code{TRUE}, because its main effects are not
+#'   defined in a model with interactions.
 #' @param contrasts Logical. Compute post-hoc contrasts between the levels of
 #'   the categorical predictors. Default \code{TRUE}.
 #' @param adjust Multiplicity adjustment for those contrasts, passed to
@@ -2391,6 +2420,7 @@ fit_recommended <- function(data, outcome, predictors = NULL, cluster = NULL,
     data, outcome, predictors, cluster,
     outcome_type = rec$outcome_type, categorical = rec$categorical, verbose = verbose
   )
+  if (isTRUE(interaction)) .check_cells(data, names(which(rec$categorical)))
 
   fit <- .fit_dispatch(rec, data, interaction = interaction, verbose = verbose, re_reduction = re_reduction)
   if (isTRUE(verbose)) {

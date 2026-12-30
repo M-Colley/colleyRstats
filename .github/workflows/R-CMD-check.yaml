@@ -3,10 +3,12 @@
 on:
   push:
     branches: [main, master]
+  # Every base branch: a stacked pull request needs the checks as well.
   pull_request:
-    branches: [main, master]
 
 name: R-CMD-check
+
+permissions: read-all
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.head_ref }}
@@ -43,7 +45,7 @@ jobs:
       R_KEEP_PKG_SOURCE: yes
 
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
 
       - uses: r-lib/actions/setup-pandoc@v2
         with:
@@ -53,6 +55,10 @@ jobs:
         with:
           r-version: ${{ matrix.config.r }}
           use-public-rspm: true
+
+      # The tests compile the generated LaTeX where pdflatex is available.
+      - uses: r-lib/actions/setup-tinytex@v2
+        if: runner.os == 'Linux' && matrix.config.r == 'release'
 
       - name: Force source installs on macOS
         if: runner.os == 'macOS'
@@ -101,7 +107,7 @@ jobs:
       NOT_CRAN: false
 
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
 
       - uses: r-lib/actions/setup-pandoc@v2
         with:

@@ -210,7 +210,9 @@ existing scripts. To reproduce the tests and numbers of 0.3.2 with
 - `report_all(sink_dir)` failed or wrote into a subfolder when the name of a
   dependent variable contains characters such as `/`, `:` or `?`.
 - `summarize_sickness()` accepts column names with spaces, and it warns about
-  ratings without an `id` or `by` value.
+  ratings without an `id` or `by` value. It stops when a grouping column has the
+  name of a summary column, such as `peak`. The result used to have two columns with
+  this name.
 - `use_study_project()` wrote invalid YAML for a project name with quotes, and it
   scored a questionnaire twice when it was listed twice.
 - `fit_recommended()` runs the alignment check of 'ARTool' for aligned rank

@@ -1411,6 +1411,13 @@ test_that("the notes of a two-item scale are all kept", {
   expect_match(row$note, "report spearman_brown.*; alpha interval failed")
 })
 
+test_that("summarize_sickness() refuses a grouping column named like a summary column", {
+  d <- data.frame(pid = rep(1:2, each = 3), peak = "a", reached = "b", fms = 1:6)
+  expect_error(summarize_sickness(d, "fms", "pid", by = "peak"), "Rename the column", fixed = TRUE)
+  expect_error(summarize_sickness(d, "fms", "pid", by = "reached", threshold = 5), "`reached`", fixed = TRUE)
+  expect_identical(names(summarize_sickness(d, "fms", "pid", by = "reached"))[1:3], c("pid", "reached", "n"))
+})
+
 test_that("summarize_sickness() accepts any column name and reports unassigned ratings", {
   d <- data.frame(
     `Participant ID` = rep(c("p2", "p1"), each = 3), decreasing = rep(c("b", "a"), each = 3),

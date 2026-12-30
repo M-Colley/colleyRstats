@@ -1353,6 +1353,40 @@ test_that("check_normality_by_group() says when values are text", {
   expect_false(res)
 })
 
+test_that("replace_values() finds a number in text written in either notation", {
+  both <- c("1e+05", "100000", "x")
+  expect_identical(replace_values(data.frame(a = both), 100000, "big")$a, c("big", "big", "x"))
+  expect_identical(replace_values(data.frame(a = factor(both)), 100000, "big")$a, factor(c("big", "big", "x"), levels = c("100000", "1e+05", "x", "big")))
+  expect_identical(replace_values(data.frame(a = c("1e-05", "0.00001")), 0.00001, "small")$a, c("small", "small"))
+})
+
+test_that("replace_values() converts between numeric and logical, and keeps NaN", {
+  num <- data.frame(a = c(1, 2))
+  lgl <- data.frame(a = c(TRUE, FALSE))
+  expect_identical(replace_values(num, 2, FALSE)$a, c(1, 0))
+  expect_identical(replace_values(lgl, TRUE, 0)$a, c(FALSE, FALSE))
+  expect_identical(replace_values(num, 2, NaN)$a, c(1, NaN))
+  expect_identical(replace_values(data.frame(a = c(1, NaN, NA)), NaN, 0)$a, c(1, 0, NA))
+  expect_error(replace_values(num, 2, "two"), "incompatible with numeric")
+  expect_error(replace_values(lgl, TRUE, "yes"), "incompatible with logical")
+})
+
+test_that("check_normality_by_group() reads a blank cell as missing", {
+  set.seed(1)
+  d <- data.frame(g = rep(c("a", "b"), each = 20), y = as.character(round(stats::rnorm(40), 3)))
+  d$y[c(3, 30)] <- c("", " ")
+  expect_no_warning(res <- check_normality_by_group(d, "g", "y"))
+  expect_identical(attr(res, "tests")$n, c(19L, 19L))
+})
+
+test_that("stat_sum_df() accepts an unnamed mapping", {
+  f <- function(x) data.frame(y = mean(x), ymin = min(x), ymax = max(x))
+  p <- ggplot2::ggplot(mtcars, ggplot2::aes(x = factor(cyl), y = mpg))
+  b <- ggplot2::layer_data(p + stat_sum_df(f, "crossbar", ggplot2::aes(y = hp)))
+  expect_equal(b$ymax, as.vector(tapply(mtcars$hp, mtcars$cyl, max)))
+  expect_identical(unique(b$colour), "red")
+})
+
 test_that("stat_sum_df() lets the caller set colour and width", {
   f <- function(x) data.frame(y = mean(x), ymin = mean(x), ymax = mean(x))
   p <- ggplot2::ggplot(mtcars, ggplot2::aes(factor(cyl), mpg))

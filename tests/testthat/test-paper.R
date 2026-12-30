@@ -208,7 +208,7 @@ test_that("assumption_methods_text justifies parametric and non-parametric choic
     v = rep(qnorm(seq(0.05, 0.95, length.out = 20)), times = 2)
   )
   expect_message(
-    txt <- assumption_methods_text(d_normal, x = "g", y = "v"),
+    txt <- assumption_methods_text(d_normal, x = "g", y = "v", selection = "pretest"),
     "parametric tests were used"
   )
   expect_match(txt, "Shapiro--Wilk", fixed = TRUE)
@@ -218,7 +218,7 @@ test_that("assumption_methods_text justifies parametric and non-parametric choic
     g = rep(c("A", "B"), each = 20),
     v = rep((1:20)^4, times = 2)
   )
-  txt_skew <- suppressMessages(assumption_methods_text(d_skew, x = "g", y = "v"))
+  txt_skew <- suppressMessages(assumption_methods_text(d_skew, x = "g", y = "v", selection = "pretest"))
   expect_match(txt_skew, "non-parametric tests were used")
   expect_match(txt_skew, "W =", fixed = TRUE)
 })
@@ -242,7 +242,7 @@ test_that("assumption_methods_text names an untestable group instead of calling 
   # were used".
   q <- qnorm(seq(0.05, 0.95, length.out = 10))
   d <- data.frame(g = rep(c("A", "B", "C"), each = 10), v = c(rep(7, 10), q + 4, q + 3))
-  txt <- suppressMessages(assumption_methods_text(d, x = "g", y = "v"))
+  txt <- suppressMessages(assumption_methods_text(d, x = "g", y = "v", selection = "pretest"))
 
   expect_match(txt, "group A (all values identical) could not be tested", fixed = TRUE)
   expect_match(txt, "treated as non-normal", fixed = TRUE)
@@ -258,7 +258,7 @@ test_that("assumption_methods_text reports the decisive group with its adjusted 
   withr::local_options(colleyRstats.leading_zero = TRUE)
   q <- qnorm(seq(0.05, 0.95, length.out = 20))
   d <- data.frame(g = rep(c("A", "B", "C"), each = 20), v = c(q, q, (1:20)^4))
-  txt <- suppressMessages(assumption_methods_text(d, x = "g", y = "v"))
+  txt <- suppressMessages(assumption_methods_text(d, x = "g", y = "v", selection = "pretest"))
 
   expect_match(txt, "each of the 3 groups of g (Holm-corrected for 3 tests)", fixed = TRUE)
   # the statistic belongs to the named group and its p is labelled as adjusted;
@@ -268,10 +268,12 @@ test_that("assumption_methods_text reports the decisive group with its adjusted 
   expect_false(grepl("minimum", txt, fixed = TRUE))
 
   d_ok <- data.frame(g = rep(c("A", "B"), each = 20), v = c(q, q + 1))
-  txt_ok <- suppressMessages(assumption_methods_text(d_ok, x = "g", y = "v"))
+  txt_ok <- suppressMessages(assumption_methods_text(d_ok, x = "g", y = "v", selection = "pretest"))
   expect_match(txt_ok, "smallest $p$: $W = ", fixed = TRUE)
   expect_match(txt_ok, "for group A)", fixed = TRUE)
-  expect_match(txt_ok, "; therefore, parametric tests were used.", fixed = TRUE)
+  expect_match(txt_ok, "did not reject normality", fixed = TRUE)
+  expect_match(txt_ok, "; parametric tests were used.", fixed = TRUE)
+  expect_no_match(txt_ok, "no significant deviation", fixed = TRUE)
 })
 
 test_that("assumption_methods_text tests what a within-subjects analysis assumes", {
@@ -335,7 +337,8 @@ test_that("assumption_methods_text names the variance test that was run", {
 
   # a rank-based analysis is not Welch-corrected, so the sentence must not say so
   d_skew <- data.frame(g = rep(c("A", "B"), each = 20), v = c((1:20)^4, (1:20)^4))
-  txt3 <- suppressMessages(assumption_methods_text(d_skew, x = "g", y = "v", include_homogeneity = TRUE))
+  txt3 <- suppressMessages(assumption_methods_text(d_skew, x = "g", y = "v", include_homogeneity = TRUE,
+                                                   selection = "pretest"))
   expect_false(grepl("Welch", txt3, fixed = TRUE))
 })
 
@@ -575,4 +578,42 @@ test_that("cite_methods cites a method named twice only once", {
   once <- suppressMessages(cite_methods("ggstatsplot"))
   twice <- suppressMessages(cite_methods(c("ggstatsplot", "GGSTATSPLOT")))
   expect_identical(twice, once)
+})
+
+
+test_that("assumption_methods_text states an a priori choice by default (C1)", {
+  q <- qnorm(seq(0.05, 0.95, length.out = 20))
+  d <- data.frame(g = rep(c("A", "B"), each = 20), v = c(q, 3 * q))
+  txt <- suppressMessages(assumption_methods_text(d, x = "g", y = "v", include_homogeneity = TRUE))
+  expect_match(txt, "chosen a priori", fixed = TRUE)
+  expect_match(txt, "Welch", fixed = TRUE)
+  expect_match(txt, "did not reject normality", fixed = TRUE)
+  expect_match(txt, "this did not determine the test", fixed = TRUE)
+  expect_no_match(txt, "therefore", fixed = TRUE)
+  d$id <- rep(1:20, 2)
+  txt_w <- suppressMessages(assumption_methods_text(d, x = "g", y = "v", subject = "id"))
+  expect_match(txt_w, "Greenhouse", fixed = TRUE)
+})
+
+
+test_that("analyze_and_report and report_all warn about ordinal outcomes and leave routing unchanged (C5)", {
+  skip_if_not_installed("ggstatsplot")
+  set.seed(5)
+  d <- data.frame(
+    g = factor(rep(c("A", "B"), each = 25)),
+    item = rep(1:5, length.out = 50),
+    score = rnorm(50)
+  )
+  expect_warning(
+    res <- suppressMessages(analyze_and_report(d, dv = "item", iv = "g")),
+    "outcome_type = \"ordinal\"", fixed = TRUE
+  )
+  expect_s3_class(res$plot, "ggplot")
+  # continuous outcomes do not warn
+  expect_no_warning(suppressMessages(analyze_and_report(d, dv = "score", iv = "g")))
+  # report_all goes through analyze_and_report() for each outcome
+  expect_warning(
+    suppressMessages(report_all(d, dvs = c("item", "score"), iv = "g")),
+    "`item` looks like an ordinal rating"
+  )
 })

@@ -10,7 +10,8 @@ reportMeanAndSD(
   iv = "testiv",
   dv = "testdv",
   sink_to = NULL,
-  as_comment = FALSE
+  as_comment = FALSE,
+  descriptives = c("mean", "median", "trimmed")
 )
 
 report_mean_sd(
@@ -18,7 +19,8 @@ report_mean_sd(
   iv = "testiv",
   dv = "testdv",
   sink_to = NULL,
-  as_comment = FALSE
+  as_comment = FALSE,
+  descriptives = c("mean", "median", "trimmed")
 )
 }
 \arguments{
@@ -34,6 +36,13 @@ so a manuscript can \code{\\input{}} them}
 \item{as_comment}{if \code{TRUE}, every line is prefixed with a percent
 sign (a LaTeX comment) and written one per line, as before 0.3.0.
 Defaults to \code{FALSE}: real text.}
+
+\item{descriptives}{which descriptives to print per level: \code{"mean"}
+(default; \code{\\m} and \code{\\sd}), \code{"median"} (\code{\\mdn} and
+\code{\\iqr}, the pair that accompanies rank-based tests) or
+\code{"trimmed"} (20\% trimmed mean and 20\% winsorized SD, for Yuen's
+test). The same descriptives as in \code{\link[=reportDunnTest]{reportDunnTest()}} and the other post
+hoc reporters.}
 }
 \value{
 Invisibly returns the formatted lines (one per level) as a character

@@ -30,7 +30,8 @@ Imports:
     statsExpressions (>= 2.0.0),
     stringr,
     tidyr,
-    utils
+    utils,
+    withr
 Suggests:
     afex,
     ARTool (>= 0.11.0),
@@ -51,6 +52,7 @@ Suggests:
     lme4,
     lmerTest,
     MASS,
+    MBESS,
     mclogit,
     moocore,
     nnet,
@@ -69,7 +71,6 @@ Suggests:
     scales,
     testthat (>= 3.3.0),
     tibble,
-    withr,
     WRS2,
     writexl,
     xtable

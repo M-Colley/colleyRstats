@@ -9,14 +9,18 @@ reportNparLD(
   model,
   dv = "Testdependentvariable",
   write_to_clipboard = FALSE,
-  sink_to = NULL
+  sink_to = NULL,
+  only_significant = FALSE,
+  rte = TRUE
 )
 
 report_nparld(
   model,
   dv = "Testdependentvariable",
   write_to_clipboard = FALSE,
-  sink_to = NULL
+  sink_to = NULL,
+  only_significant = FALSE,
+  rte = TRUE
 )
 }
 \arguments{
@@ -28,6 +32,13 @@ report_nparld(
 
 \item{sink_to}{optional path of a \code{.tex} file to write the sentences to,
 so a manuscript can \code{\\input{}} them}
+
+\item{only_significant}{if \code{FALSE} (default) non-significant terms are
+reported too, with their statistics; \code{TRUE} reports significant terms only
+(the behaviour up to version 0.3.2).}
+
+\item{rte}{whether to append the sentence with the relative treatment
+effects and their confidence intervals (default \code{TRUE}).}
 }
 \value{
 Invisibly returns the reported sentence(s) as a character vector;
@@ -36,9 +47,15 @@ the text is also emitted via \code{message()}.
 \description{
 Only significant main and interaction effects of the ANOVA-type statistic
 (ATS) are reported, as \eqn{F(df, \infty)}{F(df, Inf)} with the estimated (fractional)
-numerator degrees of freedom. P-values are rounded for the third digit. No
-effect size is attached: the relative treatment effects 'nparLD' estimates
-describe factor-level combinations, not the terms of the ATS table.
+numerator degrees of freedom, one sentence per term (see \code{only_significant}).
+P-values are rounded for the third digit. The effect sizes of 'nparLD' are
+the relative treatment effects (RTE) of the factor-level combinations, which
+describe cells, not the terms of the ATS table; they are reported in a
+sentence of their own with a two-sided confidence interval (Noguchi et al.,
+2012; the interval stored by 'nparLD' in older versions, otherwise a logit
+Wald interval from the standard error, or a normal one when the fit used
+\code{CI.method = "normal"}). Both the 'nparLD' >= 2.3.0 structure (\verb{$effects}) and
+the older one (\verb{$RTE}, \verb{$Conf.Int}) are read.
 A term is reported as an interaction when its name contains \code{":"}.
 Attention: the independent variables of the formula and the term specifying the participant must be factors (i.e., use as.factor()).
 }
@@ -79,4 +96,10 @@ if (requireNamespace("nparLD", quietly = TRUE)) {
   reportNparLD(model, dv = "TLX1")
 }
 }
+}
+\references{
+Noguchi, K., Gel, Y. R., Brunner, E., & Konietschke, F. (2012).
+nparLD: An R software package for the nonparametric analysis of
+longitudinal data in factorial experiments. \emph{Journal of Statistical
+Software}, 50(12), 1--23.
 }

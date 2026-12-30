@@ -22,6 +22,14 @@ test_that("latex_preamble writes the macros to a file", {
   unlink(dirname(path), recursive = TRUE)
 })
 
+test_that("bounded statistics drop the leading zero by default (APA 7)", {
+  withr::local_options(colleyRstats.leading_zero = NULL)
+  expect_equal(colleyRstats:::.fmt_bounded(0.033, 3), ".033")
+  expect_equal(colleyRstats:::.fmt_p_macro(0.033), "\\p{.033}")
+  withr::local_options(colleyRstats.leading_zero = TRUE)
+  expect_equal(colleyRstats:::.fmt_bounded(0.033, 3), "0.033")
+})
+
 test_that("formatters honor the APA leading-zero option", {
   old <- options(colleyRstats.leading_zero = FALSE)
   on.exit(options(old), add = TRUE)
@@ -39,6 +47,8 @@ test_that("formatters honor the APA leading-zero option", {
 })
 
 test_that(".fmt_p_macro supports the adjusted-p macros", {
+  # these checks pin the number format; the default (no leading zero) is tested in test-paper.R
+  withr::local_options(colleyRstats.leading_zero = TRUE)
   expect_equal(colleyRstats:::.fmt_p_macro(0.02, macro = "padj", minor_macro = "padjminor"), "\\padj{0.020}")
   expect_equal(colleyRstats:::.fmt_p_macro(0.0002, macro = "padj", minor_macro = "padjminor"), "\\padjminor{0.001}")
 })
@@ -244,6 +254,8 @@ test_that("assumption_methods_text names an untestable group instead of calling 
 })
 
 test_that("assumption_methods_text reports the decisive group with its adjusted p", {
+  # these checks pin the number format; the default (no leading zero) is tested in test-paper.R
+  withr::local_options(colleyRstats.leading_zero = TRUE)
   q <- qnorm(seq(0.05, 0.95, length.out = 20))
   d <- data.frame(g = rep(c("A", "B", "C"), each = 20), v = c(q, q, (1:20)^4))
   txt <- suppressMessages(assumption_methods_text(d, x = "g", y = "v"))
@@ -277,6 +289,8 @@ test_that("assumption_methods_text tests what a within-subjects analysis assumes
 })
 
 test_that("assumption_methods_text never rounds a p-value across .05", {
+  # these checks pin the number format; the default (no leading zero) is tested in test-paper.R
+  withr::local_options(colleyRstats.leading_zero = TRUE)
   fake <- FALSE
   attr(fake, "tests") <- data.frame(
     group = c("A", "B"), n = c(20, 20), W = c(0.9, 0.97),
@@ -294,6 +308,8 @@ test_that("assumption_methods_text never rounds a p-value across .05", {
 })
 
 test_that("assumption_methods_text names the variance test that was run", {
+  # these checks pin the number format; the default (no leading zero) is tested in test-paper.R
+  withr::local_options(colleyRstats.leading_zero = TRUE)
   fake_lev <- function(method = NULL) {
     function(...) {
       res <- FALSE

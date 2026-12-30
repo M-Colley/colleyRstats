@@ -89,7 +89,7 @@ test_that("reportART reports no significant effects when appropriate", {
   )
 
   expect_message(
-    reportART(model, dv = "mental demand"),
+    reportART(model, dv = "mental demand", only_significant = TRUE),
     "no significant effects on mental demand"
   )
 })
@@ -438,7 +438,7 @@ test_that("reportggstatsplotPostHoc names the test when nothing is significant",
   expect_message(
     reportggstatsplotPostHoc(
       df, fake_pwc_plot("Dunn", "Holm", p.value = 0.9),
-      iv = "grp", dv = "val"
+      iv = "grp", dv = "val", only_significant = TRUE
     ),
     "Dunn post-hoc test \\(Holm-adjusted\\) found no significant differences"
   )
@@ -675,12 +675,18 @@ test_that("reportArtCon reports no significant differences when appropriate", {
   ac <- ARTool::art.con(m, ~ mode, adjust = "holm")
 
   expect_message(
-    reportArtCon(ac, data = df, iv = "mode", dv = "score"),
+    reportArtCon(ac, data = df, iv = "mode", dv = "score", id = "UserID", only_significant = TRUE),
     "no significant differences"
   )
+  # default: the non-significant contrasts are reported with statistics
+  res <- suppressMessages(reportArtCon(ac, data = df, iv = "mode", dv = "score", id = "UserID"))
+  expect_match(res, "found no significant difference for score between", all = FALSE)
+  expect_match(res, "\\padj", all = FALSE, fixed = TRUE)
 })
 
 test_that(".effect_size_tex names the effect size that the test actually produced", {
+  # these checks pin the number format; the default (no leading zero) is tested in test-paper.R
+  withr::local_options(colleyRstats.leading_zero = TRUE)
   es <- colleyRstats:::.effect_size_tex
 
   # The bug this guards: every branch of reportggstatsplot() used to paste
@@ -876,7 +882,7 @@ test_that("reportDunnTest takes the direction from Z, not from the means", {
   expect_lt(d$res$Z[d$res$Comparison == "A - B"], 0)
   expect_gt(mean(df$v[df$g == "A"]), mean(df$v[df$g == "B"]))
 
-  result <- suppressMessages(reportDunnTest(d, data = df, iv = "g", dv = "v"))
+  result <- suppressMessages(reportDunnTest(d, data = df, iv = "g", dv = "v", only_significant = TRUE))
 
   # before: "... for the g A was significantly higher (\m{10.87}, \sd{25.92}) ..."
   expect_false(any(grepl("A was significantly higher", result, fixed = TRUE)))
@@ -920,19 +926,21 @@ test_that("reportDunnTest flags data that disagree with the test's Z", {
 })
 
 test_that("reportDunnTest does not label uncorrected p-values as adjusted", {
+  # these checks pin the number format; the default (no leading zero) is tested in test-paper.R
+  withr::local_options(colleyRstats.leading_zero = TRUE)
   skip_if_not_installed("FSA")
   df <- skewed_three_groups()
 
   holm <- suppressMessages(reportDunnTest(
     quiet_dunn(v ~ g, data = df, method = "holm"),
-    data = df, iv = "g", dv = "v"
+    data = df, iv = "g", dv = "v", only_significant = TRUE
   ))
   expect_match(holm, "^A Dunn post-hoc test \\(Holm-adjusted\\) found that ")
   expect_match(holm, "\\padjminor{0.001}", fixed = TRUE)
 
   none <- suppressMessages(reportDunnTest(
     quiet_dunn(v ~ g, data = df, method = "none"),
-    data = df, iv = "g", dv = "v"
+    data = df, iv = "g", dv = "v", only_significant = TRUE
   ))
   expect_match(none, "^A Dunn post-hoc test found that ")
   expect_match(none, "\\pminor{0.001}", fixed = TRUE)
@@ -965,6 +973,8 @@ test_that("reportDunnTestTable heads uncorrected p-values 'p' and names the corr
 })
 
 test_that("reportDunnTestTable never rounds a p-value across .05", {
+  # these checks pin the number format; the default (no leading zero) is tested in test-paper.R
+  withr::local_options(colleyRstats.leading_zero = TRUE)
   set.seed(42)
   data <- data.frame(
     g = factor(rep(c("A", "B"), each = 10)),
@@ -982,13 +992,15 @@ test_that("reportDunnTestTable never rounds a p-value across .05", {
 })
 
 test_that("reportDunnTest computes the effect size for a dv name with spaces", {
+  # these checks pin the number format; the default (no leading zero) is tested in test-paper.R
+  withr::local_options(colleyRstats.leading_zero = TRUE)
   skip_if_not_installed("FSA")
   df <- skewed_three_groups()
   names(df)[2] <- "Mental Demand"
   d <- quiet_dunn(`Mental Demand` ~ g, data = df, method = "holm")
 
   expect_no_warning(
-    result <- suppressMessages(reportDunnTest(d, data = df, iv = "g", dv = "Mental Demand"))
+    result <- suppressMessages(reportDunnTest(d, data = df, iv = "g", dv = "Mental Demand", only_significant = TRUE))
   )
   expect_match(result, "\\rankbiserial{0.73}", fixed = TRUE)
 })
@@ -1021,7 +1033,7 @@ test_that("reportArtCon handles levels that emmeans rewrites in its labels", {
   # numeric-looking levels are labelled "mode1 - mode2"
   num <- art_con_with_levels(c("1", "2", "3"))
   expect_match(as.character(summary(num$ac)$contrast[1]), "mode1 - mode2", fixed = TRUE)
-  result <- suppressMessages(reportArtCon(num$ac, data = num$data, iv = "mode", dv = "score"))
+  result <- suppressMessages(reportArtCon(num$ac, data = num$data, iv = "mode", dv = "score", paired = FALSE))
   expect_match(result, "\\\\mode\\{\\} 3 was significantly higher", all = FALSE)
 
   # levels containing - + * / are parenthesised: "Both - (Hand-only)"
@@ -1064,31 +1076,33 @@ test_that("reportArtCon refuses contrasts that are not over the single factor iv
 
   # (emmeans itself warns while computing the df of these cell contrasts)
   expect_error(
-    suppressWarnings(suppressMessages(reportArtCon(ac, data = df, iv = "mode", dv = "score"))),
+    suppressWarnings(suppressMessages(reportArtCon(ac, data = df, iv = "mode", dv = "score", paired = FALSE))),
     "does not compare two levels"
   )
 })
 
 test_that("reportArtCon and its table do not label uncorrected p-values as adjusted", {
+  # these checks pin the number format; the default (no leading zero) is tested in test-paper.R
+  withr::local_options(colleyRstats.leading_zero = TRUE)
   skip_if_not_installed("ARTool")
   skip_if_not_installed("emmeans")
   skip_if_not_installed("xtable")
   fit <- art_con_with_levels(c("Hand", "Eye", "Both"), adjust = "none")
 
-  result <- suppressMessages(reportArtCon(fit$ac, data = fit$data, iv = "mode", dv = "score"))
+  result <- suppressMessages(reportArtCon(fit$ac, data = fit$data, iv = "mode", dv = "score", paired = FALSE))
   expect_match(result, "^An ART-C post-hoc test found that ")
   expect_false(any(grepl("padj", result, fixed = TRUE)))
   expect_match(result, "\\pminor{0.001}", fixed = TRUE)
 
   out <- utils::capture.output(suppressMessages(
-    reportArtConTable(fit$ac, data = fit$data, iv = "mode", dv = "score")
+    reportArtConTable(fit$ac, data = fit$data, iv = "mode", dv = "score", paired = FALSE)
   ))
   expect_true(any(grepl("Comparison & t & df & p & r", out, fixed = TRUE)))
   expect_false(any(grepl("p-adjusted", out, fixed = TRUE)))
   expect_true(any(grepl("not adjusted for multiple comparisons", out, fixed = TRUE)))
 
   holm <- art_con_with_levels(c("Hand", "Eye", "Both"), adjust = "holm")
-  result <- suppressMessages(reportArtCon(holm$ac, data = holm$data, iv = "mode", dv = "score"))
+  result <- suppressMessages(reportArtCon(holm$ac, data = holm$data, iv = "mode", dv = "score", paired = FALSE))
   expect_match(result, "^An ART-C post-hoc test \\(Holm-adjusted\\) found that ")
   expect_compiles(result)
 })
@@ -1113,7 +1127,7 @@ test_that("reportArtConTable prints fractional df and names a z statistic", {
   kr_df <- summary(ac)$df[1]
   expect_false(kr_df == round(kr_df))
   out <- utils::capture.output(suppressMessages(
-    reportArtConTable(ac, data = dd, iv = "mode", dv = "score")
+    reportArtConTable(ac, data = dd, iv = "mode", dv = "score", paired = FALSE)
   ))
   expect_true(any(grepl(paste0(" & ", round(kr_df, 2), " & "), out, fixed = TRUE)))
 
@@ -1123,7 +1137,7 @@ test_that("reportArtConTable prints fractional df and names a z statistic", {
     emmeans::emmeans(fit, ~mode, lmer.df = "asymptotic"), "pairwise", adjust = "holm"
   )
   out_z <- utils::capture.output(suppressMessages(
-    reportArtConTable(zc, data = dd, iv = "mode", dv = "score")
+    reportArtConTable(zc, data = dd, iv = "mode", dv = "score", paired = FALSE)
   ))
   expect_true(any(grepl("Comparison & z & p-adjusted & r", out_z, fixed = TRUE)))
   expect_true(any(grepl("Positive z-values", out_z, fixed = TRUE)))
@@ -1144,7 +1158,7 @@ test_that("reportNparLD writes a compilable F(df, infinity) with the fractional 
   ats_df <- as.data.frame(colleyRstats:::.nparld_anova_table(model))$df[1]
   expect_false(ats_df == round(ats_df))
 
-  result <- suppressMessages(reportNparLD(model, dv = "tlx_mental"))
+  result <- suppressMessages(reportNparLD(model, dv = "tlx_mental", rte = FALSE))
   # was "\F{2}{$\infty$}{...}": a rounded df, and nested math inside \F
   expect_match(result, paste0("\\F{", round(ats_df, 2), "}{\\infty}{"), fixed = TRUE)
   expect_false(grepl("$\\infty$", result, fixed = TRUE))
@@ -1158,7 +1172,7 @@ test_that("reportNparLD escapes the dv in its no-effects message", {
   ))
   rownames(model$ANOVA.test) <- "Time"
   expect_message(
-    reportNparLD(model, dv = "tlx_mental"),
+    reportNparLD(model, dv = "tlx_mental", only_significant = TRUE),
     "no significant effects on tlx\\\\_mental"
   )
 })
@@ -1239,6 +1253,8 @@ test_that("reportNPAV labels terms by ':' and escapes the dv", {
 })
 
 test_that("reportART and reportNPAV give a two-sided 95% CI for partial eta squared", {
+  # these checks pin the number format; the default (no leading zero) is tested in test-paper.R
+  withr::local_options(colleyRstats.leading_zero = TRUE)
   # F_to_eta2() defaults to a one-sided interval whose upper bound is always 1;
   # it was printed as "95% CI: [0.02, 1.00]".
   es <- as.data.frame(effectsize::F_to_eta2(9, 1, 38, ci = 0.95, alternative = "two.sided"))
@@ -1280,7 +1296,7 @@ test_that("reportggstatsplotPostHoc overwrites sink_to when nothing is significa
 
   result <- suppressMessages(reportggstatsplotPostHoc(
     df, fake_pwc_plot("Games-Howell", "Holm", p.value = 0.4),
-    iv = "grp", dv = "val", sink_to = path
+    iv = "grp", dv = "val", sink_to = path, only_significant = TRUE
   ))
   expect_equal(readLines(path), result)
   expect_match(result, "found no significant differences for val")
@@ -1335,7 +1351,7 @@ test_that("reportggstatsplotPostHoc describes Yuen's test with trimmed means", {
     score = c(stats::rnorm(20), stats::rnorm(20, 0.8), stats::rnorm(20, 1.6))
   )
   plt <- ggstatsplot::ggbetweenstats(df, condition, score, type = "robust")
-  result <- suppressMessages(reportggstatsplotPostHoc(df, plt, iv = "condition", dv = "score"))
+  result <- suppressMessages(reportggstatsplotPostHoc(df, plt, iv = "condition", dv = "score", only_significant = TRUE))
 
   trimmed_c <- mean(df$score[df$condition == "C"], trim = 0.2)
   expect_match(result, "^A Yuen's trimmed means post-hoc test")

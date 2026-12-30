@@ -13,7 +13,8 @@ reportggstatsplotPostHoc(
   label_mappings = NULL,
   sink_to = NULL,
   descriptives = c("auto", "mean", "median", "trimmed"),
-  subject = NULL
+  subject = NULL,
+  only_significant = FALSE
 )
 
 report_ggstatsplot_posthoc(
@@ -24,7 +25,8 @@ report_ggstatsplot_posthoc(
   label_mappings = NULL,
   sink_to = NULL,
   descriptives = c("auto", "mean", "median", "trimmed"),
-  subject = NULL
+  subject = NULL,
+  only_significant = FALSE
 )
 }
 \arguments{
@@ -53,6 +55,10 @@ stale result.}
 within-subjects (\code{ggwithinstats()}) plot. When given, the descriptives and
 any direction statistic are computed only from participants observed in
 every level of \code{iv}, one row per participant and level.}
+
+\item{only_significant}{if \code{FALSE} (default) non-significant comparisons are
+reported too, one sentence each with the statistics; \code{TRUE} reports
+significant comparisons only (the behaviour up to version 0.3.2).}
 }
 \value{
 Invisibly returns the reported sentence(s) as a character vector;

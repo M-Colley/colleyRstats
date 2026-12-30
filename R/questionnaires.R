@@ -1526,12 +1526,40 @@ reverse_code <- function(x, min, max) {
 #' underestimates the reliability of a two-item scale whenever the two item
 #' variances differ.
 #'
+#' Confidence intervals (\code{ci = TRUE}, the default) are added for alpha,
+#' using Feldt's exact F-based interval (\code{psych::alpha()} and
+#' \code{psych::alpha.ci()})
+#' (\code{alpha_ci_low}, \code{alpha_ci_high}), and for omega, using the
+#' robust-ML Wald interval of \code{MBESS::ci.reliability(type = "omega")}
+#' (\code{omega_ci_low}, \code{omega_ci_high}). That interval belongs to the
+#' congeneric one-factor model fitted by maximum likelihood, whereas the point
+#' estimate \code{omega} comes from the minres solution described above; the two
+#' are close but not identical, so the point estimate can lie slightly off the
+#' centre of its interval. An interval is \code{NA} when \pkg{psych} /
+#' \pkg{MBESS} is not installed or the model did not converge (see
+#' \code{note}).
+#'
+#' Alpha and omega computed from Pearson correlations assume continuous items.
+#' With \code{ordinal = TRUE} the columns \code{alpha_ordinal} and
+#' \code{omega_ordinal} are added: alpha and omega computed from the
+#' polychoric correlation matrix (\code{psych::polychoric()}), which is the
+#' better choice for few-category Likert items (Gadermann, Guhn & Zumbo, 2012).
+#' No interval is given for them.
+#'
 #' @inheritParams score_questionnaire
+#' @param ci whether to add confidence intervals for alpha and omega (see
+#'   Details). The omega interval fits a model per scale and can take a few
+#'   seconds for many large scales; use \code{ci = FALSE} to skip it.
+#' @param ordinal whether to add ordinal (polychoric-based) alpha and omega.
+#' @param conf_level confidence level of the intervals, default 0.95.
 #'
 #' @return A data frame with one row per subscale, plus a final row named after
 #'   the overall score where the instrument defines one: the number of items,
-#'   the number of complete cases it was computed on, \code{alpha},
-#'   \code{omega} (omega total), \code{spearman_brown} (two-item scales only),
+#'   the number of complete cases it was computed on, \code{alpha} with
+#'   \code{alpha_ci_low}/\code{alpha_ci_high},
+#'   \code{omega} (omega total) with \code{omega_ci_low}/\code{omega_ci_high},
+#'   \code{alpha_ordinal} and \code{omega_ordinal} (when \code{ordinal = TRUE}),
+#'   \code{spearman_brown} (two-item scales only),
 #'   the mean inter-item correlation, and a \code{note} saying why a
 #'   coefficient is missing (a single item, two items, too few complete
 #'   responses, \pkg{psych} not installed, or the reason the factor solution
@@ -1541,6 +1569,15 @@ reverse_code <- function(x, min, max) {
 #' Eisinga, R., te Grotenhuis, M., & Pelzer, B. (2013). The reliability of a
 #' two-item scale: Pearson, Cronbach, or Spearman-Brown? \emph{International
 #' Journal of Public Health, 58}(4), 637--642. \doi{10.1007/s00038-012-0416-3}
+#'
+#' Feldt, L. S., Woodruff, D. J., & Salih, F. A. (1987). Statistical inference
+#' for coefficient alpha. \emph{Applied Psychological Measurement, 11}(1),
+#' 93--103.
+#'
+#' Gadermann, A. M., Guhn, M., & Zumbo, B. D. (2012). Estimating ordinal
+#' reliability for Likert-type and ordinal item response data: A conceptual,
+#' empirical, and practical guide. \emph{Practical Assessment, Research, and
+#' Evaluation, 17}(3). \doi{10.7275/n560-j767}
 #'
 #' McDonald, R. P. (1999). \emph{Test theory: A unified treatment}. Erlbaum.
 #' @export
@@ -1559,8 +1596,12 @@ reverse_code <- function(x, min, max) {
 #' score_reliability(d, "sus", prefix = "sus_")
 score_reliability <- function(data, instrument, items = NULL, prefix = NULL,
                               scale = NULL, reverse_items = NULL,
-                              verbose = TRUE, unreverse_items = NULL) {
+                              verbose = TRUE, unreverse_items = NULL,
+                              ci = TRUE, ordinal = FALSE, conf_level = 0.95) {
   not_empty(data)
+  if (!is.numeric(conf_level) || length(conf_level) != 1L || !(conf_level > 0 && conf_level < 1)) {
+    stop("`conf_level` must be a single number between 0 and 1.", call. = FALSE)
+  }
   def <- .q_get(instrument)
   cols <- .q_resolve_items(data, def, items = items, prefix = prefix)
   matched_by <- attr(cols, "matched_by")
@@ -1594,7 +1635,8 @@ score_reliability <- function(data, instrument, items = NULL, prefix = NULL,
   }
 
   out <- do.call(rbind, lapply(names(blocks), function(s) {
-    .q_reliability_block(x[, blocks[[s]], drop = FALSE], s)
+    .q_reliability_block(x[, blocks[[s]], drop = FALSE], s,
+                         ci = ci, ordinal = ordinal, conf_level = conf_level)
   }))
   rownames(out) <- NULL
 
@@ -1610,7 +1652,75 @@ score_reliability <- function(data, instrument, items = NULL, prefix = NULL,
 
 
 # Internal: the reliability coefficients of one block of recoded items.
-.q_reliability_block <- function(block, label) {
+# Internal: Feldt's confidence interval for alpha: psych::alpha() for the
+# coefficient, psych::alpha.ci() for the interval at any confidence level.
+.q_alpha_ci <- function(block, conf_level) {
+  if (!requireNamespace("psych", quietly = TRUE)) {
+    return(list(low = NA_real_, high = NA_real_, note = "alpha interval needs the 'psych' package"))
+  }
+  res <- tryCatch(
+    {
+      a <- suppressWarnings(suppressMessages(
+        psych::alpha(block, check.keys = FALSE, warnings = FALSE)
+      ))
+      psych::alpha.ci(a$total$raw_alpha, n.obs = nrow(block), n.var = ncol(block),
+                      p.val = 1 - conf_level)
+    },
+    error = function(e) e
+  )
+  if (inherits(res, "error") || is.null(res$lower.ci)) {
+    return(list(low = NA_real_, high = NA_real_, note = "alpha interval not estimated"))
+  }
+  list(low = as.numeric(res$lower.ci), high = as.numeric(res$upper.ci), note = NULL)
+}
+
+# Internal: robust-ML Wald interval for omega (MBESS::ci.reliability()).
+.q_omega_ci <- function(block, conf_level) {
+  if (!requireNamespace("MBESS", quietly = TRUE)) {
+    return(list(low = NA_real_, high = NA_real_, note = "omega interval needs the 'MBESS' package"))
+  }
+  res <- tryCatch(
+    suppressWarnings(suppressMessages(
+      MBESS::ci.reliability(as.data.frame(block), type = "omega", conf.level = conf_level,
+                            interval.type = "mlr")
+    )),
+    error = function(e) e
+  )
+  if (inherits(res, "error") || !is.finite(res$ci.lower) || !is.finite(res$ci.upper)) {
+    return(list(low = NA_real_, high = NA_real_, note = "omega interval not estimated (model did not converge)"))
+  }
+  list(low = as.numeric(res$ci.lower), high = as.numeric(res$ci.upper), note = NULL)
+}
+
+# Internal: ordinal alpha (standardised alpha of the polychoric correlation
+# matrix) and ordinal omega total (one-factor solution on that matrix), after
+# Gadermann, Guhn & Zumbo (2012).
+.q_ordinal_reliability <- function(block) {
+  if (!requireNamespace("psych", quietly = TRUE)) {
+    return(list(alpha = NA_real_, omega = NA_real_, note = "ordinal coefficients need the 'psych' package"))
+  }
+  res <- tryCatch(
+    {
+      rho <- suppressWarnings(suppressMessages(psych::polychoric(as.data.frame(block), smooth = TRUE)$rho))
+      k <- ncol(rho)
+      rbar <- mean(rho[upper.tri(rho)])
+      a <- k * rbar / (1 + (k - 1) * rbar)
+      o <- NA_real_
+      if (k >= 3L) {
+        fit <- suppressWarnings(suppressMessages(
+          psych::fa(rho, nfactors = 1, n.obs = nrow(block), rotate = "none", fm = "minres", warnings = FALSE)
+        ))
+        o <- 1 - sum(fit$uniquenesses) / sum(rho)
+      }
+      list(alpha = a, omega = o, note = NULL)
+    },
+    error = function(e) list(alpha = NA_real_, omega = NA_real_,
+                             note = paste0("ordinal coefficients not estimated: ", conditionMessage(e)))
+  )
+  res
+}
+
+.q_reliability_block <- function(block, label, ci = FALSE, ordinal = FALSE, conf_level = 0.95) {
   block <- block[stats::complete.cases(block), , drop = FALSE]
   k <- ncol(block)
   n <- nrow(block)
@@ -1620,6 +1730,7 @@ score_reliability <- function(data, instrument, items = NULL, prefix = NULL,
   mic <- NA_real_
   sb <- NA_real_
   omega <- NA_real_
+  alpha_lo <- alpha_hi <- omega_lo <- omega_hi <- alpha_ord <- omega_ord <- NA_real_
 
   if (k < 2) {
     notes <- "single item: internal consistency is not defined"
@@ -1633,6 +1744,18 @@ score_reliability <- function(data, instrument, items = NULL, prefix = NULL,
     }
     cm <- suppressWarnings(stats::cor(block))
     mic <- mean(cm[upper.tri(cm)], na.rm = TRUE)
+    if (isTRUE(ci) && is.finite(alpha)) {
+      ac <- .q_alpha_ci(block, conf_level)
+      alpha_lo <- ac$low
+      alpha_hi <- ac$high
+      notes <- c(notes, ac$note)
+    }
+    if (isTRUE(ordinal)) {
+      od <- .q_ordinal_reliability(block)
+      alpha_ord <- od$alpha
+      omega_ord <- od$omega
+      notes <- c(notes, od$note)
+    }
 
     if (k == 2) {
       # Spearman-Brown step-up of the inter-item correlation. For two items
@@ -1645,15 +1768,32 @@ score_reliability <- function(data, instrument, items = NULL, prefix = NULL,
       om <- .q_omega_total(block)
       omega <- om$value
       notes <- c(notes, om$note)
+      if (isTRUE(ci) && is.finite(omega)) {
+        oc <- .q_omega_ci(block, conf_level)
+        omega_lo <- oc$low
+        omega_hi <- oc$high
+        notes <- c(notes, oc$note)
+      }
     }
   }
 
-  data.frame(
+  out <- data.frame(
     subscale = label, n_items = k, n_complete = n,
     alpha = alpha, omega = omega, spearman_brown = sb, mean_item_cor = mic,
-    note = paste(notes, collapse = "; "),
     stringsAsFactors = FALSE
   )
+  if (isTRUE(ci)) {
+    out$alpha_ci_low <- alpha_lo
+    out$alpha_ci_high <- alpha_hi
+    out$omega_ci_low <- omega_lo
+    out$omega_ci_high <- omega_hi
+  }
+  if (isTRUE(ordinal)) {
+    out$alpha_ordinal <- alpha_ord
+    out$omega_ordinal <- omega_ord
+  }
+  out$note <- paste(notes, collapse = "; ")
+  out
 }
 
 

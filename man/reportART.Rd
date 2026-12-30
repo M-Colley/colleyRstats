@@ -4,10 +4,14 @@
 \alias{reportART}
 \alias{report_art}
 \title{Generate the Latex-text based on the ARTool (see \url{https://github.com/mjskay/ARTool}). The ART result must be piped into an anova().
-Only significant main and interaction effects are reported.
+Every main and interaction effect is reported, one sentence per term with F,
+df and p (see \code{only_significant}).
 P-values are rounded for the third digit. Each effect is accompanied by its
 partial eta squared, derived from the F statistic and its degrees of freedom
-with \code{\link[effectsize:F_to_eta2]{effectsize::F_to_eta2()}}, and a two-sided 95\% confidence interval.
+with \code{\link[effectsize:F_to_eta2]{effectsize::F_to_eta2()}}, and a two-sided 95\% confidence interval. The
+effect size is labelled "computed on aligned ranks": the F test of an ART
+model is a test on aligned ranks, so the value does not describe the raw
+scores.
 A term is reported as an interaction when its name contains \code{":"}; each
 factor name is rendered as a \code{\\Name} macro only when that is a safe new
 LaTeX command, and as escaped text otherwise.
@@ -17,14 +21,16 @@ reportART(
   model,
   dv = "Testdependentvariable",
   write_to_clipboard = FALSE,
-  sink_to = NULL
+  sink_to = NULL,
+  only_significant = FALSE
 )
 
 report_art(
   model,
   dv = "Testdependentvariable",
   write_to_clipboard = FALSE,
-  sink_to = NULL
+  sink_to = NULL,
+  only_significant = FALSE
 )
 }
 \arguments{
@@ -36,6 +42,11 @@ report_art(
 
 \item{sink_to}{optional path of a \code{.tex} file to write the sentences to,
 so a manuscript can \code{\\input{}} them}
+
+\item{only_significant}{if \code{FALSE} (default) non-significant terms are
+reported too ("found no significant main effect of ..." with F, df, p and
+partial eta squared); \code{TRUE} reports significant terms only (the behaviour
+up to version 0.3.2).}
 }
 \value{
 Invisibly returns the reported sentence(s) as a character vector;

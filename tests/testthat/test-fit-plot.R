@@ -1,4 +1,6 @@
 test_that("fit plots reuse stored inference and analyzed rows without testing again", {
+  # these checks pin the number format; the default (no leading zero) is tested in test-paper.R
+  withr::local_options(colleyRstats.leading_zero = TRUE)
   set.seed(82)
   d <- data.frame(condition = factor(rep(c("A", "B"), each = 25)), y = rnorm(50))
   d$y[1] <- NA_real_

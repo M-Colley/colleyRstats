@@ -452,11 +452,12 @@ expand_latex_macros <- function(x) {
 }
 
 # Internal: like .fmt_num, but for statistics bounded within [-1, 1] by
-# definition (p-values, r, eta^2). APA style omits their leading zero; opt in
-# via options(colleyRstats.leading_zero = FALSE).
+# definition (p-values, r, eta^2, omega^2, epsilon^2, rank-biserial r, Kendall's
+# W). APA 7 (sec. 6.36) omits their leading zero, which is the default since
+# 0.4.0; restore it with options(colleyRstats.leading_zero = TRUE).
 .fmt_bounded <- function(x, digits = 2) {
   out <- .fmt_num(x, digits)
-  if (!isTRUE(getOption("colleyRstats.leading_zero", TRUE))) {
+  if (!isTRUE(getOption("colleyRstats.leading_zero", FALSE))) {
     out <- sub("^(-?)0\\.", "\\1.", out)
   }
   out
@@ -480,7 +481,72 @@ expand_latex_macros <- function(x) {
 # Unrecognised names are printed verbatim rather than guessed at. The robust
 # tests in particular return long descriptive names ("Explanatory measure of
 # effect size") that already read as English.
-.effect_size_tex <- function(name, value, digits = 2) {
+.effect_size_tex <- function(name, value, digits = 2, low = NULL, high = NULL,
+                             conf_level = 0.95, f = NULL, df = NULL, df_error = NULL) {
+  base <- .effect_size_tex_point(name, value, digits)
+  if (!nzchar(base)) {
+    return(base)
+  }
+  paste0(base, .effect_ci_text(name, value, low, high, conf_level, f, df, df_error, digits))
+}
+
+# Internal: the confidence interval that follows an effect size, always
+# two-sided or explicitly labelled.
+#
+# statsExpressions returns one-sided intervals (upper bound fixed at 1) for the
+# eta, omega and epsilon squared and Kendall's W of its ANOVA-type and rank
+# tests (effectsize's default `alternative = "greater"`); printing such a
+# bound as "95% CI: [low, 1.00]" misstates it. For an F-based eta or omega
+# squared the two-sided interval is recomputed with effectsize::F_to_*(...,
+# alternative = "two.sided") from the test's F and df, provided that reproduces
+# the reported point estimate; otherwise (and for the rank-based coefficients)
+# the one-sided lower bound is printed and named as such.
+.effect_ci_text <- function(name, value, low, high, conf_level = 0.95,
+                            f = NULL, df = NULL, df_error = NULL, digits = 2) {
+  num <- function(x) if (is.null(x) || length(x) == 0L) NA_real_ else suppressWarnings(as.numeric(x)[1])
+  est <- num(value)
+  lo <- num(low)
+  hi <- num(high)
+  cl <- num(conf_level)
+  if (is.na(cl)) cl <- 0.95
+  if (is.na(lo) || is.na(hi)) {
+    return("")
+  }
+  key <- tolower(if (is.null(name) || length(name) == 0L || is.na(name[1])) "" else as.character(name)[1])
+  pct <- paste0(format(round(100 * cl, 1), trim = TRUE), "\\%")
+  squared_or_w <- grepl("eta2|omega2|epsilon2|kendall's w|cramer|cohen's w|pearson's c", key)
+  bounded <- squared_or_w || grepl("rank biserial", key, fixed = TRUE)
+  fmt <- if (bounded) .fmt_bounded else .fmt_num
+
+  if (squared_or_w && is.finite(hi) && hi >= 1 - 1e-8) {
+    # one-sided interval
+    fn <- if (grepl("omega2", key)) {
+      effectsize::F_to_omega2
+    } else if (grepl("eta2", key)) {
+      effectsize::F_to_eta2
+    } else {
+      NULL
+    }
+    fv <- num(f)
+    d1 <- num(df)
+    d2 <- num(df_error)
+    if (!is.null(fn) && all(is.finite(c(fv, d1, d2)))) {
+      two <- tryCatch(
+        as.data.frame(fn(f = fv, df = d1, df_error = d2, ci = cl, alternative = "two.sided")),
+        error = function(e) NULL
+      )
+      if (!is.null(two) && all(c("CI_low", "CI_high") %in% names(two)) &&
+          is.finite(est) && abs(two[[1]][1] - est) < 0.005) {
+        return(paste0(", ", pct, " CI: [", fmt(two$CI_low[1], digits), ", ",
+                      fmt(two$CI_high[1], digits), "]"))
+      }
+    }
+    return(paste0(", lower bound of the one-sided ", pct, " CI: ", fmt(lo, digits)))
+  }
+  paste0(", ", pct, " CI: [", fmt(lo, digits), ", ", fmt(hi, digits), "]")
+}
+
+.effect_size_tex_point <- function(name, value, digits = 2) {
   num <- suppressWarnings(as.numeric(value)[1])
   if (length(num) == 0L || is.na(num)) {
     return("")
@@ -640,9 +706,11 @@ expand_latex_macros <- function(x) {
 #'     \item{\code{dropped_subjects}}{within subjects: the participants left
 #'       out for lacking a condition.}
 #'   }
-#'   For a group with more than 5000 values, Shapiro-Wilk is computed on a
-#'   random sample of 5000 (a warning is emitted), so the result is only
-#'   reproducible with a seed set beforehand.
+#'   For a group with more than 5000 values (the limit of
+#'   [stats::shapiro.test()]), Shapiro-Wilk is computed on 5000 evenly spaced
+#'   values in data order (a warning is emitted). The subset is deterministic,
+#'   so the result is reproducible without a seed (until 0.3.2 it was a
+#'   random sample).
 #' @export
 #' @examples
 #' set.seed(1)
@@ -676,7 +744,8 @@ check_normality_by_group <- function(data, x, y, subject = NULL, p_adjust = "hol
 }
 
 # Internal: Shapiro-Wilk on one vector, or NA when it cannot be run (n < 3 or
-# no variance). Samples 5000 values beyond Shapiro-Wilk's limit.
+# no variance). Beyond Shapiro-Wilk's limit a deterministic, evenly spaced
+# subset of 5000 values is tested, so no seed is needed.
 .shapiro_row <- function(group, values) {
   values <- values[!is.na(values)]
   n <- length(values)
@@ -684,7 +753,7 @@ check_normality_by_group <- function(data, x, y, subject = NULL, p_adjust = "hol
   testable <- n >= 3 && diff(range(values)) >= 1e-10
   W <- p <- NA_real_
   if (testable) {
-    if (n > 5000) values <- sample(values, size = 5000)
+    if (n > 5000) values <- values[unique(round(seq(1, n, length.out = 5000L)))]
     tst <- stats::shapiro.test(values)
     W <- unname(tst$statistic)
     p <- tst$p.value
@@ -695,7 +764,7 @@ check_normality_by_group <- function(data, x, y, subject = NULL, p_adjust = "hol
 
 .normality_result <- function(tests, method, p_adjust, extra = list()) {
   if (any(tests$n > 5000)) {
-    warning("Groups with n > 5000 were tested using a random sample of 5000 observations.", call. = FALSE)
+    warning("Groups with n > 5000 were tested using 5000 evenly spaced observations.", call. = FALSE)
   }
   tests$p_adjusted <- NA_real_
   ok <- tests$testable
@@ -960,7 +1029,22 @@ check_homogeneity_by_group <- function(data, x, y) {
 }
 
 
-#' Calculation based on Rosenthal's formula (1994). N stands for the *number of measurements*.
+#' Calculation based on Rosenthal's formula (1994). N stands for the *number of observations*.
+#'
+#' The conversion \eqn{r = |z| / \sqrt{N}} is the convention of Rosenthal (1994) and Field, Miles and
+#' Field (2012). It is superseded by [effectsize::rank_biserial()], which also
+#' returns a confidence interval; `rFromWilcox()` is soft-deprecated.
+#'
+#' **What N is.** For an independent-samples test (Mann-Whitney) N is the total
+#' number of observations. For a paired test (Wilcoxon signed-rank) the
+#' convention of Field et al. (2012) is N = 2n, the number of *measurements*
+#' (n pairs, two conditions); this treats the dependent observations as
+#' independent units. The resulting r is therefore **not comparable** to the
+#' matched-pairs rank-biserial correlation
+#' (`effectsize::rank_biserial(x, y, paired = TRUE)`), which the other
+#' reporters of this package print for the same comparison, and it is smaller
+#' than r computed with N = n. For a paired comparison report
+#' [effectsize::rank_biserial()] instead.
 #'
 #' Computes \eqn{r = |z| / \sqrt{N}}, recovering \eqn{z} from the test's
 #' p-value. A two-sided p-value splits its probability over both tails, so
@@ -976,7 +1060,9 @@ check_homogeneity_by_group <- function(data, x, y) {
 #'
 #' @param wilcoxModel the Wilcox model (an \code{htest} object from
 #'   [stats::wilcox.test()]); its \code{alternative} is taken into account.
-#' @param N number of measurements in the experiment
+#' @param N number of observations (see Details: for paired tests the
+#'   convention of Field et al. (2012) is N = 2n, which is not comparable to the
+#'   matched-pairs rank-biserial correlation)
 #'
 #' @return Invisibly returns a list with components:
 #'   \itemize{
@@ -987,6 +1073,9 @@ check_homogeneity_by_group <- function(data, x, y) {
 #' @references Rosenthal, R. (1994). Parametric measures of effect size. In
 #'   H. Cooper & L. V. Hedges (Eds.), \emph{The handbook of research
 #'   synthesis} (pp. 231--244). Russell Sage Foundation.
+#'
+#'   Field, A., Miles, J., & Field, Z. (2012). \emph{Discovering statistics
+#'   using R}. Sage.
 #' @export
 #'
 #' @examples
@@ -998,6 +1087,11 @@ check_homogeneity_by_group <- function(data, x, y) {
 #' w <- stats::wilcox.test(value ~ group, data = d, exact = FALSE)
 #' rFromWilcox(w, N = nrow(d))
 rFromWilcox <- function(wilcoxModel, N) {
+  lifecycle::deprecate_soft(
+    when = "0.4.0",
+    what = "rFromWilcox()",
+    with = "effectsize::rank_biserial()"
+  )
   not_empty(wilcoxModel)
   not_empty(N)
 
@@ -1092,7 +1186,13 @@ rFromWilcoxAdjusted <- function(wilcoxModel, N, adjustFactor) {
 }
 
 
-#' Calculation based on Rosenthal's formula (1994). N stands for the *number of measurements*.
+#' Calculation based on Rosenthal's formula (1994). N stands for the *number of observations*.
+#'
+#' Soft-deprecated: for rank-based comparisons use [effectsize::rank_biserial()]
+#' (confidence interval included). N is the number of observations the test
+#' ranked; for a paired test the convention of Field et al. (2012) is N = 2n
+#' (two measurements per participant), which is not comparable to the
+#' matched-pairs rank-biserial correlation.
 #'
 #' Computes \eqn{r = |z| / \sqrt{N}} with \eqn{z = \Phi^{-1}(p/2)} for a
 #' two-sided p-value, or \eqn{z = \Phi^{-1}(p)} for a one-sided one
@@ -1113,7 +1213,7 @@ rFromWilcoxAdjusted <- function(wilcoxModel, N, adjustFactor) {
 #' \code{\\newcommand{\\effectsize}{\\textit{r=}}}
 #'
 #' @param pvalue p value
-#' @param N number of measurements in the experiment
+#' @param N number of observations (see Details)
 #' @param alternative \code{"two.sided"} (default), \code{"less"} or
 #'   \code{"greater"}: the alternative of the test that produced
 #'   \code{pvalue}.
@@ -1130,10 +1230,18 @@ rFromWilcoxAdjusted <- function(wilcoxModel, N, adjustFactor) {
 #' @references Rosenthal, R. (1994). Parametric measures of effect size. In
 #'   H. Cooper & L. V. Hedges (Eds.), \emph{The handbook of research
 #'   synthesis} (pp. 231--244). Russell Sage Foundation.
+#'
+#'   Field, A., Miles, J., & Field, Z. (2012). \emph{Discovering statistics
+#'   using R}. Sage.
 #' @export
 #'
 #' @examples rFromNPAV(0.02, N = 180)
 rFromNPAV <- function(pvalue, N, alternative = "two.sided", df1 = NULL) {
+  lifecycle::deprecate_soft(
+    when = "0.4.0",
+    what = "rFromNPAV()",
+    with = "effectsize::rank_biserial()"
+  )
   not_empty(pvalue)
   not_empty(N)
 

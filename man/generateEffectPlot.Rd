@@ -20,7 +20,8 @@ generateEffectPlot(
   xLabelsOverwrite = NULL,
   useLatexMarkup = FALSE,
   numberColors = lifecycle::deprecated(),
-  subject = NULL
+  subject = NULL,
+  seed = NULL
 )
 
 plot_effect(
@@ -38,7 +39,8 @@ plot_effect(
   xLabelsOverwrite = NULL,
   useLatexMarkup = FALSE,
   numberColors = lifecycle::deprecated(),
-  subject = NULL
+  subject = NULL,
+  seed = NULL
 )
 }
 \arguments{
@@ -75,6 +77,11 @@ colour per group. Passing it warns.}
 \item{subject}{optional participant-ID column (a string). Give it when
 \code{x} and/or \code{fillColourGroup} vary within participants, to get
 within-subject error bars (see Details). Default \code{NULL}.}
+
+\item{seed}{optional single number. The bootstrap error bars
+(\code{subject = NULL}) are resampled when the plot is drawn; with a \code{seed}
+they are reproducible (via \code{\link[withr:with_seed]{withr::with_seed()}}, the global random state is
+left untouched). The default \code{NULL} keeps them unseeded.}
 }
 \value{
 a plot

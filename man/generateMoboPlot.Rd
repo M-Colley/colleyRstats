@@ -14,7 +14,8 @@ generateMoboPlot(
   legendPos = c(0.65, 0.85),
   numberSamplingSteps = 5,
   labelPosFormulaY = "top",
-  verticalLinePosY = 0.75
+  verticalLinePosY = 0.75,
+  seed = NULL
 )
 
 plot_mobo(
@@ -26,7 +27,8 @@ plot_mobo(
   legendPos = c(0.65, 0.85),
   numberSamplingSteps = 5,
   labelPosFormulaY = "top",
-  verticalLinePosY = 0.75
+  verticalLinePosY = 0.75,
+  seed = NULL
 )
 }
 \arguments{
@@ -47,6 +49,8 @@ plot_mobo(
 \item{labelPosFormulaY}{A string specifying the vertical position of the polynomial equation label in the plot. Acceptable values are \code{"top"}, \code{"center"}, or \code{"bottom"}. Default is \code{"top"}.}
 
 \item{verticalLinePosY}{A numeric value of the y-coordinate where the "sampling" and "optimization" line should be drawn.}
+
+\item{seed}{optional single number making the bootstrap error bars reproducible (see \code{\link[=generateEffectPlot]{generateEffectPlot()}}); \code{NULL} (default) leaves them unseeded.}
 }
 \value{
 A \code{ggplot} object representing the multi-objective optimization plot, ready to be rendered.

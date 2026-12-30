@@ -10,10 +10,11 @@ reportArtCon(
   data,
   iv = "testiv",
   dv = "testdv",
-  paired = FALSE,
+  paired = NULL,
   id = NULL,
   sink_to = NULL,
-  descriptives = c("auto", "mean", "median", "trimmed")
+  descriptives = c("auto", "mean", "median", "trimmed"),
+  only_significant = FALSE
 )
 
 report_art_con(
@@ -21,10 +22,11 @@ report_art_con(
   data,
   iv = "testiv",
   dv = "testdv",
-  paired = FALSE,
+  paired = NULL,
   id = NULL,
   sink_to = NULL,
-  descriptives = c("auto", "mean", "median", "trimmed")
+  descriptives = c("auto", "mean", "median", "trimmed"),
+  only_significant = FALSE
 )
 }
 \arguments{
@@ -37,10 +39,17 @@ report_art_con(
 \item{dv}{dependent variable}
 
 \item{paired}{whether to compute the rank-biserial effect size for paired
-(within-subjects) data. Defaults to \code{FALSE}. When \code{TRUE}, \code{id} is required.}
+(within-subjects) data. \code{NULL} (default) decides from the data: the
+matched-pairs rank-biserial correlation (\code{effectsize::rank_biserial(Pair(x, y) ~ 1)})
+is used when \code{id} is given and subjects occur in both conditions of a
+contrast. If \code{id} is missing and the ART model has a participant term
+(an \code{(1 | id)} or \code{Error()} term), the function stops and asks for \code{id}.
+\code{TRUE} requires \code{id}; \code{FALSE} forces the independent-samples version
+(the default up to version 0.3.2, which understates the effect size for
+within-subjects data).}
 
-\item{id}{the subject/pairing column, used only when \code{paired = TRUE}. Replicate
-trials per subject and condition are averaged before pairing.}
+\item{id}{the subject/pairing column. Replicate trials per subject and
+condition are averaged before pairing.}
 
 \item{sink_to}{optional path of a \code{.tex} file to write the sentences to,
 so a manuscript can \code{\\input{}} them}
@@ -49,6 +58,11 @@ so a manuscript can \code{\\input{}} them}
 \code{"auto"} (default, median and IQR for this rank-based test),
 \code{"mean"}, \code{"median"} or \code{"trimmed"} (20\% trimmed mean and
 20\% winsorized SD).}
+
+\item{only_significant}{if \code{FALSE} (default) every contrast is reported,
+non-significant ones in a sentence (or table row) of their own with the
+statistics; \code{TRUE} restores the earlier behaviour of reporting significant
+contrasts only. Tables mark significance in a \code{Sig.} column.}
 }
 \value{
 Invisibly returns the reported sentence(s) as a character vector;
@@ -56,7 +70,7 @@ the text is also emitted via \code{message()}.
 }
 \description{
 Companion to \code{\link[=reportDunnTest]{reportDunnTest()}} for aligned-rank-transform (ART) models. It
-extracts the significant pairwise comparisons produced by \code{\link[ARTool:art.con]{ARTool::art.con()}}
+extracts the pairwise comparisons produced by \code{\link[ARTool:art.con]{ARTool::art.con()}}
 (an \pkg{emmeans} contrast grid), describes the groups involved from the raw
 data, and prints LaTeX-formatted sentences such as "An ART-C post-hoc test
 (Holm-adjusted) found that ...".
@@ -67,9 +81,10 @@ adjusted by whatever \code{adjust} was passed to \code{art.con()} (e.g. \code{"h
 that correction -- read from the contrast summary -- is named in the
 sentence. With \code{adjust = "none"} the p-values are emitted as
 \code{\\p{}}/\code{\\pminor{}} rather than as \eqn{p_{adj}}. The effect size
-is the rank-biserial correlation computed from the raw data. ART is most
-often used for within-subjects designs; pass \code{paired = TRUE} together with
-\code{id} (the subject column) to obtain the paired rank-biserial effect size.
+is the rank-biserial correlation computed from the raw data, reported with
+its two-sided 95\% confidence interval. ART is most often used for
+within-subjects designs; pass \code{id} (the subject column) to obtain the
+matched-pairs rank-biserial effect size, which is then the default.
 
 Which level is "higher" follows the sign of the contrast estimate (first
 minus second level, on the aligned-rank scale). Until 0.3.0 it followed the
@@ -118,7 +133,7 @@ if (requireNamespace("ARTool", quietly = TRUE) &&
 
   m  <- ARTool::art(score ~ mode * prime + Error(UserID / mode), data = df)
   ac <- ARTool::art.con(m, ~ mode, adjust = "holm")
-  reportArtCon(ac, data = df, iv = "mode", dv = "score", paired = TRUE, id = "UserID")
+  reportArtCon(ac, data = df, iv = "mode", dv = "score", id = "UserID")
 }
 }
 }

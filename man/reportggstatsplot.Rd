@@ -47,6 +47,16 @@ made with \code{type = "bayes"} carries a Bayes factor instead of a p-value;
 it is reported as \eqn{BF_{10}} together with the evidence category of
 Jeffreys (1961), as classified by \code{\link[effectsize:interpret_bf]{effectsize::interpret_bf()}}.
 }
+\details{
+The effect size is followed by its confidence interval. statsExpressions
+returns one-sided intervals (upper bound 1) for eta, omega and epsilon
+squared and Kendall's W; these are never printed as two-sided intervals. For
+an F-based eta or omega squared the two-sided interval is recomputed with
+\code{\link[effectsize:F_to_omega2]{effectsize::F_to_omega2()}} / \code{\link[effectsize:F_to_eta2]{effectsize::F_to_eta2()}} when that reproduces
+the reported estimate; otherwise the one-sided lower bound is printed and
+labelled as such. Bootstrap intervals (rank-based tests) are not seeded:
+call \code{set.seed()} (or fix the seed when making the plot) for reproducibility.
+}
 \section{Naming}{
 
 \code{report_ggstatsplot()} is the spelling used throughout the documentation and

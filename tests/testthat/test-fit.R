@@ -1334,6 +1334,49 @@ test_that("a singular generalized mixed model is reduced to uncorrelated compone
 })
 
 
+test_that("ordinal and negative-binomial models keep the variation between conditions", {
+  skip_on_cran() # slow
+  skip_if_not_installed("lme4")
+  skip_if_not_installed("emmeans")
+  skip_if_not_installed("performance")
+  # The effect of `a` differs between participants. With correlated slopes, both
+  # models fail. The rule of 0.3.2 then ignored the slopes, so that the test of `a`
+  # had too small an error term.
+  fit <- function(...) suppressWarnings(suppressMessages(fit_recommended(..., cluster = "id", verbose = FALSE)))
+  check <- function(d, y, type) {
+    legacy <- fit(d, y, "a", outcome_type = type, re_reduction = "legacy", contrasts = FALSE)
+    f <- fit(d, y, "a", outcome_type = type)
+    expect_identical(legacy$random, "(1 | id)")
+    expect_identical(f$random_effects_steps$random, c("(1 + a | id)", "(1 | id) + (1 | id:a)"))
+    expect_identical(f$random, "(1 | id) + (1 | id:a)")
+    expect_gt(f$anova$p, 3 * legacy$anova$p)
+    expect_match(f$methods, "below 0.01 on the scale of the linear predictor", fixed = TRUE)
+    expect_match(f$text, "12 levels of \\textit{id}", fixed = TRUE, all = FALSE)
+    expect_no_match(f$text, "levels of \\textit{a}", fixed = TRUE)
+    # The contrasts belong to the same model.
+    model <- suppressWarnings(eval(str2lang(sub("your_data", "d", f$recommendation$fit_call, fixed = TRUE))))
+    ref <- as.data.frame(graphics::pairs(emmeans::emmeans(model, ~a), adjust = "none"))
+    expect_equal(abs(f$contrasts$statistic), abs(ref$z.ratio), tolerance = 1e-3)
+  }
+
+  if (requireNamespace("ordinal", quietly = TRUE)) {
+    set.seed(2)
+    d <- expand.grid(trial = 1:5, a = c("a1", "a2"), id = 1:12)
+    eta <- stats::rnorm(12)[d$id] + stats::rnorm(24)[interaction(d$id, d$a)]
+    d$id <- factor(d$id)
+    d$y <- cut(eta + stats::rlogis(120), c(-Inf, -1, 0, 1, Inf), labels = 1:4, ordered_result = TRUE)
+    check(d, "y", "ordinal")
+  }
+  if (requireNamespace("glmmTMB", quietly = TRUE)) {
+    set.seed(2)
+    d <- expand.grid(trial = 1:4, a = c("a1", "a2", "a3"), id = 1:12)
+    eta <- stats::rnorm(12)[d$id] + stats::rnorm(36)[interaction(d$id, d$a)]
+    d$id <- factor(d$id)
+    d$n <- stats::rnbinom(144, mu = exp(1.5 + 0.6 * eta), size = 2)
+    check(d, "n", "count")
+  }
+})
+
 test_that("omnibus_test = 'LRT' gives likelihood-ratio tests for GLMMs and CLMMs (C8)", {
   skip_on_cran() # slow
   skip_if_not_installed("lme4")

@@ -378,14 +378,19 @@
             list(expand_re = TRUE, method = "LRT", return = "merMod")
           ))
         } else {
+          # Uncorrelated slopes depend on the coding of the factor. Under
+          # treatment contrasts the reference level gets the smallest variance,
+          # so the test would change with the order of the levels; sum-to-zero
+          # contrasts treat two levels alike.
           used_fun <- "afex::lmer_alt"
-          call_str <- .call_string("afex::lmer_alt", fml, "expand_re = TRUE")
-          .fit_eval(quote(afex::lmer_alt), fml, data, expand_re = TRUE)
+          call_str <- .call_string("afex::lmer_alt", fml, c("check_contrasts = TRUE", "expand_re = TRUE"))
+          .fit_eval(quote(afex::lmer_alt), fml, data, check_contrasts = TRUE, expand_re = TRUE)
         }
       },
       error = function(e) list(error = conditionMessage(e))
     )
     res$random <- re
+    res$slopes <- S
     res$formula_txt <- fml_txt
     res$fun <- used_fun
     res$call_str <- call_str
@@ -803,26 +808,26 @@
   bad <- function(tab) if (is.null(tab)) character(0) else rownames(tab)[tab[["Pr(>Chi)"]] < alpha]
   nom_bad <- bad(nom)
   sca_bad <- bad(sca)
-  pmin_txt <- function(tab) if (is.null(tab)) "NA" else format.pval(min(tab[["Pr(>Chi)"]]), digits = 2, eps = 0.001)
+  pmin_txt <- function(tab) .fmt_p_text(if (is.null(tab)) NA_real_ else min(tab[["Pr(>Chi)"]]))
   note <- paste0(
     "The proportional-odds assumption was checked on the fixed-effects cumulative link model ",
     "(`ordinal::nominal_test` for nominal effects, `ordinal::scale_test` for scale effects): "
   )
   note <- if (length(nom_bad) + length(sca_bad) == 0L) {
     paste0(
-      note, "no term showed evidence of non-proportional odds or of scale effects (smallest p = ",
+      note, "no term showed evidence of non-proportional odds or of scale effects (smallest ",
       pmin_txt(nom), " and ", pmin_txt(sca), ")."
     )
   } else {
     paste0(
       note,
       if (length(nom_bad)) {
-        paste0("evidence of non-proportional odds for ", paste0("`", nom_bad, "`", collapse = ", "), " (p < ", alpha, "). ")
+        paste0("evidence of non-proportional odds for ", paste0("`", nom_bad, "`", collapse = ", "), " (p < ", .fmt_alpha(alpha), "). ")
       } else {
         ""
       },
       if (length(sca_bad)) {
-        paste0("evidence of scale effects for ", paste0("`", sca_bad, "`", collapse = ", "), " (p < ", alpha, "). ")
+        paste0("evidence of scale effects for ", paste0("`", sca_bad, "`", collapse = ", "), " (p < ", .fmt_alpha(alpha), "). ")
       } else {
         ""
       },
@@ -962,16 +967,17 @@
 }
 
 
-# Internal: fit the model a recommendation names. Returns the fitted object
-# plus the engine that produced it, the function actually called, the call as
-# a string, and -- for mixed models -- the random-effects structure that was
-# kept and why a richer one was dropped.
 # Internal: ARTool's alignment check (summary.art() prints and checks).
 .art_alignment_check <- function(model) {
   utils::capture.output(summary(model))
   invisible(NULL)
 }
 
+
+# Internal: fit the model a recommendation names. Returns the fitted object
+# plus the engine that produced it, the function actually called, the call as
+# a string, and -- for mixed models -- the random-effects structure that was
+# kept and why a richer one was dropped.
 .fit_dispatch <- function(rec, data, interaction = TRUE, verbose = TRUE, re_reduction = "stepwise") {
   outcome <- rec$outcome
   predictors <- rec$predictors
@@ -990,9 +996,9 @@
                      anova = NULL, random = NULL, dropped = NULL, singular = FALSE,
                      converged = NULL, warnings = character(0), messages = character(0),
                      name_map = NULL, notes = character(0), art_error = NULL, re_steps = NULL,
-                     rm_within = NULL, con_model = NULL, level_map = NULL) {
+                     rm_within = NULL, con_model = NULL, level_map = NULL, slopes = NULL) {
     list(art_error = art_error, re_steps = re_steps, rm_within = rm_within, con_model = con_model,
-      level_map = level_map,
+      level_map = level_map, slopes = slopes,
       model = model, engine = engine, reporter = reporter, fun = fun,
       call_str = call_str, report_object = report_object, anova = anova,
       random = random, dropped = dropped, singular = singular,
@@ -1013,7 +1019,7 @@
         r$model, engine, reporter, r$fun, r$call_str,
         random = r$random, dropped = r$dropped, singular = r$singular,
         converged = r$converged, warnings = r$warnings, messages = r$messages,
-        re_steps = r$steps
+        re_steps = r$steps, slopes = r$slopes
       ))
     }
     r <- .fit_mixed(fun, outcome, predictors, cluster, candidates, data,
@@ -2148,7 +2154,9 @@
 #'   first converged, non-singular fit; if the fit is singular, fit the
 #'   uncorrelated model (\code{afex::lmer_alt(..., expand_re = TRUE)} for linear
 #'   models, \code{afex::mixed(..., expand_re = TRUE, method = "LRT")} for
-#'   generalized linear models); if that is singular too, remove the random
+#'   generalized linear models, both with sum-to-zero contrasts; for a factor
+#'   with three or more levels an uncorrelated model still depends on the order
+#'   of the levels); if that is singular too, remove the random
 #'   slope term with the smallest variance (terms contained in a retained
 #'   interaction slope are kept) and repeat, one term at a time. The random
 #'   intercept is never removed. Every step is recorded in
@@ -2559,11 +2567,19 @@ fit_recommended <- function(data, outcome, predictors = NULL, cluster = NULL,
   rec$fit_call <- fit$call_str
   if (!is.null(rec$random) && !is.null(fit$random)) {
     tried <- rec$random$slopes
+    # Without the fixed interaction there is no interaction slope either.
+    rec$random$slope_interaction <- isTRUE(rec$random$slope_interaction) && isTRUE(interaction)
     rec$random$term <- fit$random
     if (!is.null(fit$dropped)) {
-      rec$random$dropped <- list(slopes = tried, reason = fit$dropped)
-      if (identical(fit$random, utils::tail(rec$random$candidates, 1))) {
-        rec$random$slopes <- character(0)
+      rec$random$dropped <- list(
+        slopes = tried, slope_interaction = rec$random$slope_interaction, reason = fit$dropped
+      )
+      if (!is.null(fit$slopes)) {
+        rec$random$slopes <- tried[.bt(tried) %in% fit$slopes]
+        rec$random$slope_interaction <- any(grepl(":", fit$slopes, fixed = TRUE))
+      } else {
+        rec$random$slope_interaction <- grepl("*", fit$random, fixed = TRUE)
+        if (identical(fit$random, utils::tail(rec$random$candidates, 1))) rec$random$slopes <- character(0)
       }
     }
   }
@@ -2581,6 +2597,9 @@ fit_recommended <- function(data, outcome, predictors = NULL, cluster = NULL,
   ))
   if (!is.null(fit$re_steps) && nrow(fit$re_steps) > 1L) {
     notes <- c(notes, .re_steps_text(fit$re_steps))
+  }
+  if (fit$fun %in% c("afex::lmer_alt", "afex::mixed")) {
+    notes <- c(notes, "The random slopes of the fitted model refer to sum-to-zero contrasts.")
   }
   po <- NULL
   if (fit$engine %in% c("clmm", "clm")) {

@@ -19,7 +19,13 @@ fit_recommended(
   verbose = TRUE,
   factors = NULL,
   random_slopes = NULL,
-  alpha = 0.05
+  alpha = 0.05,
+  selection = c("prespecified", "pretest"),
+  rm_method = c("anova", "lmm"),
+  art_error = c("strata", "mixed"),
+  re_reduction = c("stepwise", "legacy"),
+  omnibus_test = c("Wald", "LRT"),
+  equivalence_bounds = NULL
 )
 }
 \arguments{
@@ -74,6 +80,82 @@ predictor names; \code{NULL} selects slopes from the design and
 significant") and to decide which interactions get simple-effect
 follow-ups. Default 0.05. The ART and nparLD reporters
 (\code{\link[=reportART]{reportART()}}, \code{\link[=reportNparLD]{reportNparLD()}}) have their own fixed level.}
+
+\item{selection}{\code{"prespecified"} (default) chooses the analysis of a
+continuous outcome from the measurement scale and the design only
+(Welch's test for independent groups, Type III HC3 tests for factorial
+between-subjects designs, a linear mixed model or repeated-measures ANOVA
+for clustered data); no rank-based test is chosen, and the Shapiro-Wilk
+and Brown-Forsythe results are stored in
+\code{recommendation$assumptions} as diagnostics only. \code{"pretest"}
+reproduces the routing of colleyRstats 0.3.2 and earlier (a residual
+Shapiro-Wilk test chooses between parametric and rank-based tests). Known
+problem of \code{"pretest"}: normal but heteroscedastic data are routed to
+rank tests, which do not protect against unequal variances. See
+\code{\link[=recommend_test]{recommend_test()}}.}
+
+\item{rm_method}{\code{"anova"} (default): a complete repeated-measures
+design (within factors only, or mixed with between-subjects factors) with
+a continuous outcome, one value per participant and within cell, and
+either a within factor with more than two levels or several within
+factors is analysed with a repeated-measures ANOVA
+(\code{afex::aov_car()}, \code{Error(id/(W1*W2))}, Greenhouse-Geisser
+corrected degrees of freedom, generalized eta squared) and post hoc
+contrasts from \code{emmeans} with \code{model = "multivariate"} (a
+separate error term per contrast). \code{"lmm"} fits the 0.3.2 model,
+\code{lmer(y ~ cond + (1 | id))}, which assumes compound symmetry. A
+main-effects-only model (\code{interaction = FALSE}) is always a mixed
+model. See \code{\link[=recommend_test]{recommend_test()}}.}
+
+\item{art_error}{Error term of the aligned rank transform in a complete
+repeated-measures design with one value per participant and within cell:
+\code{"strata"} (default, \code{Error(id/(W1*W2))} over the within
+factors) or \code{"mixed"} (the
+0.3.2 random intercept \code{(1 | id)}). The result sentences name the
+error term.}
+
+\item{re_reduction}{How the random-effects structure of a linear or
+generalized linear mixed model (\pkg{lme4}) is reduced when the full
+structure fails. \code{"stepwise"} (default): fit the full structure; on
+non-convergence try the optimizers of \code{lme4::allFit()} and keep the
+first converged, non-singular fit; if the fit is singular, fit the
+uncorrelated model (\code{afex::lmer_alt(..., expand_re = TRUE)} for linear
+models, \code{afex::mixed(..., expand_re = TRUE, method = "LRT")} for
+generalized linear models); if that is singular too, remove the random
+slope term with the smallest variance (terms contained in a retained
+interaction slope are kept) and repeat, one term at a time. The random
+intercept is never removed. Every step is recorded in
+\code{$random_effects_steps} and \code{$methods}. \code{"legacy"} is the
+0.3.2 rule: full structure, main-effect slopes only, then intercepts only,
+which drops every slope when one variance component is degenerate and
+inflates the type I error of the corresponding fixed effects (Barr et al.,
+2013). Cumulative link mixed models and negative-binomial models always
+use the legacy list.}
+
+\item{omnibus_test}{\code{"Wald"} (default) or \code{"LRT"}. For generalized
+linear mixed models (\code{glmer}) \code{"LRT"} gives Type III
+likelihood-ratio tests (\code{afex::mixed(..., method = "LRT")}, sum-to-zero
+contrasts); for cumulative link mixed models (\code{clmm}) Type II
+likelihood-ratio tests from refitted models (for each term, the model
+without the term and its higher-order terms against the model with it).
+Wald chi-square tests are liberal with few clusters (Bolker et al., 2009).
+The tests are labelled in the sentences and in \code{$methods}. Other
+engines are unaffected. LRT refits one model per term, which is slower.}
+
+\item{equivalence_bounds}{\code{NULL} (default) or equivalence bounds in raw
+units of the outcome: one positive number (symmetric, \eqn{\pm\Delta}) or
+\code{c(lower, upper)}. A non-significant contrast cannot show that there is
+no effect (Lakens, 2017); with bounds, each contrast is also tested for
+equivalence with two one-sided tests (TOST), stored in \code{$equivalence}
+and written as a sentence for every non-significant contrast. Contrasts
+from \pkg{emmeans} use \code{emmeans::test(side = "equivalence")} with the
+same \code{adjust}; this accepts one symmetric \code{delta} only, so
+asymmetric bounds there are an error. A two-group Welch or Wilcoxon route
+(no \pkg{emmeans} contrasts) uses \code{TOSTER::t_TOST()} or
+\code{TOSTER::wilcox_TOST()}, which also take asymmetric bounds. Only
+outcomes analysed on the raw scale (linear and rank-free continuous
+routes) are supported; the package \pkg{TOSTER} is needed for the
+two-group routes. Bayes factors are not provided.}
 }
 \value{
 An object of class \code{"colley_fit"}: a list with
@@ -83,13 +165,18 @@ the function, call and random effects actually used), \code{formula},
 with model coercions and any incomplete-participant exclusions applied),
 \code{engine}, \code{model_function} (the function actually called, e.g.
 \code{"lmerTest::lmer"}),
-\code{random} (the random-effects term kept), \code{singular} and
+\code{random} (the random-effects term kept), \code{random_effects_steps}
+(a data frame with one row per random-effects fit tried: \code{step},
+\code{formula}, \code{singular}, \code{converged}; \code{NULL} for
+other routes), \code{singular} and
 \code{converged} (flags), \code{anova} (the omnibus table: term, df1, df2,
 statistic, stat_name, p), \code{emmeans} (a named list of the estimated
 marginal means grids) and \code{contrasts} (a data frame with one row per
 comparison: \code{term}, \code{by}, \code{contrast}, \code{estimate},
 \code{scale}, \code{SE}, \code{df}, confidence limits, \code{statistic},
-\code{p.value}, \code{adjust}; or \code{NULL}), \code{methods} (plain
+\code{p.value}, \code{adjust}, \code{ci_adjust} for \pkg{emmeans}
+contrasts, \code{r_rb}, \code{r_rb_low}, \code{r_rb_high} for ART-C
+contrasts; or \code{NULL}), \code{methods} (plain
 text), \code{methods_tex} (LaTeX-escaped), \code{text} (result sentences,
 LaTeX), and \code{sentences} (\code{methods_tex} and \code{text}, in
 manuscript order -- what \code{sink_to} writes). A \code{print} method
@@ -143,6 +230,20 @@ its marginal means (averaged over the other factors), adjusted with
 \code{adjust} within that family. Simple effects -- one factor compared
 within each level of the others -- are added only for interactions that
 are in the model and significant in the Type III omnibus test.
+
+Every contrast is written out as a result sentence for the mixed models,
+the ANOVA routes (\code{aov}, \code{afex}, HC3 and repeated-measures
+ANOVA) and the aligned rank transform. The sentences name the adjustment of
+the p-value and of the confidence interval; \pkg{emmeans} cannot invert
+step-down adjustments such as Holm into intervals and Bonferroni-adjusts
+those intervals. ART-C contrasts are differences in aligned ranks, so their
+sentences give the t test and a rank-biserial correlation with a two-sided
+95\\% CI on the raw outcome instead of the estimate. When the omnibus ART
+uses \code{Error()} strata, main-effect ART-C contrasts use those strata
+(each within effect against its own error term), and simple effects come
+from the random-intercept ART model: ART-C on the strata model cannot
+estimate cell comparisons across between-subjects levels, and
+\pkg{ARTool} up to 0.11.2 returns invalid cell contrasts for it.
 }
 
 \examples{

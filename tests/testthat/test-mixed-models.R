@@ -127,10 +127,15 @@ test_that("recommend_test routes binary and count clustered outcomes to a GLMM",
 
 test_that("recommend_test routes a continuous clustered outcome to an LMM", {
   d <- make_mixed_df()
-  r <- recommend_test(d, outcome = "score", predictors = "cond", cluster = "id")
+  r <- recommend_test(d, outcome = "score", predictors = "cond", cluster = "id", rm_method = "lmm")
   expect_identical(r$outcome_type, "continuous")
   expect_true(r$clustered)
   expect_identical(r$model_function, "lme4::lmer")
+  # one value per participant and condition, three levels: repeated-measures ANOVA by default (C3)
+  r2 <- recommend_test(d, outcome = "score", predictors = "cond", cluster = "id")
+  expect_identical(r2$model_function, "afex::aov_car")
+  expect_true(r2$rm_design$complete)
+  expect_true(r2$rm_design$needs_strata)
 })
 
 test_that("recommend_test picks a parametric test when normality holds and rank-based when it does not", {
@@ -148,7 +153,7 @@ test_that("recommend_test picks a parametric test when normality holds and rank-
     cond = factor(rep(c("A", "B", "C"), each = 30)),
     y = rexp(90, rate = 0.5) # strongly right-skewed
   )
-  r_skew <- recommend_test(d_skew, outcome = "y", predictors = "cond")
+  r_skew <- recommend_test(d_skew, outcome = "y", predictors = "cond", selection = "pretest")
   expect_false(isTRUE(r_skew$assumptions$normal))
   expect_match(r_skew$model_function, "kruskal|wilcox|art", ignore.case = TRUE)
 })
@@ -221,7 +226,7 @@ test_that("normality is judged on the model residuals, not on one marginal", {
   d$y <- 6 * (d$b == "b2") + rnorm(20, sd = 0.5)[as.integer(d$id)] + rnorm(nrow(d), sd = 0.7)
   expect_true(any(tapply(d$y, d$a, function(v) stats::shapiro.test(v)$p.value) < 0.05))
 
-  r <- recommend_test(d, "y", c("a", "b"), cluster = "id")
+  r <- recommend_test(d, "y", c("a", "b"), cluster = "id", rm_method = "lmm")
   expect_identical(r$model_function, "lme4::lmer")
   expect_true(r$assumptions$normal)
   expect_identical(r$assumptions$normality$model, "linear mixed model")
@@ -245,7 +250,7 @@ test_that("the routing never claims homogeneity it did not test, and offers a fa
     outcome = "v", outcome_type = "continuous", predictors = c("g", "h"),
     cluster = NULL, clustered = FALSE, categorical = c(g = TRUE, h = TRUE),
     within = c(g = FALSE, h = FALSE), trial_replicates = FALSE, random = NULL,
-    normal = TRUE, dispersion = NULL, n_groups = NA_integer_
+    normal = TRUE, dispersion = NULL, n_groups = NA_integer_, selection = "pretest"
   )
   untested <- colleyRstats:::.build_recommendation(c(base, list(homogeneous = NA)))
   expect_false(grepl("variances are homogeneous", untested$rationale))
@@ -275,19 +280,22 @@ test_that("recommend_test only recommends models that can be fitted to the desig
   nb <- data.frame(id = factor(rep(1:20, each = 3)))
   nb$grp <- factor(ifelse(as.integer(nb$id) <= 10, "ctrl", "trt"))
   nb$y <- rexp(60) * ifelse(nb$grp == "trt", 2.5, 1)
-  r_nb <- recommend_test(nb, "y", "grp", cluster = "id")
+  r_nb <- recommend_test(nb, "y", "grp", cluster = "id", selection = "pretest")
   expect_identical(r_nb$model_function, "ARTool::art")
   expect_true(r_nb$clustered)
   expect_false(r_nb$within[["grp"]])
   # design = "between" with a cluster used to land on nparLD as well.
-  r_bt <- recommend_test(nb, "y", "grp", cluster = "id", design = "between")
+  r_bt <- recommend_test(nb, "y", "grp", cluster = "id", design = "between", selection = "pretest")
   expect_false(identical(r_bt$model_function, "nparLD::nparLD"))
 
   # One within-subject factor, one row per participant and level: nparLD.
   set.seed(3)
   np <- data.frame(id = factor(rep(1:20, each = 3)), cond = factor(rep(c("A", "B", "C"), 20)))
   np$y <- rexp(60) * c(1, 1.5, 3)[as.integer(np$cond)]
-  expect_identical(recommend_test(np, "y", "cond", cluster = "id")$model_function, "nparLD::nparLD")
+  expect_identical(
+    recommend_test(np, "y", "cond", cluster = "id", selection = "pretest")$model_function,
+    "nparLD::nparLD"
+  )
 })
 
 test_that("a cluster column with one row per cluster does not make the design clustered", {
@@ -583,7 +591,7 @@ test_that("the repeated-trials rationale respects an intercept-only override", {
   d <- expand.grid(trial = 1:6, cond = factor(c("A", "B")), id = factor(1:20))
   d$y <- rexp(nrow(d))
   rec <- recommend_test(d, "y", "cond", cluster = "id",
-    outcome_type = "continuous", random_slopes = character(0))
+    outcome_type = "continuous", random_slopes = character(0), selection = "pretest")
   expect_false(rec$assumptions$normal)
   expect_identical(rec$model_function, "lme4::lmer")
   expect_identical(rec$random$term, "(1 | id)")

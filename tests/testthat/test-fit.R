@@ -25,7 +25,7 @@ test_that("a clustered continuous outcome is fitted as a linear mixed model", {
   skip_if_not_installed("parameters")
   d <- make_study()
 
-  fit <- fit_recommended(d, "score", "cond", cluster = "id", verbose = FALSE)
+  fit <- fit_recommended(d, "score", "cond", cluster = "id", verbose = FALSE, rm_method = "lmm")
 
   expect_s3_class(fit, "colley_fit")
   expect_equal(fit$engine, "lmer")
@@ -131,7 +131,7 @@ test_that("a between-subjects continuous outcome takes the classical route", {
     y = c(stats::rnorm(20), stats::rnorm(20, 1), stats::rnorm(20, 2))
   )
 
-  fit <- fit_recommended(d, "y", "g", verbose = FALSE)
+  fit <- fit_recommended(d, "y", "g", verbose = FALSE, selection = "pretest")
 
   expect_equal(fit$engine, "aov")
   expect_s3_class(fit$model, "aov")
@@ -183,7 +183,7 @@ test_that("the formula builder places the random effect and the interaction", {
 test_that("print.colley_fit summarises the analysis", {
   skip_if_not_installed("lme4")
   d <- make_study()
-  fit <- fit_recommended(d, "score", "cond", cluster = "id", verbose = FALSE)
+  fit <- fit_recommended(d, "score", "cond", cluster = "id", verbose = FALSE, rm_method = "lmm")
 
   out <- utils::capture.output(print(fit))
 
@@ -207,7 +207,8 @@ test_that("the stored recommendation describes the model actually fitted", {
   d$id <- factor(d$id); d$a <- factor(d$a); d$b <- factor(d$b)
   d$y <- stats::rnorm(nrow(d)) + stats::rnorm(20)[as.integer(d$id)]
 
-  fit <- fit_recommended(d, "y", c("a", "b"), cluster = "id", verbose = FALSE)
+  # rm_method = "lmm": this test is about the mixed-model formula.
+  fit <- fit_recommended(d, "y", c("a", "b"), cluster = "id", verbose = FALSE, rm_method = "lmm")
 
   expect_equal(deparse(fit$formula), deparse(stats::formula(fit$model)))
   expect_match(fit$recommendation$fit_call, "a * b", fixed = TRUE)
@@ -225,7 +226,7 @@ test_that("the recorded call names the real function and keeps the family", {
   d <- make_study()
   # An lmerTest fit used to be recorded as lme4::lmer, and a logistic GLM as
   # "stats::glm(hit ~ cond, data = your_data)" -- a Gaussian model if re-run.
-  fit <- fit_recommended(d, "score", "cond", cluster = "id", verbose = FALSE)
+  fit <- fit_recommended(d, "score", "cond", cluster = "id", verbose = FALSE, rm_method = "lmm")
   expect_match(fit$recommendation$fit_call, "^lmerTest::lmer\\(")
   expect_identical(fit$model_function, "lmerTest::lmer")
   expect_match(fit$methods, "`lmerTest::lmer`", fixed = TRUE)
@@ -289,8 +290,8 @@ test_that("an unbalanced between-subjects factorial uses order-independent Type 
   )
   ub$y <- stats::rnorm(90) + 0.6 * (ub$b == "b2")
 
-  f1 <- fit_recommended(ub, "y", c("a", "b"), verbose = FALSE)
-  f2 <- fit_recommended(ub, "y", c("b", "a"), verbose = FALSE)
+  f1 <- fit_recommended(ub, "y", c("a", "b"), verbose = FALSE, selection = "pretest")
+  f2 <- fit_recommended(ub, "y", c("b", "a"), verbose = FALSE, selection = "pretest")
   expect_identical(f1$engine, "afex")
   expect_equal(f1$anova$statistic[f1$anova$term == "a"], f2$anova$statistic[f2$anova$term == "a"])
   expect_equal(f1$anova$statistic[f1$anova$term == "b"], f2$anova$statistic[f2$anova$term == "b"])
@@ -325,9 +326,9 @@ test_that("the aligned rank transform is refused without the full factorial mode
   set.seed(5)
   d <- expand.grid(a = factor(c("a1", "a2")), b = factor(c("b1", "b2")), id = factor(1:15))
   d$y <- stats::rexp(nrow(d)) + as.integer(d$a)
-  skip_if_not(identical(recommend_test(d, "y", c("a", "b"), cluster = "id")$model_function, "ARTool::art"))
+  skip_if_not(identical(recommend_test(selection = "pretest", d, "y", c("a", "b"), cluster = "id")$model_function, "ARTool::art"))
   expect_error(
-    fit_recommended(d, "y", c("a", "b"), cluster = "id", interaction = FALSE, verbose = FALSE),
+    fit_recommended(selection = "pretest", d, "y", c("a", "b"), cluster = "id", interaction = FALSE, verbose = FALSE),
     "full factorial"
   )
 })
@@ -342,7 +343,7 @@ test_that("recommended rank-based and mixed routes can actually be fitted", {
   nb <- data.frame(id = factor(rep(1:20, each = 3)))
   nb$grp <- factor(ifelse(as.integer(nb$id) <= 10, "ctrl", "trt"))
   nb$y <- stats::rexp(60) * ifelse(nb$grp == "trt", 2.5, 1)
-  f_nb <- fit_recommended(nb, "y", "grp", cluster = "id", verbose = FALSE)
+  f_nb <- fit_recommended(nb, "y", "grp", cluster = "id", verbose = FALSE, selection = "pretest")
   expect_identical(f_nb$engine, "art")
   expect_true(length(f_nb$text) > 0)
 
@@ -382,11 +383,12 @@ test_that("numeric covariates are not silently turned into factors", {
   cd <- data.frame(id = factor(rep(1:12, each = 3)), cond = rep(1:3, 12))
   cd$y <- stats::rnorm(36) + cd$cond
   expect_message(
-    f_codes <- fit_recommended(cd, "y", "cond", cluster = "id"),
+    f_codes <- fit_recommended(cd, "y", "cond", cluster = "id", rm_method = "lmm"),
     "Treating numeric predictor `cond`"
   )
   expect_true(is.factor(stats::model.frame(f_codes$model)$cond))
-  f_num <- fit_recommended(cd, "y", "cond", cluster = "id", factors = character(0), verbose = FALSE)
+  f_num <- fit_recommended(cd, "y", "cond", cluster = "id", factors = character(0), verbose = FALSE,
+    rm_method = "lmm")
   expect_true(is.numeric(stats::model.frame(f_num$model)$cond))
 })
 
@@ -401,7 +403,8 @@ test_that("column names with spaces and hyphens can be fitted", {
     check.names = FALSE
   )
   sc$`tlx-mental` <- stats::rnorm(60) + stats::rnorm(20)[as.integer(sc$`Participant ID`)]
-  fit <- fit_recommended(sc, "tlx-mental", "Condition ID", cluster = "Participant ID", verbose = FALSE)
+  fit <- fit_recommended(selection = "pretest", sc, "tlx-mental", "Condition ID", cluster = "Participant ID", verbose = FALSE,
+    rm_method = "lmm")
   expect_identical(fit$engine, "lmer")
   expect_match(paste(fit$text, collapse = " "), "\\textit{Condition ID}", fixed = TRUE)
   expect_equal(nrow(fit$contrasts), 3L)
@@ -413,7 +416,7 @@ test_that("column names with spaces and hyphens can be fitted", {
   sa <- expand.grid(a = factor(c("a1", "a2")), b = factor(c("b1", "b2")), p = factor(1:15))
   names(sa) <- c("Fac A", "Fac-b", "Participant ID")
   sa$`tlx-mental` <- stats::rexp(nrow(sa)) + as.integer(sa$`Fac A`)
-  fa <- fit_recommended(sa, "tlx-mental", c("Fac A", "Fac-b"), cluster = "Participant ID", verbose = FALSE)
+  fa <- fit_recommended(selection = "pretest", sa, "tlx-mental", c("Fac A", "Fac-b"), cluster = "Participant ID", verbose = FALSE)
   skip_if_not(identical(fa$engine, "art"))
   expect_true(all(c("Fac A", "Fac-b", "Fac A:Fac-b") %in% fa$anova$term))
   expect_true(all(c("Fac A", "Fac-b") %in% fa$contrasts$term))
@@ -425,7 +428,7 @@ test_that("column names with spaces and hyphens can be fitted", {
     `Time point` = factor(rep(c("T1", "T2", "T3"), 20)), check.names = FALSE
   )
   np$`tlx-mental` <- stats::rexp(60) * c(1, 1.5, 3)[as.integer(np$`Time point`)]
-  fn <- fit_recommended(np, "tlx-mental", "Time point", cluster = "Participant ID", verbose = FALSE)
+  fn <- fit_recommended(selection = "pretest", np, "tlx-mental", "Time point", cluster = "Participant ID", verbose = FALSE)
   expect_identical(fn$engine, "nparld")
 })
 
@@ -516,7 +519,7 @@ test_that("a singular fit is flagged and written into the methods", {
   set.seed(9)
   sg <- data.frame(id = factor(rep(1:10, each = 3)), cond = factor(rep(c("A", "B", "C"), 10)))
   sg$y <- stats::rnorm(30)
-  fit <- fit_recommended(sg, "y", "cond", cluster = "id", verbose = FALSE)
+  fit <- fit_recommended(sg, "y", "cond", cluster = "id", verbose = FALSE, rm_method = "lmm")
   expect_true(fit$singular)
   expect_match(fit$methods, "singular")
 })
@@ -544,7 +547,7 @@ test_that("repeated trials are fitted with random slopes, simplified when singul
   d <- expand.grid(a = factor(c("a1", "a2")), b = factor(c("b1", "b2")), id = factor(1:20))
   d$y <- stats::rnorm(nrow(d)) + stats::rnorm(20)[as.integer(d$id)]
   expect_message(
-    f2 <- fit_recommended(d, "y", c("a", "b"), cluster = "id"),
+    f2 <- fit_recommended(d, "y", c("a", "b"), cluster = "id", rm_method = "lmm"),
     "simplified"
   )
   expect_identical(f2$random, "(1 | id)")
@@ -573,7 +576,7 @@ test_that("post-hoc contrasts are per factor, with simple effects only for a sig
   set.seed(19)
   cx <- expand.grid(a = factor(c("a1", "a2")), b = factor(c("b1", "b2", "b3")), rep = 1:15)
   cx$y <- stats::rnorm(nrow(cx)) + ifelse(cx$b == "b3", -1, 1) * (cx$a == "a2")
-  fx <- fit_recommended(cx, "y", c("a", "b"), verbose = FALSE)
+  fx <- fit_recommended(cx, "y", c("a", "b"), verbose = FALSE, selection = "pretest")
   expect_lt(fx$anova$p[fx$anova$term == "a:b"], 0.05)
   simple <- fx$contrasts[fx$contrasts$term == "b | a", ]
   expect_equal(nrow(simple), 6L)
@@ -630,7 +633,7 @@ test_that("the ART engine produces a report sentence", {
   d <- expand.grid(a = factor(c("a1", "a2")), b = factor(c("b1", "b2")), id = factor(1:15))
   d$y <- stats::rexp(nrow(d)) + as.integer(d$a)
 
-  fit <- suppressWarnings(fit_recommended(d, "y", c("a", "b"), cluster = "id", verbose = FALSE))
+  fit <- suppressWarnings(fit_recommended(selection = "pretest", d, "y", c("a", "b"), cluster = "id", verbose = FALSE))
 
   skip_if_not(identical(fit$engine, "art"))
   expect_true(length(fit$text) > 0)
@@ -643,7 +646,8 @@ test_that("ART simple effects use ART-C within the levels of the other factor", 
   set.seed(1)
   ad <- expand.grid(a = factor(c("a1", "a2")), b = factor(c("b1", "b2", "b3")), id = factor(1:16))
   ad$y <- stats::rexp(nrow(ad)) * exp(0.9 * (ad$a == "a2") * (ad$b == "b3"))
-  fit <- suppressWarnings(fit_recommended(ad, "y", c("a", "b"), cluster = "id", verbose = FALSE))
+  fit <- suppressWarnings(fit_recommended(selection = "pretest", ad, "y", c("a", "b"), cluster = "id", verbose = FALSE,
+    art_error = "mixed"))
   skip_if_not(identical(fit$engine, "art"))
   art_tab <- suppressMessages(stats::anova(fit$model))
   skip_if_not(art_tab[["Pr(>F)"]][trimws(art_tab$Term) == "a:b"] < 0.05)
@@ -718,7 +722,7 @@ test_that("ART sentences from fit_recommended name the factors as text, so they 
   set.seed(5)
   d <- expand.grid(id = factor(1:10), A = factor(c("a1", "a2")), B = factor(c("b1", "b2")))
   d$y <- rexp(nrow(d)) + 2 * (d$A == "a2")
-  f <- suppressWarnings(fit_recommended(d, "y", c("A", "B"), cluster = "id",
+  f <- suppressWarnings(fit_recommended(selection = "pretest", d, "y", c("A", "B"), cluster = "id",
                                         outcome_type = "continuous", verbose = FALSE))
   skip_if_not(identical(f$engine, "art"), "the data did not take the ART route")
   expect_false(any(grepl("\\\\[AB]\\{\\}", f$sentences)))
@@ -730,7 +734,7 @@ test_that("ART simple effects work with level names holding ' - ' and ',', and a
   set.seed(1)
   d <- expand.grid(id = factor(1:12), A = factor(c("low - fast", "b,1")), B = factor(c("x", "y")))
   d$y <- rexp(nrow(d)) + 4 * (d$A == "b,1") * (d$B == "y")
-  f <- suppressWarnings(fit_recommended(d, "y", c("A", "B"), cluster = "id",
+  f <- suppressWarnings(fit_recommended(selection = "pretest", d, "y", c("A", "B"), cluster = "id",
                                         outcome_type = "continuous", verbose = FALSE))
   skip_if_not(identical(f$engine, "art"), "the data did not take the ART route")
   simple <- f$contrasts[grepl(" | ", f$contrasts$term, fixed = TRUE), ]
@@ -745,7 +749,7 @@ test_that("ART simple effects with a Tukey request are described as Holm-adjuste
   set.seed(1)
   d <- expand.grid(id = factor(1:12), A = factor(c("a1", "a2")), B = factor(c("x", "y")))
   d$y <- rexp(nrow(d)) + 4 * (d$A == "a2") * (d$B == "y")
-  f <- suppressWarnings(fit_recommended(d, "y", c("A", "B"), cluster = "id", adjust = "tukey",
+  f <- suppressWarnings(fit_recommended(selection = "pretest", d, "y", c("A", "B"), cluster = "id", adjust = "tukey",
                                         outcome_type = "continuous", verbose = FALSE))
   skip_if_not(identical(f$engine, "art") && length(grep(" | ", f$contrasts$term, fixed = TRUE)) > 0,
               "no ART simple effects in this draw")
@@ -759,10 +763,10 @@ test_that("nparLD is fitted on the participants observed in every condition", {
   d <- data.frame(id = factor(rep(1:15, 3)), cond = factor(rep(c("A", "B", "C"), each = 15)))
   d$y <- rexp(45) + as.integer(d$cond)
   d <- d[!(d$id == "4" & d$cond == "C"), ]
-  rec <- suppressWarnings(recommend_test(d, "y", "cond", cluster = "id"))
+  rec <- suppressWarnings(recommend_test(selection = "pretest", d, "y", "cond", cluster = "id"))
   skip_if_not(identical(rec$model_function, "nparLD::nparLD"), "the data did not take the nparLD route")
   expect_message(
-    f <- suppressWarnings(fit_recommended(d, "y", "cond", cluster = "id", verbose = TRUE)),
+    f <- suppressWarnings(fit_recommended(selection = "pretest", d, "y", "cond", cluster = "id", verbose = TRUE)),
     "dropped 1 of 15 participants"
   )
   expect_identical(f$engine, "nparld")
@@ -771,7 +775,7 @@ test_that("nparLD is fitted on the participants observed in every condition", {
   expect_equal(f$recommendation$n_obs, 42L)
   expect_equal(f$recommendation$n_clusters, 14L)
   expect_match(f$methods, "14 clusters, 42 observations", fixed = TRUE)
-  rechecked <- suppressWarnings(recommend_test(f$data, "y", "cond", cluster = "id"))
+  rechecked <- suppressWarnings(recommend_test(selection = "pretest", f$data, "y", "cond", cluster = "id"))
   expect_equal(f$recommendation$assumptions, rechecked$assumptions)
 })
 
@@ -780,7 +784,7 @@ test_that("the Kruskal-Wallis route runs the Dunn follow-up its methods sentence
   set.seed(7)
   d <- data.frame(g = factor(rep(c("A", "B", "C"), each = 20)))
   d$y <- rexp(60) * c(1, 2, 4)[as.integer(d$g)]
-  f <- suppressWarnings(fit_recommended(d, "y", "g", outcome_type = "continuous", verbose = FALSE))
+  f <- suppressWarnings(fit_recommended(selection = "pretest", d, "y", "g", outcome_type = "continuous", verbose = FALSE))
   skip_if_not(identical(f$model_function, "stats::kruskal.test"), "the data did not take the Kruskal-Wallis route")
   expect_match(f$methods, "Dunn's test", fixed = TRUE)
   expect_identical(nrow(f$contrasts), 3L)
@@ -842,7 +846,7 @@ test_that("classical tests retain their statistics and manuscript results", {
   for (i in seq_along(fixtures)) {
     path <- tempfile(fileext = ".tex")
     f <- fit_recommended(fixtures[[i]], "y", "g", outcome_type = "continuous",
-      contrasts = FALSE, sink_to = path, verbose = FALSE)
+      contrasts = FALSE, sink_to = path, verbose = FALSE, selection = "pretest")
     expect_identical(f$model_function, functions[[i]])
     expect_equal(f$anova$p, f$model$p.value)
     expect_equal(f$anova$statistic, unname(f$model$statistic))
@@ -876,8 +880,8 @@ test_that("ART fits run ARTool's alignment check (C7)", {
   set.seed(5)
   d <- expand.grid(a = factor(c("a1", "a2")), b = factor(c("b1", "b2")), id = factor(1:15))
   d$y <- stats::rexp(nrow(d)) + as.integer(d$a)
-  skip_if_not(identical(recommend_test(d, "y", c("a", "b"), cluster = "id")$model_function, "ARTool::art"))
-  f <- fit_recommended(d, "y", c("a", "b"), cluster = "id", verbose = FALSE)
+  skip_if_not(identical(recommend_test(selection = "pretest", d, "y", c("a", "b"), cluster = "id")$model_function, "ARTool::art"))
+  f <- fit_recommended(selection = "pretest", d, "y", c("a", "b"), cluster = "id", verbose = FALSE)
   expect_match(f$methods, "alignment check passed")
   expect_length(f$warnings, 0L)
 
@@ -885,12 +889,12 @@ test_that("ART fits run ARTool's alignment check (C7)", {
   testthat::local_mocked_bindings(.art_alignment_check = function(model) stop("Aligned responses do not sum to ~0"),
     .package = "colleyRstats")
   expect_error(
-    fit_recommended(d, "y", c("a", "b"), cluster = "id", verbose = FALSE),
+    fit_recommended(selection = "pretest", d, "y", c("a", "b"), cluster = "id", verbose = FALSE),
     "alignment check failed"
   )
   testthat::local_mocked_bindings(.art_alignment_check = function(model) warning("F values not ~0"),
     .package = "colleyRstats")
-  f2 <- suppressWarnings(fit_recommended(d, "y", c("a", "b"), cluster = "id", verbose = FALSE))
+  f2 <- suppressWarnings(fit_recommended(selection = "pretest", d, "y", c("a", "b"), cluster = "id", verbose = FALSE))
   expect_match(f2$methods, "alignment check warned: F values not ~0")
   expect_true("F values not ~0" %in% f2$warnings)
 })
@@ -900,7 +904,7 @@ test_that("fit_recommended writes pairwise sentences from the adjusted contrasts
   skip_if_not_installed("emmeans")
   skip_if_not_installed("parameters")
   d <- make_study()
-  f <- suppressMessages(fit_recommended(d, "score", "cond", cluster = "id", verbose = FALSE))
+  f <- suppressMessages(fit_recommended(d, "score", "cond", cluster = "id", verbose = FALSE, rm_method = "lmm"))
   txt <- paste(f$text, collapse = " ")
   expect_false(grepl("treatment contrasts", txt, fixed = TRUE))
   expect_equal(sum(grepl("^The contrast", f$text)), nrow(f$contrasts))
@@ -991,7 +995,7 @@ test_that("marginal contrasts of a factor in a significant interaction are flagg
     ifelse(d$a == "a1", 1, -1) * ifelse(d$b == "b1", 2, -2)
   msgs <- character(0)
   f <- withCallingHandlers(
-    fit_recommended(d, "y", c("a", "b"), cluster = "id", verbose = TRUE),
+    fit_recommended(d, "y", c("a", "b"), cluster = "id", verbose = TRUE, rm_method = "lmm"),
     message = function(m) {
       msgs <<- c(msgs, conditionMessage(m))
       invokeRestart("muffleMessage")
@@ -1049,4 +1053,490 @@ test_that("CLMM fits check the proportional-odds assumption (C12)", {
     expect_match(po$note, "partial proportional-odds", fixed = TRUE)
     expect_match(po$note, "nparLD", fixed = TRUE)
   }
+})
+
+
+test_that("selection = 'prespecified' (default) uses Welch for heteroscedastic normal data (C1, C11)", {
+  set.seed(11)
+  d <- data.frame(
+    g = factor(rep(c("a", "b", "c"), c(30, 20, 10))),
+    y = c(rnorm(30, 0, 1), rnorm(20, 0, 1), rnorm(10, 0, 4))
+  )
+  ref <- stats::oneway.test(y ~ g, data = d, var.equal = FALSE)
+  f <- fit_recommended(d, "y", "g", verbose = FALSE, contrasts = FALSE)
+  expect_identical(f$model_function, "stats::oneway.test")
+  expect_equal(f$anova$statistic, unname(ref$statistic))
+  expect_equal(c(f$anova$df1, f$anova$df2), unname(ref$parameter))
+  expect_equal(f$anova$p, ref$p.value)
+  expect_identical(f$recommendation$selection, "prespecified")
+  # diagnostics are still computed, but do not route
+  expect_false(isTRUE(f$recommendation$assumptions$normal))
+  expect_false(isTRUE(f$recommendation$assumptions$homogeneous))
+  expect_match(f$methods, "chosen a priori", fixed = TRUE)
+  expect_match(f$methods, "did not determine the test", fixed = TRUE)
+
+  # 0.3.2 routing stays reachable: the Shapiro-Wilk rejection sends it to Kruskal-Wallis
+  f0 <- suppressMessages(fit_recommended(d, "y", "g", verbose = FALSE, contrasts = FALSE, selection = "pretest"))
+  expect_identical(f0$model_function, "stats::kruskal.test")
+  expect_no_match(f0$methods, "a priori", fixed = TRUE)
+
+  # skewed one-way data: still Welch, never a rank test
+  set.seed(7)
+  sk <- data.frame(g = factor(rep(c("A", "B", "C"), each = 20)))
+  sk$y <- rexp(60) * c(1, 2, 4)[as.integer(sk$g)]
+  expect_identical(
+    fit_recommended(sk, "y", "g", verbose = FALSE, contrasts = FALSE)$model_function,
+    "stats::oneway.test"
+  )
+})
+
+
+test_that("prespecified factorial between-subjects data use Type III HC3 tests (C1)", {
+  skip_if_not_installed("car")
+  set.seed(14)
+  ub <- expand.grid(a = factor(c("a1", "a2")), b = factor(c("b1", "b2")), rep = 1:20)
+  ub$y <- rnorm(nrow(ub))
+  f <- fit_recommended(ub, "y", c("a", "b"), verbose = FALSE, contrasts = FALSE)
+  expect_identical(f$model_function, "car::Anova")
+  ref <- suppressMessages(car::Anova(
+    stats::lm(y ~ a * b, data = ub, contrasts = list(a = "contr.sum", b = "contr.sum")),
+    type = 3, white.adjust = "hc3"
+  ))
+  expect_equal(f$anova$statistic, ref[c("a", "b", "a:b"), "F"])
+  expect_equal(f$anova$p, ref[c("a", "b", "a:b"), "Pr(>F)"])
+})
+
+
+test_that("one value per cell within designs use a Greenhouse-Geisser repeated-measures ANOVA (C3)", {
+  skip_if_not_installed("afex")
+  skip_if_not_installed("emmeans")
+  set.seed(3)
+  N <- 16
+  k <- 4
+  Sig <- matrix(c(1, .9, .5, .1, .9, 1, .6, .2, .5, .6, 1, .5, .1, .2, .5, 1), 4) * 4
+  Y <- MASS::mvrnorm(N, c(0, .3, .6, .9), Sig)
+  d <- data.frame(id = factor(rep(1:N, k)), cond = factor(rep(LETTERS[1:k], each = N)), y = as.vector(Y))
+
+  f <- suppressWarnings(fit_recommended(d, "y", "cond", cluster = "id", verbose = FALSE))
+  ref <- suppressMessages(afex::aov_car(y ~ cond + Error(id / cond), data = d,
+    anova_table = list(correction = "GG", es = "ges")))
+  at <- ref$anova_table
+  expect_identical(f$engine, "afex_rm")
+  expect_equal(f$anova$statistic, at[["F"]])
+  expect_equal(c(f$anova$df1, f$anova$df2), c(at[["num Df"]], at[["den Df"]]))
+  expect_equal(f$anova$p, at[["Pr(>F)"]])
+  expect_equal(round(f$anova$p, 3), 0.031)
+  expect_equal(f$anova$ges, at[["ges"]], tolerance = 1e-6)
+  expect_equal(f$anova$epsilon, unname(summary(ref)$pval.adjustments[, "GG eps"]))
+  expect_match(f$text[[2]], "\\F{2.00}{29.9", fixed = TRUE)
+  expect_match(f$text[[2]], "varepsilon_{\\mathrm{GG}}", fixed = TRUE)
+  expect_match(f$text[[2]], "eta_{G}^{2}", fixed = TRUE)
+
+  # contrasts: a separate error term per contrast (multivariate model)
+  em <- emmeans::emmeans(ref, ~ cond, model = "multivariate")
+  cref <- as.data.frame(emmeans::contrast(em, "pairwise", adjust = "holm"))
+  expect_equal(f$contrasts$estimate, cref$estimate)
+  expect_equal(f$contrasts$p.value, cref$p.value)
+  expect_equal(f$contrasts$df, cref$df)
+  expect_match(f$methods, "multivariate", fixed = TRUE)
+
+  # the 0.3.2 model stays reachable
+  f0 <- suppressWarnings(fit_recommended(d, "y", "cond", cluster = "id", verbose = FALSE, rm_method = "lmm"))
+  expect_identical(f0$engine, "lmer")
+  expect_equal(f0$anova$df1, 3)
+  expect_equal(f0$anova$df2, 45)
+
+  # a two-level factor and incomplete designs keep the mixed model
+  d2 <- d[d$cond %in% c("A", "B"), ]
+  expect_identical(fit_recommended(d2, "y", "cond", cluster = "id", verbose = FALSE)$engine, "lmer")
+  d3 <- d[-1, ]
+  expect_identical(
+    suppressWarnings(fit_recommended(d3, "y", "cond", cluster = "id", verbose = FALSE))$engine, "lmer"
+  )
+})
+
+
+test_that("a factorial within design and the ART error term follow the design (C3)", {
+  skip_if_not_installed("afex")
+  skip_if_not_installed("ARTool")
+  set.seed(8)
+  d <- expand.grid(id = factor(1:12), A = factor(c("a1", "a2")), B = factor(c("b1", "b2", "b3")))
+  d$y <- rexp(nrow(d)) + rnorm(12)[d$id]
+  f <- suppressMessages(suppressWarnings(fit_recommended(d, "y", c("A", "B"), cluster = "id", verbose = FALSE)))
+  ref <- suppressMessages(afex::aov_car(y ~ A * B + Error(id / (A * B)), data = d,
+    anova_table = list(correction = "GG", es = "ges")))
+  expect_identical(f$engine, "afex_rm")
+  expect_setequal(f$anova$term, c("A", "B", "A:B"))
+  expect_equal(f$anova$p, ref$anova_table[["Pr(>F)"]])
+  expect_equal(f$anova$statistic, ref$anova_table[["F"]])
+
+  # ART (reached with selection = "pretest") uses Error(id/(A*B)) by default
+  art_s <- suppressMessages(suppressWarnings(fit_recommended(d, "y", c("A", "B"), cluster = "id",
+    verbose = FALSE, selection = "pretest", contrasts = FALSE)))
+  if (identical(art_s$engine, "art")) {
+    r <- suppressMessages(ARTool::art(y ~ A * B + Error(id / (A * B)), data = d))
+    a <- suppressMessages(stats::anova(r))
+    expect_equal(art_s$anova$p, a[["Pr(>F)"]])
+    expect_equal(art_s$anova$df2, a[["Df.res"]])
+    expect_match(art_s$text[[1]], "Error(id/(A*B))", fixed = TRUE)
+    art_m <- suppressMessages(suppressWarnings(fit_recommended(d, "y", c("A", "B"), cluster = "id",
+      verbose = FALSE, selection = "pretest", art_error = "mixed", contrasts = FALSE)))
+    expect_match(art_m$text[[1]], "random intercept", fixed = TRUE)
+    expect_false(isTRUE(all.equal(art_m$anova$df2, art_s$anova$df2)))
+  }
+})
+
+
+# Data of the audit simulation (v7): 12 participants, 2 x 3 within, 3 trials per
+# cell, a true by-participant slope for B only.
+make_slope_study <- function(seed, N = 12) {
+  set.seed(seed)
+  d <- expand.grid(trial = 1:3, id = factor(1:N), A = factor(c("a1", "a2")), B = factor(c("b1", "b2", "b3")))
+  u0 <- stats::rnorm(N)
+  uB <- matrix(stats::rnorm(N * 2, 0, 0.8), N)
+  d$y <- u0[d$id] + ifelse(d$B == "b2", uB[d$id, 1], 0) + ifelse(d$B == "b3", uB[d$id, 2], 0) +
+    stats::rnorm(nrow(d))
+  d
+}
+
+test_that("stepwise random-effects reduction keeps the slope that legacy drops (C2)", {
+  skip_if_not_installed("lme4")
+  skip_if_not_installed("lmerTest")
+  skip_if_not_installed("afex")
+  d <- make_slope_study(1)
+  fit <- function(...) suppressWarnings(suppressMessages(fit_recommended(
+    d, "y", c("A", "B"), cluster = "id", verbose = FALSE, contrasts = FALSE, ...
+  )))
+  legacy <- fit(re_reduction = "legacy")
+  step <- fit()
+  expect_identical(legacy$random, "(1 | id)")
+  expect_null(legacy$random_effects_steps)
+  expect_identical(step$random, "(1 + B | id)")
+  expect_false(step$singular)
+  st <- step$random_effects_steps
+  expect_named(st, c("step", "formula", "singular", "converged"))
+  expect_identical(st$formula[[1]], "y ~ A * B + (1 + A * B | id)")
+  expect_true(st$singular[[1]])
+  expect_false(st$singular[[nrow(st)]])
+  expect_match(st$step[[2]], "uncorrelated", fixed = TRUE)
+  expect_true(any(grepl("^removed slope A:B", st$step)))
+  expect_match(step$methods, "reduced stepwise", fixed = TRUE)
+  expect_match(step$methods, "`(1 + B | id)` converged without a singular fit", fixed = TRUE)
+  # same test as the correctly specified model
+  ref <- stats::anova(lmerTest::lmer(y ~ A * B + (1 + B | id), data = d))
+  expect_equal(step$anova$p[step$anova$term == "B"], ref["B", "Pr(>F)"], tolerance = 1e-6)
+  # the intercept-only model tests B against trial-level residuals
+  expect_gt(legacy$anova$df2[legacy$anova$term == "B"], 100)
+  expect_lt(step$anova$df2[step$anova$term == "B"], 20)
+})
+
+test_that("a singular correlated fit falls back to the uncorrelated model (C2)", {
+  skip_if_not_installed("lme4")
+  skip_if_not_installed("lmerTest")
+  skip_if_not_installed("afex")
+  skip_if_not_installed("emmeans")
+  d <- make_slope_study(2)
+  step <- suppressWarnings(suppressMessages(fit_recommended(
+    d, "y", c("A", "B"), cluster = "id", verbose = FALSE
+  )))
+  expect_identical(step$random, "(1 + A + B || id)")
+  expect_identical(step$model_function, "afex::lmer_alt")
+  expect_false(step$singular)
+  ref <- eval(bquote(afex::lmer_alt(y ~ A * B + (1 + A + B || id), data = .(d), expand_re = TRUE)))
+  ra <- stats::anova(ref)
+  expect_equal(step$anova$p[step$anova$term == "B"], ra["B", "Pr(>F)"], tolerance = 1e-6)
+  expect_false(is.null(step$contrasts))
+  expect_true(length(step$text) > 0L)
+})
+
+test_that("a singular generalized mixed model falls back to afex::mixed with expand_re (C2)", {
+  skip_on_cran()
+  skip_if_not_installed("lme4")
+  skip_if_not_installed("afex")
+  skip_if_not_installed("emmeans")
+  N <- 14
+  set.seed(3)
+  d <- expand.grid(trial = 1:4, id = factor(1:N), A = factor(c("a1", "a2")), B = factor(c("b1", "b2", "b3")))
+  u0 <- stats::rnorm(N)
+  uA <- stats::rnorm(N, 0, 0.6)
+  uB <- matrix(stats::rnorm(N * 2, 0, 0.6), N)
+  invisible(stats::rnorm(nrow(d))) # the continuous outcome of the simulation this seed was chosen on
+  d$z <- stats::rbinom(nrow(d), 1, stats::plogis(u0[d$id] + (d$A == "a2") * uA[d$id] * 1.2 +
+    ifelse(d$B == "b2", uB[d$id, 1], 0)))
+  f <- suppressWarnings(suppressMessages(fit_recommended(
+    d, "z", c("A", "B"), cluster = "id", verbose = FALSE, contrasts = FALSE
+  )))
+  expect_identical(f$engine, "glmer")
+  expect_match(f$random, "||", fixed = TRUE)
+  expect_match(f$recommendation$fit_call, "afex::mixed", fixed = TRUE)
+  expect_match(f$recommendation$fit_call, "expand_re = TRUE", fixed = TRUE)
+  expect_false(f$singular)
+  expect_true(nrow(f$random_effects_steps) >= 2L)
+  expect_true(length(f$text) > 0L)
+})
+
+
+test_that("omnibus_test = 'LRT' gives likelihood-ratio tests for GLMMs and CLMMs (C8)", {
+  skip_if_not_installed("lme4")
+  skip_if_not_installed("afex")
+  skip_if_not_installed("ordinal")
+  skip_if_not_installed("emmeans")
+  N <- 20
+  set.seed(1)
+  d <- expand.grid(trial = 1:3, id = factor(1:N), A = factor(c("a1", "a2")), B = factor(c("b1", "b2", "b3")))
+  u0 <- stats::rnorm(N)
+  d$z <- stats::rbinom(nrow(d), 1, stats::plogis(u0[d$id] + 0.5 * (d$A == "a2")))
+  fw <- suppressWarnings(suppressMessages(fit_recommended(d, "z", c("A", "B"), cluster = "id",
+    verbose = FALSE, contrasts = FALSE, random_slopes = character(0))))
+  fl <- suppressWarnings(suppressMessages(fit_recommended(d, "z", c("A", "B"), cluster = "id",
+    verbose = FALSE, contrasts = FALSE, random_slopes = character(0), omnibus_test = "LRT")))
+  expect_identical(unique(fw$anova$method), "Wald")
+  expect_identical(unique(fl$anova$method), "LRT")
+  m1 <- lme4::glmer(z ~ A * B + (1 | id), data = d, family = stats::binomial)
+  m0 <- lme4::glmer(z ~ A + B + (1 | id), data = d, family = stats::binomial)
+  ref <- stats::anova(m0, m1)
+  expect_equal(fl$anova$statistic[fl$anova$term == "A:B"], ref$Chisq[[2]], tolerance = 1e-4)
+  expect_equal(fl$anova$p[fl$anova$term == "A:B"], ref[["Pr(>Chisq)"]][[2]], tolerance = 1e-4)
+  expect_match(fl$methods, "likelihood-ratio", fixed = TRUE)
+  expect_true(any(grepl("likelihood-ratio", fl$text)))
+
+  # CLMM: Type II LRT against a direct anova()
+  set.seed(2)
+  d$r <- ordered(sample(1:5, nrow(d), TRUE) + as.integer(d$A == "a2"))
+  cl <- suppressWarnings(suppressMessages(fit_recommended(d, "r", c("A", "B"), cluster = "id",
+    verbose = FALSE, contrasts = FALSE, outcome_type = "ordinal", random_slopes = character(0),
+    omnibus_test = "LRT")))
+  c1 <- ordinal::clmm(r ~ A * B + (1 | id), data = d)
+  cA <- ordinal::clmm(r ~ B + A + (1 | id), data = d)
+  cB <- ordinal::clmm(r ~ B + (1 | id), data = d)
+  cAB <- ordinal::clmm(r ~ A + B + (1 | id), data = d)
+  expect_identical(unique(cl$anova$method), "LRT-II")
+  expect_equal(cl$anova$statistic[cl$anova$term == "A:B"], 2 * (as.numeric(stats::logLik(c1)) - as.numeric(stats::logLik(cAB))), tolerance = 1e-4)
+  expect_equal(cl$anova$statistic[cl$anova$term == "A"], 2 * (as.numeric(stats::logLik(cA)) - as.numeric(stats::logLik(cB))), tolerance = 1e-4)
+  expect_match(cl$methods, "Type II likelihood-ratio", fixed = TRUE)
+})
+
+
+test_that("equivalence_bounds add TOST results next to the contrasts (C10)", {
+  skip_if_not_installed("TOSTER")
+  skip_if_not_installed("emmeans")
+  skip_if_not_installed("lme4")
+  # two groups, Welch route: TOSTER::t_TOST
+  set.seed(4)
+  d <- data.frame(g = factor(rep(c("A", "B"), c(30, 20))), y = c(rnorm(30, 0, 1), rnorm(20, 0.05, 2)))
+  f <- fit_recommended(d, "y", "g", verbose = FALSE, equivalence_bounds = 1)
+  ref <- TOSTER::t_TOST(y ~ g, data = d, eqb = c(-1, 1), var.equal = FALSE, paired = FALSE)
+  expect_equal(f$equivalence$p.value, max(ref$TOST$p.value[-1]))
+  expect_equal(f$equivalence$estimate, unname(ref$effsize$estimate[[1]]))
+  expect_true(any(grepl("equivalence", f$text)))
+  expect_match(f$methods, "TOST", fixed = TRUE)
+  # asymmetric bounds are fine with TOSTER
+  fa <- fit_recommended(d, "y", "g", verbose = FALSE, equivalence_bounds = c(-0.5, 1.5))
+  refa <- TOSTER::t_TOST(y ~ g, data = d, eqb = c(-0.5, 1.5), var.equal = FALSE, paired = FALSE)
+  expect_equal(fa$equivalence$p.value, max(refa$TOST$p.value[-1]))
+  # Wilcoxon route (pretest)
+  fw <- suppressWarnings(fit_recommended(d, "y", "g", verbose = FALSE, selection = "pretest",
+    equivalence_bounds = 1))
+  if (identical(fw$model_function, "stats::wilcox.test")) {
+    refw <- TOSTER::wilcox_TOST(y ~ g, data = d, eqb = c(-1, 1))
+    expect_equal(fw$equivalence$p.value, max(refw$TOST$p.value[-1]))
+  }
+
+  # emmeans contrasts: emmeans::test(side = "equivalence") with the same adjustment
+  set.seed(6)
+  w <- expand.grid(id = factor(1:15), cond = factor(c("A", "B", "C")))
+  w$y <- rnorm(nrow(w)) + rnorm(15)[w$id]
+  fe <- suppressWarnings(fit_recommended(w, "y", "cond", cluster = "id", verbose = FALSE,
+    equivalence_bounds = 0.8, adjust = "holm"))
+  em <- emmeans::emmeans(fe$model, ~ cond, model = "multivariate")
+  tt <- as.data.frame(emmeans::test(emmeans::contrast(em, "pairwise", adjust = "holm"),
+    delta = 0.8, side = "equivalence", adjust = "holm"))
+  expect_equal(fe$equivalence$p.value, tt$p.value)
+  expect_equal(fe$equivalence$estimate, tt$estimate)
+  expect_error(fit_recommended(w, "y", "cond", cluster = "id", verbose = FALSE,
+    equivalence_bounds = c(-0.5, 1)), "symmetric")
+  expect_error(fit_recommended(w, "y", "cond", cluster = "id", verbose = FALSE,
+    equivalence_bounds = -1), "positive")
+})
+
+test_that("mixed designs use a split-plot repeated-measures ANOVA (C3)", {
+  skip_if_not_installed("afex")
+  skip_if_not_installed("MASS")
+  set.seed(42)
+  n <- 20
+  S <- matrix(c(1, .8, .2, .8, 1, .5, .2, .5, 1), 3) * 4
+  Y <- MASS::mvrnorm(n, c(0, .5, 1), S)
+  d <- data.frame(
+    id = factor(rep(1:n, 3)), grp = factor(rep(rep(c("ctrl", "trt"), each = n / 2), 3)),
+    cond = factor(rep(c("a", "b", "c"), each = n)), y = as.vector(Y)
+  )
+  d$y <- d$y + ifelse(d$grp == "trt", 1, 0)
+
+  rec <- recommend_test(d, "y", c("grp", "cond"), cluster = "id", outcome_type = "continuous")
+  expect_identical(rec$model_function, "afex::aov_car")
+  expect_identical(rec$rm_design$within, "cond")
+  expect_identical(rec$rm_design$between, "grp")
+  expect_match(rec$fit_call, "Error(id/(cond))", fixed = TRUE)
+
+  fr <- suppressMessages(fit_recommended(d, "y", c("grp", "cond"), cluster = "id",
+    outcome_type = "continuous", verbose = FALSE))
+  expect_identical(fr$engine, "afex_rm")
+  ref <- suppressMessages(afex::aov_car(y ~ grp * cond + Error(id / cond), d,
+    anova_table = list(correction = "GG", es = "ges")))$anova_table
+  expect_equal(fr$anova$statistic, ref$F, ignore_attr = TRUE)
+  expect_equal(fr$anova$df1, ref$`num Df`, ignore_attr = TRUE)
+  expect_equal(fr$anova$df2, ref$`den Df`, ignore_attr = TRUE)
+  expect_equal(fr$anova$p, ref$`Pr(>F)`, ignore_attr = TRUE)
+  # The between-subjects term is an ordinary F test: no epsilon, integer df.
+  expect_true(is.na(fr$anova$epsilon[fr$anova$term == "grp"]))
+  txt <- paste(fr$text, collapse = " ")
+  expect_match(txt, "mixed-design ANOVA (between-subjects: \\textit{grp}; within-subjects: \\textit{cond})", fixed = TRUE)
+  expect_match(txt, "\\F{1}{18}{", fixed = TRUE)
+  expect_false(grepl("grp} on y was [a-z ]*significant \\([^)]*approximate", txt))
+  expect_true(all(c("grp", "cond") %in% fr$contrasts$term))
+  # Pairwise contrasts are written out (multivariate emmeans, Holm-adjusted).
+  expect_match(txt, "The contrast \\textit{a} vs.\\ \\textit{b} of \\textit{cond}", fixed = TRUE)
+
+  # A random intercept is still available.
+  fl <- suppressMessages(fit_recommended(d, "y", c("grp", "cond"), cluster = "id",
+    outcome_type = "continuous", rm_method = "lmm", verbose = FALSE))
+  expect_false(identical(fl$engine, "afex_rm"))
+})
+
+test_that("ART in mixed designs uses Error() strata for the within factors only (C3)", {
+  skip_if_not_installed("ARTool")
+  set.seed(7)
+  n <- 20
+  d <- expand.grid(id = factor(1:n), cond = factor(c("a", "b", "c")))
+  d$grp <- factor(ifelse(as.integer(d$id) <= n / 2, "ctrl", "trt"))
+  d$y <- exp(rnorm(nrow(d), as.integer(d$cond) / 2 + (d$grp == "trt"), 1.2))
+  fa <- suppressMessages(fit_recommended(d, "y", c("grp", "cond"), cluster = "id",
+    outcome_type = "continuous", selection = "pretest", verbose = FALSE))
+  skip_if_not(identical(fa$engine, "art"), "pretest routing did not choose ART")
+  ref <- as.data.frame(anova(ARTool::art(y ~ grp * cond + Error(id / cond), d)))
+  expect_equal(fa$anova$statistic, ref$`F value`, ignore_attr = TRUE)
+  expect_equal(fa$anova$df2, ref$Df.res, ignore_attr = TRUE)
+  expect_match(fa$text[1], "\\texttt{Error(id/(cond))}", fixed = TRUE)
+})
+
+test_that("repeated-measures ANOVA writes simple effects, not flagged marginal contrasts (C3, B5)", {
+  skip_if_not_installed("afex")
+  set.seed(4)
+  d <- expand.grid(id = factor(1:24), a = factor(c("a1", "a2")), b = factor(c("b1", "b2")))
+  d$y <- rnorm(nrow(d)) + rnorm(24)[d$id] +
+    ifelse(d$a == "a1", 1, -1) * ifelse(d$b == "b1", 2, -2)
+  f <- suppressMessages(fit_recommended(d, "y", c("a", "b"), cluster = "id", verbose = FALSE))
+  expect_identical(f$engine, "afex_rm")
+  expect_true(any(!is.na(f$contrasts$note)))
+  expect_true(any(grepl("of \\textit{a} (at b = b1)", f$text, fixed = TRUE)))
+  expect_false(any(grepl("vs.\\ \\textit{a2} of \\textit{a} on", f$text, fixed = TRUE)))
+})
+
+test_that(".rm_design detects complete split-plot designs and when strata matter", {
+  rmd <- function(d, preds) {
+    recommend_test(d, "y", preds, cluster = "id", outcome_type = "continuous")$rm_design
+  }
+  set.seed(1)
+  d <- expand.grid(id = factor(1:12), w = factor(c("a", "b")), v = factor(c("x", "y")))
+  d$g <- factor(ifelse(as.integer(d$id) <= 6, "g1", "g2"))
+  d$y <- rnorm(nrow(d))
+  # One within factor with two levels: nothing to correct, a random intercept is exact.
+  one <- d[d$v == "x", ]
+  r1 <- rmd(one, "w")
+  expect_true(r1$complete)
+  expect_false(r1$needs_strata)
+  # Two within factors: a random intercept would pool their error strata.
+  expect_true(rmd(d, c("w", "v"))$needs_strata)
+  # Mixed design with two two-level within factors.
+  r3 <- rmd(d, c("g", "w", "v"))
+  expect_true(r3$complete && r3$needs_strata)
+  expect_identical(r3$between, "g")
+  # A between group with a single participant is not analysable as split-plot.
+  d1 <- d
+  d1$g <- factor(ifelse(as.integer(d1$id) == 1, "g1", "g2"))
+  expect_false(rmd(d1, c("g", "w", "v"))$complete)
+  # Replicated trials per cell: not one value per cell.
+  expect_false(rmd(rbind(d, d), c("g", "w", "v"))$complete)
+})
+
+test_that("ART fits write ART-C contrast sentences with rank-biserial r", {
+  skip_if_not_installed("ARTool")
+  skip_if_not_installed("effectsize")
+  set.seed(7)
+  n <- 20
+  d <- expand.grid(id = factor(1:n), cond = factor(c("a", "b", "c")))
+  d$grp <- factor(ifelse(as.integer(d$id) <= n / 2, "ctrl", "trt"))
+  d$y <- exp(rnorm(nrow(d), as.integer(d$cond) / 2 + (d$grp == "trt"), 1.2))
+  fa <- suppressMessages(fit_recommended(d, "y", c("grp", "cond"), cluster = "id",
+    outcome_type = "continuous", selection = "pretest", verbose = FALSE))
+  skip_if_not(identical(fa$engine, "art"), "pretest routing did not choose ART")
+  con <- fa$contrasts
+  expect_true(all(con$scale == "aligned ranks"))
+  # Between-subjects factor: independent groups on per-participant means.
+  pm <- stats::aggregate(y ~ id + grp, d, mean)
+  ref_b <- as.data.frame(effectsize::rank_biserial(y ~ grp, data = pm))
+  rb <- con[con$term == "grp", ]
+  expect_equal(rb$r_rb, ref_b$r_rank_biserial, tolerance = 1e-8)
+  expect_equal(c(rb$r_rb_low, rb$r_rb_high), c(ref_b$CI_low, ref_b$CI_high), tolerance = 1e-8)
+  # Within-subjects factor: matched pairs on per-participant means.
+  w <- stats::aggregate(y ~ id + cond, d, mean)
+  ref_w <- as.data.frame(effectsize::rank_biserial(w$y[w$cond == "a"], w$y[w$cond == "b"], paired = TRUE))
+  rw <- con[con$term == "cond" & con$contrast == "a - b", ]
+  expect_equal(abs(rw$r_rb), abs(ref_w$r_rank_biserial), tolerance = 1e-8)
+  expect_identical(sign(rw$r_rb), sign(rw$statistic))
+  txt <- paste(fa$text, collapse = " ")
+  expect_match(txt, "The ART-C contrast \\textit{ctrl} vs.\\ \\textit{trt} of \\textit{grp}", fixed = TRUE)
+  expect_match(txt, "$r_{rb}$ = ", fixed = TRUE)
+  # No estimate on the aligned-rank scale is printed.
+  expect_false(grepl("ART-C contrast[^.]*\\$b = ", txt))
+})
+
+test_that("ANOVA fits write emmeans contrast sentences and name the CI adjustment", {
+  skip_if_not_installed("emmeans")
+  set.seed(3)
+  b <- data.frame(g = factor(rep(c("A", "B", "C"), each = 15)))
+  b$v <- rnorm(45, rep(c(0, .8, 1.6), each = 15))
+  fb <- suppressMessages(fit_recommended(b, "v", "g", outcome_type = "continuous",
+    selection = "pretest", verbose = FALSE))
+  skip_if_not(identical(fb$engine, "aov"), "pretest routing did not choose aov")
+  ref <- as.data.frame(summary(emmeans::contrast(emmeans::emmeans(stats::aov(v ~ g, b), "g"),
+    "pairwise", adjust = "holm"), infer = c(TRUE, TRUE)))
+  expect_equal(fb$contrasts$estimate, ref$estimate, tolerance = 1e-8)
+  expect_identical(unique(fb$contrasts$ci_adjust), "bonferroni")
+  txt <- paste(fb$text, collapse = " ")
+  expect_match(txt, "The contrast \\textit{A} vs.\\ \\textit{B} of \\textit{g} on v", fixed = TRUE)
+  expect_match(txt, "Bonferroni-adjusted 95\\% CI", fixed = TRUE)
+  ft <- suppressMessages(fit_recommended(b, "v", "g", outcome_type = "continuous",
+    selection = "pretest", adjust = "tukey", verbose = FALSE))
+  expect_match(paste(ft$text, collapse = " "), "Tukey-adjusted 95\\% CI", fixed = TRUE)
+})
+
+test_that("ART-C simple effects of an Error() strata fit use the random-intercept ART model; main effects keep the strata", {
+  skip_if_not_installed("ARTool")
+  set.seed(11)
+  d <- expand.grid(id = factor(1:24), a = factor(c("a1", "a2")), b = factor(c("b1", "b2")))
+  d$y <- exp(rnorm(nrow(d), ifelse(d$a == "a1", 1, -1) * ifelse(d$b == "b1", 1, -1) + rnorm(24)[d$id], 1))
+  f <- suppressMessages(fit_recommended(d, "y", c("a", "b"), cluster = "id",
+    outcome_type = "continuous", selection = "pretest", verbose = FALSE))
+  skip_if_not(identical(f$engine, "art"), "pretest routing did not choose ART")
+  ref <- as.data.frame(summary(ARTool::art.con(ARTool::art(y ~ a * b + (1 | id), d), "a:b", adjust = "none")))
+  row <- f$contrasts[f$contrasts$term == "a | b" & f$contrasts$by == "b = b1", ]
+  expect_equal(row$statistic, ref$t.ratio[ref$contrast == "a1,b1 - a2,b1"], tolerance = 1e-6)
+  # The direction agrees with the raw data (a1 > a2 at b1).
+  expect_gt(row$statistic, 0)
+  expect_gt(row$r_rb, 0)
+  expect_match(f$methods, "simple-effect ART-C contrasts were computed on an aligned rank transform with a random intercept for `id`", fixed = TRUE)
+  # Main-effect contrasts use the error strata of the omnibus model.
+  ref_main <- as.data.frame(summary(suppressWarnings(ARTool::art.con(
+    ARTool::art(y ~ a * b + Error(id / (a * b)), d), "a", adjust = "none"))))
+  expect_equal(f$contrasts$statistic[f$contrasts$term == "a"], ref_main$t.ratio, tolerance = 1e-6)
+
+  # 2 x 3: ART-C cell contrasts on the strata model fail with ARTool <= 0.11.2.
+  d3 <- expand.grid(id = factor(1:24), a = factor(c("a1", "a2")), b = factor(c("b1", "b2", "b3")))
+  d3$y <- exp(rnorm(nrow(d3), ifelse(d3$a == "a1", 1, -1) * (as.integer(d3$b) - 2) + rnorm(24)[d3$id], 1))
+  f3 <- suppressMessages(fit_recommended(d3, "y", c("a", "b"), cluster = "id",
+    outcome_type = "continuous", selection = "pretest", verbose = FALSE))
+  skip_if_not(identical(f3$engine, "art"), "pretest routing did not choose ART")
+  expect_true(any(grepl(" | ", f3$contrasts$term, fixed = TRUE)))
+  expect_false(any(grepl("could not be computed", f3$warnings)))
 })

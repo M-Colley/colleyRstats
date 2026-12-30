@@ -554,10 +554,15 @@
 }
 
 # Internal: TOST for each emmeans contrast family, with the contrasts' adjustment.
-# The rows are those of `con` (the `$contrasts` table), in the same order.
+# emmeans replaces Tukey and Scheffe adjustments by Sidak for these one-sided tests,
+# so `adjust` is read from its message. The rows are those of `con` (the `$contrasts`
+# table), in the same order.
 .equivalence_emmeans <- function(cgrids, con, b, adjust) {
   rows <- lapply(names(cgrids), function(key) {
-    tt <- as.data.frame(emmeans::test(cgrids[[key]], delta = b[[2]], side = "equivalence", adjust = adjust))
+    sm <- emmeans::test(cgrids[[key]], delta = b[[2]], side = "equivalence", adjust = adjust)
+    msg <- grep("^P value adjustment: ", attr(sm, "mesg"), value = TRUE)
+    if (length(msg)) adjust <- sub("^P value adjustment: (\\S+) .*$", "\\1", msg[[1]])
+    tt <- as.data.frame(sm)
     tab <- con[con$term == key, , drop = FALSE]
     stopifnot(isTRUE(all.equal(tt$estimate, tab$estimate)))
     data.frame(
@@ -585,18 +590,27 @@
   wil <- identical(fit$fun, "stats::wilcox.test")
   out <- do.call(rbind, utils::combn(levels(d[[pred]]), 2L, simplify = FALSE, FUN = function(lv) {
     dp <- droplevels(d[d[[pred]] %in% lv, , drop = FALSE])
-    res <- if (wil) {
-      TOSTER::wilcox_TOST(f, data = dp, eqb = b, alpha = alpha)
-    } else {
-      TOSTER::t_TOST(f, data = dp, eqb = b, var.equal = FALSE, paired = FALSE, alpha = alpha)
-    }
+    res <- tryCatch(
+      if (wil) {
+        TOSTER::wilcox_TOST(f, data = dp, eqb = b, alpha = alpha)
+      } else {
+        TOSTER::t_TOST(f, data = dp, eqb = b, var.equal = FALSE, paired = FALSE, alpha = alpha)
+      },
+      error = function(e) {
+        warning(
+          "The equivalence of ", lv[[1]], " and ", lv[[2]], " could not be tested: ",
+          conditionMessage(e), call. = FALSE
+        )
+        list(effsize = data.frame(estimate = NA_real_), TOST = data.frame(p.value = NA_real_))
+      }
+    )
     tt <- res$TOST
     data.frame(
       term = pred, by = NA_character_, contrast = paste(lv[[1]], "-", lv[[2]]),
       level1 = lv[[1]], level2 = lv[[2]],
       estimate = unname(res$effsize$estimate[[1]]), SE = if ("SE" %in% names(tt)) tt$SE[[1]] else NA_real_,
       df = if ("df" %in% names(tt)) tt$df[[1]] else NA_real_,
-      lower = b[[1]], upper = b[[2]], p.value = max(tt$p.value[-1]), adjust = "none",
+      lower = b[[1]], upper = b[[2]], p.value = if (nrow(tt) > 1L) max(tt$p.value[-1]) else NA_real_, adjust = "none",
       method = if (wil) "TOSTER::wilcox_TOST" else "TOSTER::t_TOST (Welch)", stringsAsFactors = FALSE
     )
   }))
@@ -614,6 +628,7 @@
   if (!is.null(con)) {
     eq <- eq[which(is.na(con$note) & con$p.value >= alpha), , drop = FALSE]
   }
+  eq <- eq[!is.na(eq$p.value), , drop = FALSE]
   if (nrow(eq) == 0L) return(character(0))
   vapply(seq_len(nrow(eq)), function(i) {
     r <- eq[i, ]
@@ -623,7 +638,7 @@
       "An equivalence test (TOST, bounds ", .eq_bounds_txt(c(r$lower, r$upper)), " in the units of ",
       latex_escape(outcome), ") of the contrast ", contrast,
       if (!is.na(r$by)) paste0(" (at ", latex_escape(r$by), ")") else "",
-      if (!is.na(r$p.value) && r$p.value < alpha) " showed equivalence" else " did not show equivalence",
+      if (r$p.value < alpha) " showed equivalence" else " did not show equivalence",
       " (", .fmt_p_macro(r$p.value, padj[[1]], padj[[2]]),
       if (.adjustment_is_none(r$adjust)) "" else paste0(", ", .adjust_label(r$adjust), "-adjusted"), ")."
     )
@@ -1569,20 +1584,25 @@
     if (length(by)) args$by <- unname(m[by])
   }
   # Same degrees of freedom as the omnibus test (Satterthwaite); emmeans'
-  # default for lmer fits is Kenward-Roger. emmeans' own messages (e.g. that
-  # results may be misleading because of involvement in interactions) are
-  # passed on, not swallowed.
+  # default for lmer fits is Kenward-Roger, and beyond `lmerTest.limit` rows
+  # (3000) it uses z-tests. emmeans' own messages (e.g. that results may be
+  # misleading because of involvement in interactions) are passed on, not
+  # swallowed.
   if (identical(fit$engine, "lmer") && requireNamespace("lmerTest", quietly = TRUE)) {
     args$lmer.df <- "satterthwaite"
+    args$lmerTest.limit <- nrow(data)
   }
   em <- do.call(emmeans::emmeans, args)
   if (identical(fit$engine, "afex_rm")) em <- .restore_grid_names(em, fit$name_map, fit$level_map)
-  # `by` is passed on: renaming the grid of a repeated-measures ANOVA clears it.
-  con <- emmeans::contrast(em, method = "pairwise", by = if (length(by)) by, adjust = adjust)
+  # Renaming the grid clears its grouping.
+  if (length(by)) em <- stats::update(em, by.vars = by)
+  con <- emmeans::contrast(em, method = "pairwise", adjust = adjust)
   sum_args <- list(con, infer = c(TRUE, TRUE))
   if (fit$engine %in% c("glm", "glmer", "glmmtmb", "glmnb")) sum_args$type <- "response"
   sm <- suppressMessages(do.call(summary, sum_args))
   s <- as.data.frame(sm)
+  # For ratios the summary replaces " - " by " / ", also inside these levels.
+  if (length(by)) s[by] <- con@grid[by]
   tab <- .std_contrasts(s, term, by, adjust, .contrast_level_pairs(con, f))
   # emmeans cannot invert step-down p adjustments (Holm, Hochberg, FDR) into
   # intervals and Bonferroni-adjusts the CIs instead; record what was applied.
@@ -1652,8 +1672,10 @@
   grids <- list()
   cons <- list()
   tables <- list()
+  involved <- list()
   run <- function(f, by) {
     key <- if (length(by)) paste0(f, " | ", paste(by, collapse = ", ")) else f
+    involved[[key]] <<- c(f, by)
     res <- tryCatch(
       withCallingHandlers(
         .contrast_family(fit, f, by, adjust, rec, data),
@@ -1692,13 +1714,13 @@
   }
   tab <- do.call(rbind, unname(tables))
   rownames(tab) <- NULL
-  # A marginal comparison averaged over a significant interaction describes no
-  # condition that exists; flag it and let the simple effects carry the
-  # follow-up.
+  # A comparison averaged over a factor that it interacts with describes no
+  # condition that exists; flag it and let the simple effects carry the follow-up.
+  # That holds for the simple effects of a x b in a significant a x b x c, too.
   tab$note <- NA_character_
   for (t in sig_terms) {
     vars <- strsplit(t, ":", fixed = TRUE)[[1]]
-    hit <- tab$term %in% vars & is.na(tab$by)
+    hit <- vapply(involved[tab$term], function(v) length(v) < length(vars) && all(v %in% vars), logical(1))
     tab$note[hit] <- paste0(
       "averaged over the significant ", gsub(":", " x ", t, fixed = TRUE),
       " interaction; interpret the simple effects instead"
@@ -1767,8 +1789,8 @@
     return(character(0))
   }
   dv_tex <- latex_escape(dv)
-  # Marginal comparisons flagged as averaged over a significant interaction are
-  # not written out; the simple effects carry the follow-up.
+  # Comparisons flagged as averaged over a significant interaction are not
+  # written out; the simple effects carry the follow-up.
   if (!is.null(con$note)) con <- con[is.na(con$note), , drop = FALSE]
   if (nrow(con) == 0L) {
     return(character(0))
@@ -1953,7 +1975,8 @@
       s, "; for the significant ",
       paste0("`", gsub(":", "` x `", simple, fixed = TRUE), "`", collapse = " and "),
       " interaction", if (length(simple) > 1) "s" else "",
-      ", simple effects of each factor were compared within the levels of the other",
+      ", simple effects of each factor were compared within the levels of the other factor",
+      if (any(lengths(strsplit(simple, ":", fixed = TRUE)) > 2L)) "s" else "",
       if (!identical(tolower(simple_adjust), "none")) {
         paste0(", ", .adjust_label(simple_adjust), "-adjusted within each level")
       } else {
@@ -1964,8 +1987,8 @@
   s <- paste0(s, ".")
   if (isTRUE(flagged)) {
     s <- paste0(
-      s, " Marginal comparisons of factors that are part of a significant interaction ",
-      "are flagged in the `note` column of `$contrasts` and not written out as sentences."
+      s, " Comparisons that are averaged over a significant interaction are flagged in ",
+      "the `note` column of `$contrasts` and not written out as sentences."
     )
   }
   s
@@ -2565,7 +2588,7 @@ fit_recommended <- function(data, outcome, predictors = NULL, cluster = NULL,
     if (.adjustment_is_none(equivalence$adjust[[1]])) {
       ""
     } else {
-      paste0(", with the same ", .adjust_label(equivalence$adjust[[1]]), " adjustment as the contrasts")
+      paste0(", ", .adjust_label(equivalence$adjust[[1]]), "-adjusted within the same families as the contrasts")
     }, "."
   ))
   if (!is.null(fit$re_steps) && nrow(fit$re_steps) > 1L) {

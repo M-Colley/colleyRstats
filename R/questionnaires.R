@@ -649,14 +649,14 @@
   ))
   colnames(x) <- cols
 
-  observed <- suppressWarnings(range(x, na.rm = TRUE))
+  observed <- if (all(is.na(x))) NULL else range(x, na.rm = TRUE)
   if (any(!is.finite(observed))) {
     stop("None of the item columns of ", def$name, " hold usable numbers.", call. = FALSE)
   }
 
   from <- if (is.null(scale)) def$scale else .q_check_scale(scale)
 
-  if (observed[1] < from[1] || observed[2] > from[2]) {
+  if (!is.null(observed) && (observed[1] < from[1] || observed[2] > from[2])) {
     stop(
       "Responses run from ", .fmt_num(observed[1]), " to ", .fmt_num(observed[2]),
       ", outside the assumed response range ", from[1], "-", from[2],

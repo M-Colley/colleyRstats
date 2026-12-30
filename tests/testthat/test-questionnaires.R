@@ -210,6 +210,29 @@ test_that("TiA key matches Koerber's published manual", {
 })
 
 
+test_that("an unanswered TiA form scores the same alone and in a batch", {
+  cols <- .q_get("tia")$items$code
+  empty <- as.data.frame(matrix(NA_integer_, nrow = 1, ncol = length(cols)))
+  names(empty) <- cols
+  answered <- empty
+  answered[] <- 3L
+
+  alone <- score_questionnaire(empty, "tia", items = cols, verbose = FALSE)
+  together <- score_questionnaire(rbind(empty, answered), "tia", items = cols, verbose = FALSE)
+  expect_equal(dim(alone), c(1L, 6L))
+  expect_named(alone, names(together))
+  expect_true(all(is.na(alone)))
+  expect_equal(unlist(alone), unlist(together[1, ]))
+  expect_equal(unname(unlist(together[2, ])), rep(3, 6))
+
+  invalid <- empty
+  invalid[[1]] <- "invalid"
+  expect_error(score_questionnaire(invalid, "tia", items = cols), "invalid")
+  invalid[[1]] <- Inf
+  expect_error(score_questionnaire(invalid, "tia", items = cols), "usable numbers")
+})
+
+
 test_that("IPQ key matches the igroup scoring syntax", {
   # igroup.org publishes "compute sp2u = -1 * sp2 + 6" and the same for inv3 and
   # real1: those three are the inverted items. SP3 and INV1 sound negative but

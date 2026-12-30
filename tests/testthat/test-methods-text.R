@@ -90,6 +90,22 @@ test_that("uncorrelated random slopes do not depend on the order of two levels",
   expect_match(fits[[1]]$methods, "random slopes of the fitted model refer to sum-to-zero contrasts", fixed = TRUE)
 })
 
+test_that("the order of two levels does not decide whether a fit is singular", {
+  skip_if_not_installed("lme4")
+  skip_if_not_installed("lmerTest")
+  skip_if_not_installed("afex")
+  # The correlation of the full model is 1 in both orders. The smallest component
+  # is 0 in one order and just above the default tolerance of lme4 in the other.
+  set.seed(31)
+  d <- expand.grid(trial = 1:3, a = factor(c("a1", "a2")), id = factor(1:14))
+  d$y <- stats::rnorm(14)[d$id] + stats::rnorm(14, 0.5, 0.5)[d$id] * (d$a == "a2") + stats::rnorm(84)
+  rev <- transform(d, a = factor(a, levels = c("a2", "a1")))
+  fits <- lapply(list(d, rev), quiet_fit, "y", "a", "id", rm_method = "lmm")
+  expect_identical(fits[[2]]$random, fits[[1]]$random)
+  expect_equal(fits[[2]]$anova$p, fits[[1]]$anova$p, tolerance = 1e-4)
+  expect_match(fits[[1]]$methods, "singular: `lme4::isSingular(tol = 0.01)`", fixed = TRUE)
+})
+
 test_that("random effects of an expanded model are named after the predictor", {
   skip_if_not_installed("afex")
   skip_if_not_installed("performance")

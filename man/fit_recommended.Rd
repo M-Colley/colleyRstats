@@ -118,7 +118,11 @@ error term.}
 generalized linear mixed model (\pkg{lme4}) is reduced when the full
 structure fails. \code{"stepwise"} (default): fit the full structure; on
 non-convergence try the optimizers of \code{lme4::allFit()} and keep the
-first converged, non-singular fit; if the fit is singular, fit the
+first converged, non-singular fit; if the fit is singular
+(\code{lme4::isSingular(tol = 0.01)}: a component of the random effects has a
+standard deviation below 1\% of the residual one; with the default of
+\pkg{lme4}, \code{1e-4}, the result could depend on the order of the factor
+levels), fit the
 uncorrelated model (\code{afex::lmer_alt(..., expand_re = TRUE)} for linear
 models, \code{afex::mixed(..., expand_re = TRUE, method = "LRT")} for
 generalized linear models, both with sum-to-zero contrasts; for a factor
@@ -248,7 +252,7 @@ the p-value and of the confidence interval; \pkg{emmeans} cannot invert
 step-down adjustments such as Holm into intervals and Bonferroni-adjusts
 those intervals. ART-C contrasts are differences in aligned ranks, so their
 sentences give the t test and a rank-biserial correlation with a two-sided
-95\\% CI on the raw outcome instead of the estimate. When the omnibus ART
+95\% CI on the raw outcome instead of the estimate. When the omnibus ART
 uses \code{Error()} strata, main-effect ART-C contrasts use those strata
 (each within effect against its own error term), and simple effects come
 from the random-intercept ART model: ART-C on the strata model cannot

@@ -3,8 +3,7 @@
 \name{ggbetweenstatsWithPriorNormalityCheckAsterisk}
 \alias{ggbetweenstatsWithPriorNormalityCheckAsterisk}
 \alias{plot_between_stats_asterisk}
-\title{Check the data's distribution. If non-normal, take the non-parametric variant of \emph{ggbetweenstats}.
-x and y have to be in parentheses, e.g., "ConditionID".}
+\title{Compare independent groups with \emph{ggbetweenstats} and asterisks}
 \usage{
 ggbetweenstatsWithPriorNormalityCheckAsterisk(
   data,

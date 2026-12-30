@@ -1,11 +1,10 @@
 # Models.
 #
-# One entry per dependent variable. fit_recommended() inspects each outcome --
-# its measurement scale, whether the design is clustered, whether the parametric
-# assumptions hold -- picks the matching model, fits it, computes the post-hoc
-# contrasts, and produces the sentence that goes into the manuscript. The test
-# you justify in the methods section and the model you actually ran therefore
-# come from the same call.
+# One entry per dependent variable. fit_recommended() reads the measurement
+# scale of each outcome and the design, picks the matching model, fits it,
+# computes the post-hoc contrasts, and produces the sentence that goes into the
+# manuscript. The test you justify in the methods section and the model you
+# actually ran therefore come from the same call.
 
 # The dependent variables to analyse. Scored scales plus whatever behavioural
 # measures the study logged.
@@ -13,20 +12,18 @@ OUTCOMES <- c(
 {{outcomes}}
 )
 
-# How each outcome should be modelled. This is not redundant with the data: an
-# outcome whose scores stay whole numbers -- a single MISC rating, a summed
-# Likert scale -- would otherwise be taken for a count and fitted with a count
-# model. (Raw NASA-TLX subscales on 0-100, in steps of 5, are recognised as
-# continuous, but stating it costs nothing.) A summed or averaged scale is analysed as continuous; a single Likert
-# item is "ordinal". Delete an entry to let the data decide, or add one for a
-# behavioural measure that needs it.
+# How each outcome should be modelled. The values do not always show it: a sum
+# score with few distinct values looks like an ordinal rating, and a sum score
+# that includes zeros can look like a count. A summed or averaged scale is
+# "continuous"; a single rating item is "ordinal". Delete an entry to let the
+# data decide, or add one for a behavioural measure that needs it.
 OUTCOME_TYPES <- c(
 {{outcome_types}}
 )
 
-# The experimental factor(s), and the column identifying the participant. With
-# a within-subjects design the cluster is what turns the analysis into a mixed
-# model; set it to NULL for a between-subjects study.
+# The experimental factor(s), and the column identifying the participant. In a
+# within-subjects design the cluster makes the analysis a repeated-measures or
+# mixed model; set it to NULL for a between-subjects study.
 PREDICTORS <- "condition"
 CLUSTER <- "participant"
 

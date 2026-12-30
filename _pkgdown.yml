@@ -48,8 +48,8 @@ reference:
 
 - title: Choosing a test
   desc: >
-    Inspect the data and get the matching model, with a fit call and a methods
-    sentence you can edit.
+    Get the model that matches the measurement scale and the design, with a fit
+    call and a methods sentence you can edit.
   contents:
   - recommend_test
   - classify_outcome
@@ -65,8 +65,8 @@ reference:
 
 - title: Plots
   desc: >
-    Figures that reuse fitted model tests, `ggstatsplot` wrappers that pick
-    the parametric or non-parametric test for you, effect plots, and
+    Figures that reuse fitted model tests, `ggstatsplot` wrappers that show the
+    test that matches the design, effect plots, and
     multi-objective optimisation plots.
   contents:
   - plot_fit

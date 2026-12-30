@@ -3,8 +3,7 @@
 \name{ggbetweenstatsWithPriorNormalityCheck}
 \alias{ggbetweenstatsWithPriorNormalityCheck}
 \alias{plot_between_stats}
-\title{Check the data's distribution. If non-normal, take the non-parametric variant of \emph{ggbetweenstats}.
-x and y have to be in parentheses, e.g., "ConditionID".}
+\title{Compare independent groups with \emph{ggbetweenstats}}
 \usage{
 ggbetweenstatsWithPriorNormalityCheck(
   data,
@@ -60,16 +59,18 @@ normality).}
 A \code{ggplot} object produced by \code{ggstatsplot::ggbetweenstats}, which can be printed or further modified with \code{+}.
 }
 \description{
-For independent groups: one row per participant. With
-\code{selection = "pretest"} and if the group-wise
-normality check (\code{\link[=check_normality_by_group]{check_normality_by_group()}}) passes, ggstatsplot runs
-Welch's t-test (two groups) or Welch's one-way ANOVA with Games-Howell
-post-hoc tests and labels the means; none of these assume equal variances,
-which is why no Levene test is run. Otherwise it runs a Wilcoxon rank-sum
-(Mann-Whitney) or Kruskal-Wallis test with Dunn post-hoc tests and labels
-the medians. Post-hoc p-values are Holm-adjusted. Rows without a group or an
-outcome are dropped, and the grouping column is treated as a factor, so
-numeric condition codes are categories.
+For independent groups: one row per participant. By default
+(\code{selection = "prespecified"}) the figure shows Welch's t-test (two groups)
+or Welch's one-way ANOVA with Games-Howell post-hoc tests, and labels the
+means; none of these assume equal variances, which is why no Levene test is
+run. With \code{selection = "pretest"} a group-wise normality check
+(\code{\link[=check_normality_by_group]{check_normality_by_group()}}) decides: if it passes, the same tests are
+used, otherwise a Wilcoxon rank-sum (Mann-Whitney) or Kruskal-Wallis test
+with Dunn post-hoc tests, and the medians are labelled. Post-hoc p-values
+are Holm-adjusted. \code{x} and \code{y} are column names given as strings, e.g.
+\code{"ConditionID"}. Rows without a group or an outcome are dropped, and the
+grouping column is treated as a factor, so numeric condition codes are
+categories.
 }
 \section{Naming}{
 

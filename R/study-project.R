@@ -407,9 +407,9 @@ use_study_project <- function(path, name = NULL,
 }
 
 
-# Internal: the OUTCOME_TYPES vector. Without it, fit_recommended() classifies a
-# 0-100 questionnaire subscale as a count -- its values are non-negative whole
-# numbers -- and fits a Poisson model to a rating scale.
+# Internal: the OUTCOME_TYPES vector. Without it, fit_recommended() has to infer
+# the scale from the values, and a whole-numbered sum score can look like an
+# ordinal rating or like a count.
 .scaffold_outcome_types <- function(questionnaires) {
   types <- .scaffold_score_columns(questionnaires)
   if (length(types) == 0) {

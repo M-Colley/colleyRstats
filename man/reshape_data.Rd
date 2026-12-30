@@ -15,16 +15,19 @@ reshape_data(
 \arguments{
 \item{input_filepath}{String, the file path of the input Excel file.}
 
-\item{sheetName}{String, the name of the sheet to read from the Excel file. Default is "Results".}
+\item{sheetName}{String, the name of the sheet to read from the Excel file. Default is "Results".
+When the file has no such sheet, the first one is read and a message says so.}
 
 \item{marker}{String, the string that identifies the start of a new section of columns. Default is "videoinfo".}
 
 \item{id_col}{String, the name of the column to use as the ID column. Default is "ID".}
 
-\item{output_filepath}{String, the file path for the output Excel file.}
+\item{output_filepath}{String, the file path for the output Excel file. An
+existing file is kept: the data are then written to \code{<name>_1.xlsx}
+(or the next free number) and a message names the file.}
 }
 \value{
-None, writes the reshaped data to an Excel file specified by output_filepath.
+Invisibly, the path of the Excel file that was written.
 }
 \description{
 This function takes an Excel file with data in a wide format and transforms it to a long format.

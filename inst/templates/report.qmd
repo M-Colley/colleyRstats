@@ -51,8 +51,7 @@ scored |>
 ## What was run
 
 `fit_recommended()` chose a model per outcome from the measurement scale of that
-outcome, whether the design is clustered, and whether the parametric assumptions
-hold. This is the audit trail for the methods section.
+outcome and from the design. This is the audit trail for the methods section.
 
 ```{r models}
 knitr::kable(results$summary)

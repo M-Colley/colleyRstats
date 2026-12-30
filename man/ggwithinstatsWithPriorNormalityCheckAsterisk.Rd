@@ -3,8 +3,7 @@
 \name{ggwithinstatsWithPriorNormalityCheckAsterisk}
 \alias{ggwithinstatsWithPriorNormalityCheckAsterisk}
 \alias{plot_within_stats_asterisk}
-\title{Check the data's distribution. If non-normal, take the non-parametric variant of \emph{ggwithinstats}.
-x and y have to be in parentheses, e.g., "ConditionID". Add Asterisks instead of p-values.}
+\title{Compare within-subjects conditions with \emph{ggwithinstats} and asterisks}
 \usage{
 ggwithinstatsWithPriorNormalityCheckAsterisk(
   data,

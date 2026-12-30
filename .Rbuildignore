@@ -13,3 +13,4 @@
 ^pkgdown$
 ^Rplots\.pdf$
 ^data-raw$
+^AGENTS\.md$

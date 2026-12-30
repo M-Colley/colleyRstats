@@ -1092,6 +1092,7 @@ sus_reliability_data <- function(seed = 11, n = 80) {
 
 
 test_that("score_reliability adds the whole-scale row where an overall score exists", {
+  skip_on_cran() # slow
   rel <- score_reliability(sus_reliability_data(), "sus", prefix = "sus_")
 
   expect_equal(rel$subscale, c("Usability", "Learnability", "SUS"))

@@ -21,6 +21,7 @@ test_that("generateEffectPlot returns a ggplot object", {
 })
 
 test_that("ggstatsplot wrapper bracket labels follow figure resizing", {
+  skip_on_cran() # slow
   old <- ggplot2::theme_get()
   on.exit(ggplot2::theme_set(old), add = TRUE)
   ggplot2::theme_set(colley_theme(base_size = 17))
@@ -279,6 +280,7 @@ test_that("ggbetweenstatsWithPriorNormalityCheckAsterisk returns a ggplot object
 })
 
 test_that("ggwithinstatsWithPriorNormalityCheckAsterisk returns a ggplot object", {
+  skip_on_cran() # slow
   main_df <- data.frame(
     Participant = factor(rep(1:10, each = 3)),
     CondID = factor(rep(c("A", "B", "C"), times = 10)),
@@ -340,6 +342,7 @@ test_that("within wrappers require `subject`", {
 })
 
 test_that("within wrapper pairs by participant, not by row order", {
+  skip_on_cran() # slow
   d <- within_df()
   shuffled <- d
   rows_b <- which(shuffled$cond == "B")
@@ -359,6 +362,7 @@ test_that("within wrapper pairs by participant, not by row order", {
 })
 
 test_that("asterisk within wrapper pairs by participant, not by row order", {
+  skip_on_cran() # slow
   d <- within_df()
   shuffled <- d[sample(nrow(d)), ]
 
@@ -386,6 +390,7 @@ test_that("asterisk within wrapper pairs by participant, not by row order", {
 })
 
 test_that("a participant missing a condition is dropped, with a message", {
+  skip_on_cran() # slow
   d <- within_df()
   incomplete <- d[!(d$pid == 7 & d$cond == "B"), ]
 
@@ -429,6 +434,7 @@ test_that("more than one row per participant and condition is an error", {
 has_signif <- function(p) any(vapply(p$layers, function(l) inherits(l$geom, "GeomSignif"), logical(1)))
 
 test_that("showPairwiseComp = FALSE removes the brackets", {
+  skip_on_cran() # slow
   d <- within_df()
   on <- ggwithinstatsWithPriorNormalityCheck(d, "cond", "y", ylab = "Y", subject = "pid",
                                              showPairwiseComp = TRUE)
@@ -449,6 +455,7 @@ test_that("showPairwiseComp = FALSE removes the brackets", {
 })
 
 test_that("plotType hides the violin or the box", {
+  skip_on_cran() # slow
   d <- within_df()
   geom_data <- function(p, geom) {
     i <- which(vapply(p$layers, function(l) inherits(l$geom, geom), logical(1)))

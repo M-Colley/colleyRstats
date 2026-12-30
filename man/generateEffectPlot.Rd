@@ -98,7 +98,7 @@ the quantity a main effect in a factorial ANOVA is about; the mean of the
 raw observations would weight each cell by its size and, in an unbalanced
 design, follow whichever group happens to be larger.
 
-\strong{Error bars} are 95\\% confidence intervals of each cell mean:
+\strong{Error bars} are 95\% confidence intervals of each cell mean:
 \itemize{
 \item \code{subject = NULL} (default): nonparametric bootstrap intervals
 (\code{\link[ggplot2:mean_cl_boot]{ggplot2::mean_cl_boot()}}, requires 'Hmisc'). These treat every

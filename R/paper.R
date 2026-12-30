@@ -96,7 +96,7 @@ latex_preamble <- function(path = NULL) {
 #'   [colley_theme()] sizing on top of whatever theme the plot carries. The
 #'   default \code{NULL} derives it from \code{width}, so a 3.33 in figure gets
 #'   about 7 pt and a 7 in figure about 9 pt -- close to the body text of a
-#'   typical two-column paper, which is what makes a figure legible at 100\%
+#'   typical two-column paper, which is what makes a figure legible at 100%
 #'   rather than only when zoomed. Pass a number to choose it yourself, or
 #'   \code{NA} to leave the plot's own text sizes untouched.
 #' @param dpi Resolution for raster output. Default 300.
@@ -182,7 +182,7 @@ save_paper_figure <- function(plot = ggplot2::last_plot(), filename, columns = 1
 #'
 #' The rule [save_paper_figure()] uses to pick a type size from a figure width.
 #' Text in a figure should read at roughly the body-text size of the document
-#' the figure is placed in; since a figure is usually placed at 100\%, that
+#' the figure is placed in; since a figure is usually placed at 100%, that
 #' means the type size has to follow the physical width. The rule is calibrated
 #' so that the two standard widths land on sensible values: 3.33 in (a
 #' two-column journal column) gives 7 pt and 7 in (full text width) gives 9 pt,

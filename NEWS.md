@@ -193,6 +193,8 @@ existing scripts. To reproduce the tests and numbers of 0.3.2 with
 - `fit_recommended()` runs the alignment check of 'ARTool' for aligned rank
   transforms. An error stops the fit and a warning is recorded.
 - `stat_sum_df()` accepts its own `colour` and `width`.
+- The help pages of `figure_base_size()`, `generateEffectPlot()` and
+  `save_paper_figure()` lost the text after a percent sign.
 - The scoring notes of the SSQ said that its scores have no upper limit. They now
   give the maxima: 200.34 (nausea), 159.18 (oculomotor), 292.32 (disorientation)
   and 235.62 (total).

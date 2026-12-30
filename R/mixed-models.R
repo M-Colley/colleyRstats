@@ -2167,12 +2167,22 @@ print.colley_recommendation <- function(x, ...) {
     return(character(0))
   }
   out <- character(0)
+  plain <- function(x) latex_escape(gsub("`", "", x, fixed = TRUE))
   nobs <- tryCatch(insight::n_obs(model), error = function(e) NA)
-  ng <- tryCatch(as.data.frame(insight::n_grouplevels(model)), error = function(e) NULL)
+  # insight also counts the levels of `a` for the grouping factor of (1 | id:a).
+  merMod <- inherits(model, "merMod")
+  ng <- tryCatch(
+    if (merMod) {
+      utils::stack(lme4::ngrps(model))
+    } else {
+      stats::setNames(as.data.frame(insight::n_grouplevels(model))[c("N_levels", "Group")], c("values", "ind"))
+    },
+    error = function(e) NULL
+  )
   if (!is.na(nobs)) {
     grp <- if (!is.null(ng) && nrow(ng) > 0L) {
       paste0(
-        " from ", paste0(ng$N_levels, " levels of \\textit{", latex_escape(ng$Group), "}", collapse = " and ")
+        " from ", paste0(ng$values, " levels of \\textit{", plain(ng$ind), "}", collapse = " and ")
       )
     } else {
       ""
@@ -2207,11 +2217,16 @@ print.colley_recommendation <- function(x, ...) {
   }
   rp <- quiet(parameters::model_parameters(model, effects = "random"))
   if (!is.null(rp) && nrow(rp) > 0L && "Coefficient" %in% names(rp)) {
+    group <- if ("Group" %in% names(rp)) as.character(rp$Group) else rep("", nrow(rp))
+    if (merMod) {
+      # parameters writes the grouping factor `id:a` as "id.a".
+      lme4_names <- names(lme4::getME(model, "cnms"))
+      k <- match(group, make.names(make.unique(lme4_names)))
+      group[!is.na(k)] <- lme4_names[stats::na.omit(k)]
+    }
     one <- vapply(seq_len(nrow(rp)), function(i) {
       nm <- gsub("~", " and ", sub("^(SD|Cor) \\((.*)\\)$", "\\2", rp$Parameter[[i]]), fixed = TRUE)
-      # afex expands the slopes of `||` into columns named "re1.a1_by_b1".
-      nm <- gsub("_by_", ":", gsub("\\bre[0-9]+\\.", "", nm), fixed = TRUE)
-      grp <- if ("Group" %in% names(rp)) as.character(rp$Group[[i]]) else ""
+      grp <- group[[i]]
       kind <- if (startsWith(rp$Parameter[[i]], "Cor")) "correlation" else "SD"
       if (identical(grp, "Residual") || identical(nm, "Observations")) {
         nm <- "residual"
@@ -2223,8 +2238,8 @@ print.colley_recommendation <- function(x, ...) {
         ""
       }
       paste0(
-        kind, " ", if (identical(nm, "residual")) "of the residuals" else latex_escape(nm),
-        if (nzchar(grp) && !is.na(grp)) paste0(" (", latex_escape(grp), ")") else "",
+        kind, " ", if (identical(nm, "residual")) "of the residuals" else plain(nm),
+        if (nzchar(grp) && !is.na(grp)) paste0(" (", plain(grp), ")") else "",
         " = ", .fmt_num(rp$Coefficient[[i]]), ci
       )
     }, character(1))

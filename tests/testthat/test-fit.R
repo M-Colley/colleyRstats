@@ -824,7 +824,7 @@ test_that("a numeric time slope is tested across participants rather than trials
     rnorm(nrow(d), sd = 0.2)
   f <- fit_recommended(d, "y", "time", cluster = "id", outcome_type = "continuous",
     contrasts = FALSE, verbose = FALSE)
-  expect_identical(f$random, "(1 + time | id)")
+  expect_identical(f$random, "(1 + scale(time) | id)")
   expect_gt(f$anova$p[[1]], 0.4)
   expect_lt(f$anova$df2[[1]], 21)
   expect_equal(f$data, d)
@@ -1202,61 +1202,110 @@ make_slope_study <- function(seed, N = 12) {
   d
 }
 
+test_that("the random-effects structures of the stepwise reduction are built from the slopes", {
+  st <- getFromNamespace(".re_structures", "colleyRstats")
+  expect_identical(st("id", character(0), character(0), FALSE)$full, "(1 | id)")
+  two <- st("id", c("a", "b"), character(0), crossed = TRUE)
+  expect_identical(two$full, "(1 + a * b | id)")
+  expect_identical(two$components, c(a = "(1 | id:a)", b = "(1 | id:b)", `a:b` = "(1 | id:a:b)"))
+  num <- st("P id", c("Display Type", "x"), "x", crossed = FALSE)
+  expect_identical(num$full, "(1 + `Display Type` + scale(x) | `P id`)")
+  expect_identical(unname(num$components), c("(1 | `P id`:`Display Type`)", "(0 + scale(x) | `P id`)"))
+})
+
 test_that("stepwise random-effects reduction keeps the slope that legacy drops (C2)", {
   skip_on_cran() # slow
   skip_if_not_installed("lme4")
   skip_if_not_installed("lmerTest")
-  skip_if_not_installed("afex")
+  skip_if_not_installed("emmeans")
   d <- make_slope_study(1)
   fit <- function(...) suppressWarnings(suppressMessages(fit_recommended(
-    d, "y", c("A", "B"), cluster = "id", verbose = FALSE, contrasts = FALSE, ...
+    d, "y", c("A", "B"), cluster = "id", verbose = FALSE, ...
   )))
-  legacy <- fit(re_reduction = "legacy")
+  legacy <- fit(re_reduction = "legacy", contrasts = FALSE)
   step <- fit()
   expect_identical(legacy$random, "(1 | id)")
   expect_null(legacy$random_effects_steps)
-  expect_identical(step$random, "(1 + B | id)")
+  expect_identical(step$random, "(1 | id) + (1 | id:B)")
+  expect_identical(step$model_function, "lmerTest::lmer")
   expect_false(step$singular)
   st <- step$random_effects_steps
-  expect_named(st, c("step", "formula", "singular", "converged"))
+  expect_named(st, c("step", "formula", "random", "singular", "converged"))
   expect_identical(st$formula[[1]], "y ~ A * B + (1 + A * B | id)")
   expect_true(st$singular[[1]])
   expect_false(st$singular[[nrow(st)]])
-  expect_match(st$step[[2]], "uncorrelated", fixed = TRUE)
-  expect_true(any(grepl("^removed slope A:B", st$step)))
+  expect_identical(st$random[[2]], "(1 | id) + (1 | id:A) + (1 | id:B) + (1 | id:A:B)")
+  expect_true(any(grepl("^removed A:B", st$step)))
   expect_match(step$methods, "reduced stepwise", fixed = TRUE)
-  expect_match(step$methods, "`(1 + B | id)` converged without a singular fit", fixed = TRUE)
-  # same test as the correctly specified model
-  ref <- stats::anova(lmerTest::lmer(y ~ A * B + (1 + B | id), data = d))
-  expect_equal(step$anova$p[step$anova$term == "B"], ref["B", "Pr(>F)"], tolerance = 1e-6)
+  expect_match(step$methods, "`(1 | id) + (1 | id:B)` converged without a singular fit", fixed = TRUE)
+  expect_match(step$methods_tex, "below 1\\% of the residual one", fixed = TRUE)
+  # same tests as the correctly specified model
+  ref <- lmerTest::lmer(y ~ A * B + (1 | id) + (1 | id:B), data = d)
+  expect_equal(step$anova$p, stats::anova(ref)[["Pr(>F)"]], tolerance = 1e-6)
+  em <- as.data.frame(graphics::pairs(emmeans::emmeans(ref, "B", lmer.df = "satterthwaite"), adjust = "holm"))
+  expect_equal(step$contrasts$p.value[step$contrasts$term == "B"], em$p.value, tolerance = 1e-6)
   # the intercept-only model tests B against trial-level residuals
   expect_gt(legacy$anova$df2[legacy$anova$term == "B"], 100)
-  expect_lt(step$anova$df2[step$anova$term == "B"], 20)
+  expect_lt(step$anova$df2[step$anova$term == "B"], 25)
 })
 
-test_that("a singular correlated fit falls back to the uncorrelated model (C2)", {
+test_that("other optimizers compete when the default one fails, and the call names the winner", {
+  skip_if_not_installed("lme4")
+  # The default optimizer always reports a convergence failure here.
+  fails_by_default <- function(formula, data, control = NULL) {
+    if (is.null(control)) {
+      warning("Model failed to converge with max|grad| = 0.1")
+      control <- lme4::lmerControl()
+    }
+    lme4::lmer(formula, data, control = control)
+  }
+  internal <- function(name) getFromNamespace(name, "colleyRstats")
+  f <- internal(".fit_mixed_stepwise")(
+    fails_by_default, "lme4::lmer", "Reaction", "Days", "Subject", lme4::sleepstudy,
+    slopes = "Days", slope_interaction = FALSE,
+    controls = internal(".retry_controls")(quote(lme4::lmerControl))
+  )
+  expect_true(f$converged)
+  expect_identical(f$random, "(1 + scale(Days) | Subject)")
+  expect_match(f$steps$step, "^full model \\(optimizer (bobyqa|nlminbwrap)\\)$")
+  expect_match(f$call_str, "control = lme4::lmerControl(optimizer = ", fixed = TRUE)
+})
+
+test_that("a zero component does not remove the other variation of a multi-level factor", {
   skip_on_cran() # slow
   skip_if_not_installed("lme4")
   skip_if_not_installed("lmerTest")
-  skip_if_not_installed("afex")
-  skip_if_not_installed("emmeans")
-  d <- make_slope_study(2)
-  step <- suppressWarnings(suppressMessages(fit_recommended(
-    d, "y", c("A", "B"), cluster = "id", verbose = FALSE
+  # Six levels, a linear trend per participant, no effect of the factor.
+  set.seed(4)
+  d <- expand.grid(rep = 1:4, a = factor(1:6), id = factor(1:20))
+  d$y <- stats::rnorm(20, 0, 0.7)[d$id] + stats::rnorm(20, 0, 0.2)[d$id] * as.integer(d$a) + stats::rnorm(nrow(d))
+  f <- suppressWarnings(suppressMessages(fit_recommended(
+    d, "y", "a", cluster = "id", factors = "a", contrasts = FALSE, verbose = FALSE
   )))
-  expect_identical(step$random, "(1 + A + B || id)")
-  expect_identical(step$model_function, "afex::lmer_alt")
-  expect_false(step$singular)
-  ref <- suppressMessages(eval(bquote(
-    afex::lmer_alt(y ~ A * B + (1 + A + B || id), data = .(d), check_contrasts = TRUE, expand_re = TRUE)
-  )))
-  ra <- stats::anova(ref)
-  expect_equal(step$anova$p[step$anova$term == "B"], ra["B", "Pr(>F)"], tolerance = 1e-6)
-  expect_false(is.null(step$contrasts))
-  expect_true(length(step$text) > 0L)
+  expect_identical(f$random, "(1 | id) + (1 | id:a)")
+  # 19 x 5 degrees of freedom of the participant x level cells, not 455 of the trials
+  expect_lt(f$anova$df2, 120)
 })
 
-test_that("a singular generalized mixed model falls back to afex::mixed with expand_re (C2)", {
+test_that("the unit of a numeric predictor does not decide which random slope is kept", {
+  skip_on_cran() # slow
+  skip_if_not_installed("lme4")
+  skip_if_not_installed("lmerTest")
+  set.seed(3)
+  d <- expand.grid(trial = seq(1, 150, 6), id = factor(1:16))
+  d$y <- stats::rnorm(16, 0, 0.5)[d$id] + stats::rnorm(16, 0, 0.008)[d$id] * d$trial + stats::rnorm(nrow(d))
+  d$block <- d$trial / 150
+  fits <- lapply(c("trial", "block"), function(v) suppressWarnings(suppressMessages(fit_recommended(
+    d, "y", v, cluster = "id", verbose = FALSE
+  ))))
+  expect_identical(fits[[1]]$random, "(1 + scale(trial) | id)")
+  expect_identical(fits[[2]]$random, "(1 + scale(block) | id)")
+  expect_equal(fits[[1]]$anova$p, fits[[2]]$anova$p, tolerance = 1e-4)
+  # The slope is still reported in the unit of the data.
+  expect_equal(unname(lme4::fixef(fits[[2]]$model)[[2]]), 150 * unname(lme4::fixef(fits[[1]]$model)[[2]]), tolerance = 1e-4)
+})
+
+test_that("a singular generalized mixed model is reduced to uncorrelated components (C2)", {
   skip_on_cran()
   skip_if_not_installed("lme4")
   skip_if_not_installed("afex")
@@ -1268,14 +1317,16 @@ test_that("a singular generalized mixed model falls back to afex::mixed with exp
   d <- expand.grid(trial = 1:8, id = factor(seq_along(hits)), A = factor(c("a1", "a2")))
   d$z <- as.integer(d$trial <= ifelse(d$A == "a1", 4, hits[d$id]))
   f <- suppressWarnings(suppressMessages(fit_recommended(
-    d, "z", "A", cluster = "id", verbose = FALSE, contrasts = FALSE
+    d, "z", "A", cluster = "id", verbose = FALSE, contrasts = FALSE, omnibus_test = "LRT"
   )))
   expect_identical(f$engine, "glmer")
-  expect_match(f$random, "||", fixed = TRUE)
-  expect_match(f$recommendation$fit_call, "afex::mixed", fixed = TRUE)
-  expect_match(f$recommendation$fit_call, "expand_re = TRUE", fixed = TRUE)
-  expect_false(f$singular)
-  expect_true(nrow(f$random_effects_steps) >= 2L)
+  expect_identical(f$random_effects_steps$random[1:2], c("(1 + A | id)", "(1 | id) + (1 | id:A)"))
+  expect_identical(f$random, "(1 | id) + (1 | id:A)")
+  expect_match(f$recommendation$fit_call, "lme4::glmer(z ~ A + (1 | id) + (1 | id:A)", fixed = TRUE)
+  # The likelihood-ratio test uses the same random effects.
+  m1 <- suppressMessages(lme4::glmer(z ~ A + (1 | id) + (1 | id:A), data = d, family = stats::binomial()))
+  m0 <- suppressMessages(lme4::glmer(z ~ 1 + (1 | id) + (1 | id:A), data = d, family = stats::binomial()))
+  expect_equal(f$anova$p, stats::anova(m0, m1)[["Pr(>Chisq)"]][[2]], tolerance = 1e-3)
   expect_true(length(f$text) > 0L)
 })
 

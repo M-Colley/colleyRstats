@@ -1014,7 +1014,7 @@ recommend_test <- function(data, outcome, predictors = NULL, cluster = NULL,
     nominal = if (clustered) {
       make(
         "Multinomial logistic mixed model (baseline-category logit)", "mclogit::mblogit", NA_character_,
-        paste0("mclogit::mblogit(", f_fixed, ", random = ~ 1 | ", .bt(cl), ", data = your_data)"),
+        paste0("mclogit::mblogit(", f_fixed, ", random = ~ 1 | ", .bt(cl), ", data = your_data, use.gradient = \"numeric\")"),
         "the outcome is unordered categorical with more than two levels and the observations are clustered, so a multinomial model with a random intercept is needed; an ordinary multinomial regression would treat each cluster's repeated choices as independent",
         family = "multinomial (baseline-category logit)",
         alternatives = "collapse to a binary outcome and use a binomial GLMM if the research question allows"
@@ -1811,7 +1811,11 @@ print.colley_recommendation <- function(x, ...) {
 # factor effects are then averaged to the mean, and the covariate's own slope
 # and its interactions are still tested (for a term linear in the covariate,
 # the spacing of the two points does not change the test).
-.omnibus_table <- function(model, info = .mixed_model_info(model)) {
+#
+# `response` names the outcome of a multinomial model. emmeans treats its
+# categories as a factor, and the interaction of a term with this factor is the
+# test of the term.
+.omnibus_table <- function(model, info = .mixed_model_info(model), response = NULL) {
   empty <- data.frame(term = character(0), df1 = numeric(0), df2 = numeric(0),
                       statistic = numeric(0), stat_name = character(0), p = numeric(0),
                       method = character(0), stringsAsFactors = FALSE)
@@ -1845,6 +1849,7 @@ print.colley_recommendation <- function(x, ...) {
   if (length(covariates) > 0L) {
     args$at <- lapply(covariates, function(v) v + c(-1, 1))
   }
+  if (!is.null(response)) args$mode <- "latent"
   jt <- tryCatch(
     as.data.frame(suppressMessages(do.call(emmeans::joint_tests, args))),
     error = function(e) {
@@ -1856,6 +1861,11 @@ print.colley_recommendation <- function(x, ...) {
     return(empty)
   }
   jt <- jt[!grepl("^\\(", jt[["model term"]]), , drop = FALSE]
+  if (!is.null(response)) {
+    suffix <- paste0(":", response)
+    jt <- jt[endsWith(jt[["model term"]], suffix), , drop = FALSE]
+    jt[["model term"]] <- sub(suffix, "", jt[["model term"]], fixed = TRUE)
+  }
   if (nrow(jt) == 0L) {
     return(empty)
   }

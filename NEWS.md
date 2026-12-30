@@ -162,6 +162,16 @@ existing scripts. To reproduce the tests and numbers of 0.3.2 with
 - `fit_recommended()` gave wrong main effects in an aligned rank transform when a
   factor carried its own contrasts (`contrasts(data$x) <- ...`): p = .015 instead
   of .231 in an example. The Type III tests need sum-to-zero contrasts.
+- `fit_recommended()` tests the predictors of a nominal outcome. It used to return
+  the fitted model without any test or sentence. Independent observations get
+  likelihood-ratio tests, and the mixed model gets Wald tests.
+- The mixed model for a nominal outcome did not reach its optimum, because the
+  analytic gradient of 'mclogit' 0.9.15 is wrong for three or more categories. In
+  29 simulated data sets, the standard errors were off by up to 9%. The numeric
+  gradient is used now. The warning about "false convergence", which appeared for
+  every model, is gone.
+- Printing a multinomial model no longer shows the source code of
+  `nnet::multinom()` and all data.
 - `fit_recommended()` stops when a combination of factor levels has no observations
   and the model has interactions. The message says how to analyse such a design. It
   used to report main effects that are not defined, to leave out other tests without

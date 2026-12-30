@@ -126,10 +126,12 @@
 
 
 # Internal: require a Suggests package, naming the model it is needed for.
-.fit_need <- function(pkg, what) {
-  if (!requireNamespace(pkg, quietly = TRUE)) {
+.fit_need <- function(pkg, what, version = NULL) {
+  check <- if (!is.null(version)) list(op = ">=", version = version)
+  if (!requireNamespace(pkg, versionCheck = check, quietly = TRUE)) {
     stop(
-      "Fitting ", what, " needs the '", pkg, "' package. Install it with ",
+      "Fitting ", what, " needs the '", pkg, "' package",
+      if (!is.null(version)) paste0(" (version ", version, " or later)"), ". Install it with ",
       "install.packages(\"", pkg, "\").",
       call. = FALSE
     )
@@ -1444,21 +1446,17 @@
     "stats::lm" = single("stats::lm", quote(stats::lm), no_re, engine = "lm", reporter = "report_glmm"),
     "nnet::multinom" = {
       .fit_need("nnet", "a multinomial logistic regression")
-      # summary.multinom() re-evaluates the recorded call, so that call must not
-      # name .fit_dispatch()'s locals or print(fit) dies with "object 'no_re'
-      # not found". do.call() with quote = FALSE splices the formula and the
-      # data frame themselves into the call, which is what makes the fitted
-      # object self-contained.
+      r <- .fit_eval(quote(nnet::multinom), no_re, data, trace = FALSE, maxit = 1000)
       result(
-        do.call(nnet::multinom, list(no_re, data = data, trace = FALSE)),
-        "multinom", NA_character_, "nnet::multinom", .call_string("nnet::multinom", no_re)
+        r$model, "multinom", NA_character_, "nnet::multinom", .call_string("nnet::multinom", no_re),
+        warnings = r$warnings, messages = r$messages
       )
     },
     "mclogit::mblogit" = {
       # A clustered nominal outcome: each participant's repeated choices are not
       # independent, so the cluster needs a random intercept. nnet::multinom()
       # would treat them as independent (pseudo-replication).
-      .fit_need("mclogit", "a multinomial logistic mixed model for a clustered nominal outcome")
+      .fit_need("mclogit", "a multinomial logistic mixed model for a clustered nominal outcome", "0.9.15")
       if (is.null(cluster)) {
         stop("A clustered nominal outcome needs the `cluster` column.", call. = FALSE)
       }
@@ -1466,16 +1464,21 @@
       m <- sr$map
       fml <- .fit_formula(m[[outcome]], unname(m[predictors]), NULL, interaction = interaction)
       rnd <- stats::as.formula(paste("~ 1 |", m[[cluster]]))
+      # The analytic gradient of mclogit 0.9.15 is wrong with three or more categories
+      # (fixed in its development version): the default fit stops before the optimum
+      # and warns about "false convergence" in nearly every data set.
       # mclogit reports its inner iterations on both stdout and stderr even
       # with trace = FALSE; its warnings are still captured by .fit_eval().
       r <- NULL
       invisible(utils::capture.output(utils::capture.output(
-        r <- .fit_eval(quote(mclogit::mblogit), fml, sr$data, random = rnd, trace = FALSE),
+        r <- .fit_eval(quote(mclogit::mblogit), fml, sr$data,
+          random = rnd, trace = FALSE, use.gradient = "numeric"
+        ),
         type = "message"
       )))
       result(
         r$model, "mblogit", NA_character_, "mclogit::mblogit",
-        .call_string("mclogit::mblogit", no_re, paste0("random = ~ 1 | ", .bt(cluster))),
+        .call_string("mclogit::mblogit", no_re, paste0("random = ~ 1 | ", .bt(cluster), ", use.gradient = \"numeric\"")),
         random = paste0("(1 | ", .bt(cluster), ")"),
         warnings = r$warnings, messages = r$messages, name_map = m
       )
@@ -1485,6 +1488,40 @@
       "'. Fit it yourself with:\n  ", rec$fit_call,
       call. = FALSE
     )
+  )
+}
+
+
+# Internal: Type III omnibus tests of a multinomial model. The test of a term covers
+# its coefficients in all comparisons with the reference category.
+#   * nnet::multinom(): likelihood-ratio tests. car::Anova() needs sum-to-zero
+#     contrasts and covariates centred at their means, so the model is refitted.
+#   * mclogit::mblogit(): Wald tests, because it maximizes a quasi-likelihood.
+.omnibus_nominal <- function(fit, rec, data) {
+  if (identical(fit$engine, "mblogit")) {
+    m <- fit$name_map
+    tab <- .omnibus_table(fit$model, response = m[[rec$outcome]])
+    tab$term <- vapply(strsplit(tab$term, ":", fixed = TRUE), function(v) {
+      paste(names(m)[match(v, m)], collapse = ":")
+    }, character(1))
+    return(tab)
+  }
+  if (!requireNamespace("car", quietly = TRUE)) {
+    stop("the 'car' package is needed for omnibus tests of this model class", call. = FALSE)
+  }
+  data[[rec$outcome]] <- droplevels(data[[rec$outcome]])
+  for (v in rec$predictors) {
+    if (isTRUE(rec$categorical[[v]])) {
+      stats::contrasts(data[[v]]) <- "contr.sum"
+    } else {
+      data[[v]] <- data[[v]] - mean(data[[v]])
+    }
+  }
+  model <- .fit_eval(quote(nnet::multinom), stats::formula(fit$model), data, trace = FALSE, maxit = 1000)$model
+  tab <- car::Anova(model, type = 3, trace = FALSE)
+  data.frame(
+    term = gsub("`", "", rownames(tab)), df1 = tab$Df, df2 = Inf, statistic = tab$`LR Chisq`,
+    stat_name = "chisq", p = tab$`Pr(>Chisq)`, method = "LRT", stringsAsFactors = FALSE
   )
 }
 
@@ -2127,6 +2164,13 @@
 #' estimate cell comparisons across between-subjects levels, and
 #' \pkg{ARTool} up to 0.11.2 returns invalid cell contrasts for it.
 #'
+#' @section Nominal outcomes:
+#' A multinomial model compares each category with a reference category, and the
+#' test of a predictor covers all of these comparisons. Independent observations
+#' get Type III likelihood-ratio tests (\code{car::Anova()}). The mixed model has a
+#' random intercept only and gets Type III Wald tests
+#' (\code{emmeans::joint_tests()}). Pairwise contrasts are not computed.
+#'
 #' @param data The data frame.
 #' @param outcome The dependent variable (column name as string).
 #' @param predictors Character vector of independent variable column names.
@@ -2464,9 +2508,10 @@ fit_recommended <- function(data, outcome, predictors = NULL, cluster = NULL,
   # Type III omnibus tests: from the fitted ANOVA table where the engine has
   # one, otherwise computed from the model.
   omni <- fit$anova
-  if (is.null(omni) && fit$reporter %in% c("report_glmm", "report_clmm")) {
+  nominal <- fit$engine %in% c("multinom", "mblogit")
+  if (is.null(omni) && (nominal || fit$reporter %in% c("report_glmm", "report_clmm"))) {
     omni <- withCallingHandlers(
-      tryCatch(.omnibus_table(fit$model), error = function(e) {
+      tryCatch(if (nominal) .omnibus_nominal(fit, rec, data) else .omnibus_table(fit$model), error = function(e) {
         warning("Type III omnibus tests could not be computed: ", conditionMessage(e), call. = FALSE)
         NULL
       }),
@@ -2581,6 +2626,12 @@ fit_recommended <- function(data, outcome, predictors = NULL, cluster = NULL,
       ratio_label <- tryCatch(.mixed_model_info(fit$model)$effect_label, error = function(e) "ratio")
       text <- c(text, .contrast_sentences(con, outcome, alpha, ratio_label = ratio_label))
     }
+  } else if (nominal && !is.null(omni)) {
+    kind <- if (identical(fit$engine, "mblogit")) "multinomial logistic mixed model" else "multinomial logistic regression"
+    text <- c(
+      .report_intro(list(kind = kind), latex_escape(outcome), omni, ci_method = NULL, coefficients = FALSE),
+      .omnibus_sentences(omni, latex_escape(outcome), alpha)
+    )
   } else if (identical(fit$engine, "htest")) {
     text <- c(
       .htest_sentence(fit$model, outcome, predictors, data, alpha),

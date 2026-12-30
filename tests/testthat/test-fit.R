@@ -663,10 +663,57 @@ test_that("ART simple effects use ART-C within the levels of the other factor", 
 })
 
 
+test_that("the predictors of a nominal outcome are tested", {
+  skip_if_not_installed("nnet")
+  skip_if_not_installed("car")
+  set.seed(3)
+  d <- expand.grid(rep = 1:3, "my g" = c("a", "b", "c"), id = factor(1:20))
+  d$age <- round(stats::runif(20, 20, 60))[d$id]
+  eta <- cbind(0, 0.9 * (d[["my g"]] == "b") + stats::rnorm(20)[d$id], 0.03 * (d$age - 40) + stats::rnorm(20)[d$id])
+  d$pick <- apply(eta, 1, function(e) sample(c("car", "bus", "bike"), 1, prob = exp(e)))
+  coded <- data.frame(
+    pick = factor(d$pick), g = stats::C(factor(d[["my g"]]), stats::contr.sum(3)),
+    age = d$age - mean(d$age), id = d$id
+  )
+  x <- stats::model.matrix(~ g * age, coded)
+  term <- attr(x, "assign")
+
+  # Independent rows: twice the difference in log-likelihood without the term
+  fit <- fit_recommended(d, "pick", c("my g", "age"), verbose = FALSE)
+  loglik <- function(x) {
+    m <- nnet::multinom(coded$pick ~ x - 1, trace = FALSE, maxit = 1000)
+    as.numeric(stats::logLik(m))
+  }
+  lr <- vapply(1:3, function(k) 2 * (loglik(x) - loglik(x[, term != k])), numeric(1))
+  expect_identical(fit$anova$term, c("my g", "age", "my g:age"))
+  expect_equal(fit$anova$statistic, lr, tolerance = 1e-3)
+  expect_equal(fit$anova$p, stats::pchisq(lr, c(4, 2, 4), lower.tail = FALSE), tolerance = 1e-3)
+  expect_match(fit$text[1], "Model terms were tested with Type III likelihood-ratio $\\chi^2$ tests.", fixed = TRUE)
+  expect_match(fit$text[2], "^The main effect of \\\\textit\\{my g\\} on pick was (not )?significant \\(\\$\\\\chi\\^2\\(4\\)")
+
+  # Clustered rows: the Wald test of the coefficients of the term
+  skip_on_cran()
+  skip_if_not_installed("mclogit", "0.9.15")
+  expect_no_warning(fit <- fit_recommended(d, "pick", c("my g", "age"), cluster = "id", verbose = FALSE))
+  expect_true(fit$converged)
+  invisible(utils::capture.output(m <- mclogit::mblogit(
+    pick ~ g * age, random = ~ 1 | id, data = coded,
+    trace = FALSE, inner.optimizer = "Nelder-Mead", maxit.inner = 5000
+  )))
+  of_term <- rep(term, each = 2)
+  wald <- vapply(1:3, function(k) {
+    i <- which(of_term == k)
+    drop(stats::coef(m)[i] %*% solve(stats::vcov(m)[i, i], stats::coef(m)[i]))
+  }, numeric(1))
+  expect_identical(fit$anova$term, c("my g", "age", "my g:age"))
+  expect_equal(fit$anova$statistic, wald, tolerance = 1e-2)
+  expect_match(fit$text[1], "A multinomial logistic mixed model was fitted for pick. Model terms were tested with Type III Wald", fixed = TRUE)
+  expect_length(fit$text, 4)
+})
+
+
 test_that("a multinomial fit can be printed", {
   skip_if_not_installed("nnet")
-  # summary.multinom() re-evaluates the recorded call, so a call naming
-  # .fit_dispatch()'s locals made print(fit) throw "object 'no_re' not found".
   set.seed(8)
   d <- data.frame(g = factor(rep(c("x", "y"), each = 40)))
   d$out <- factor(sample(c("A", "B", "C"), 80, TRUE))
@@ -674,7 +721,8 @@ test_that("a multinomial fit can be printed", {
   fit <- fit_recommended(d, "out", "g", verbose = FALSE)
 
   expect_equal(fit$engine, "multinom")
-  expect_no_error(utils::capture.output(print(fit)))
+  # without the source code of multinom() and the data
+  expect_lt(length(utils::capture.output(print(fit))), 40)
 })
 
 

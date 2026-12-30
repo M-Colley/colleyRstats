@@ -1172,7 +1172,7 @@ reportggstatsplot <- function(p, iv = "independent", dv = "Testdependentvariable
     sidak = "Sidak", scheffe = "Scheffe", hochberg = "Hochberg",
     hommel = "Hommel", fdr = "Benjamini-Hochberg", bh = "Benjamini-Hochberg",
     by = "Benjamini-Yekutieli", "benjamini-yekuteli" = "Benjamini-Yekutieli",
-    mvt = "multivariate-t", dunnettx = "Dunnett"
+    hs = "Holm-Sidak", mvt = "multivariate-t", dunnettx = "Dunnett"
   )
   if (key %in% names(known)) unname(known[key]) else adjust
 }

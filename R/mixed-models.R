@@ -463,6 +463,18 @@ classify_outcome <- function(y, ordinal_max_levels = 11L) {
   )
 }
 
+# Internal: the Shapiro-Wilk test of a model's residuals, with the model it
+# belongs to. `probe` is the convergence status of that model.
+.normality_of <- function(model, description, formula, probe = NULL) {
+  sw <- .shapiro_residuals(stats::residuals(model))
+  list(
+    normal = if (is.na(sw$p)) NA else sw$p >= 0.05,
+    W = sw$W, p = sw$p, n = sw$n, model = description,
+    tested = paste0("residuals of the ", description),
+    formula = paste(deparse(formula, width.cutoff = 500L), collapse = " "), probe = probe
+  )
+}
+
 # Internal: normality of the quantity the parametric model assumes to be
 # normal -- the residuals of the model that would be fitted (all predictors,
 # their interactions, and the random-effect structure), not the raw outcome
@@ -496,51 +508,28 @@ classify_outcome <- function(y, ordinal_max_levels = 11L) {
   }
 
   fixed <- paste(.bt(predictors), collapse = " * ")
-  res <- NULL
-  model_desc <- NULL
-  probe <- NULL
+  model <- function(rhs) stats::as.formula(paste(.bt(outcome), "~", rhs))
   if (isTRUE(dsg$clustered) && !is.null(cluster)) {
     if (requireNamespace("lme4", quietly = TRUE)) {
       for (re in unique(c(dsg$random$term, utils::tail(dsg$random$candidates, 1)))) {
-        f <- stats::as.formula(paste(.bt(outcome), "~", fixed, "+", re))
+        f <- model(paste(fixed, "+", re))
         pr <- .probe_fit(lme4::lmer(f, data = data))
         if (!is.null(pr$model)) {
-          res <- stats::residuals(pr$model)
-          model_desc <- "linear mixed model"
-          probe <- pr[c("converged", "singular", "warnings")]
-          probe$formula <- paste(deparse(f), collapse = " ")
-          break
+          res <- .normality_of(pr$model, "linear mixed model", f, pr[c("converged", "singular", "warnings")])
+          res$probe$formula <- res$formula
+          return(res)
         }
       }
     }
-    if (is.null(res)) {
-      d <- data
-      d[[cluster]] <- factor(d[[cluster]])
-      f <- stats::as.formula(paste(.bt(outcome), "~", fixed, "+", .bt(cluster)))
-      m <- tryCatch(stats::lm(f, data = d), error = function(e) NULL)
-      if (!is.null(m)) {
-        res <- stats::residuals(m)
-        model_desc <- paste0("linear model with `", cluster, "` as a fixed effect")
-      }
-    }
+    data[[cluster]] <- factor(data[[cluster]])
+    f <- model(paste(fixed, "+", .bt(cluster)))
+    description <- paste0("linear model with `", cluster, "` as a fixed effect")
   } else {
-    f <- stats::as.formula(paste(.bt(outcome), "~", fixed))
-    m <- tryCatch(stats::lm(f, data = data), error = function(e) NULL)
-    if (!is.null(m)) {
-      res <- stats::residuals(m)
-      model_desc <- "linear model"
-    }
+    f <- model(fixed)
+    description <- "linear model"
   }
-  if (is.null(res)) {
-    return(NULL)
-  }
-  sw <- .shapiro_residuals(res)
-  list(
-    normal = if (is.na(sw$p)) NA else sw$p >= 0.05,
-    W = sw$W, p = sw$p, n = sw$n, model = model_desc,
-    tested = paste0("residuals of the ", model_desc),
-    probe = probe
-  )
+  m <- tryCatch(stats::lm(f, data = data), error = function(e) NULL)
+  if (is.null(m)) NULL else .normality_of(m, description, f)
 }
 
 
@@ -936,6 +925,11 @@ recommend_test <- function(data, outcome, predictors = NULL, cluster = NULL,
 }
 
 
+# Internal: the data argument of a printed afex::aov_car() call for independent
+# observations. afex needs an identifier, which such data do not have.
+.your_data_with_row_id <- "transform(your_data, row_id = seq_len(nrow(your_data)))"
+
+
 # Model functions that are fitted with the full random-slope structure (and
 # simplified on a singular fit) by fit_recommended().
 .slope_engines <- c("lme4::lmer", "lme4::glmer", "glmmTMB::glmmTMB", "ordinal::clmm")
@@ -1134,7 +1128,11 @@ recommend_test <- function(data, outcome, predictors = NULL, cluster = NULL,
   }
   rm_anova <- function(rationale) {
     make(
-      "Repeated-measures ANOVA (Greenhouse-Geisser corrected)", "afex::aov_car", NA_character_,
+      paste(
+        if (length(ctx$rm_between)) "Mixed-design" else "Repeated-measures",
+        "ANOVA (Greenhouse-Geisser corrected)"
+      ),
+      "afex::aov_car", NA_character_,
       paste0(
         "afex::aov_car(", y, " ~ ", fixed_rhs, " + ", .rm_error_term(cl, ctx$rm_within), ", data = your_data, ",
         "anova_table = list(correction = \"GG\", es = \"ges\"))"
@@ -1147,8 +1145,8 @@ recommend_test <- function(data, outcome, predictors = NULL, cluster = NULL,
   rm_why <- paste0(
     "the outcome is continuous and every `", cl, "` was measured once in every condition",
     if (length(ctx$rm_between)) " of the within-subject factors" else "", ", so a ",
-    if (length(ctx$rm_between)) "mixed-design " else "",
-    "repeated-measures ANOVA with Greenhouse-Geisser corrected degrees of freedom is appropriate; ",
+    if (length(ctx$rm_between)) "mixed-design" else "repeated-measures",
+    " ANOVA with Greenhouse-Geisser corrected degrees of freedom is appropriate; ",
     "a random-intercept mixed model would assume equal variances and covariances across conditions (compound symmetry)"
   )
   prespecified <- !identical(ctx$selection, "pretest")
@@ -1310,7 +1308,7 @@ recommend_test <- function(data, outcome, predictors = NULL, cluster = NULL,
     if (factorial) {
       return(make(
         "Factorial ANOVA (Type III sums of squares)", "afex::aov_car", NA_character_,
-        paste0("afex::aov_car(", f_fixed, " + Error(row_id), data = your_data)  # row_id: one id per row"),
+        paste0("afex::aov_car(", f_fixed, " + Error(row_id), data = ", .your_data_with_row_id, ")"),
         paste0(
           "the outcome is continuous, its residuals are approximately normal", homog_txt,
           ", so a factorial ANOVA is appropriate; Type III sums of squares with sum-to-zero contrasts make the tests independent of the order of the predictors in an unbalanced design"
@@ -1493,7 +1491,7 @@ recommend_test <- function(data, outcome, predictors = NULL, cluster = NULL,
   }
   # Descriptive first words lose their capital; names and acronyms keep it.
   article <- .indefinite_article(s)
-  if (grepl("^(Factorial|Intercept|Linear regression|Logistic|Multinomial|Negative|One-way|Rank|Repeated)", s)) {
+  if (grepl("^(Factorial|Intercept|Linear regression|Logistic|Mixed-design|Multinomial|Negative|One-way|Rank|Repeated)", s)) {
     substr(s, 1L, 1L) <- tolower(substr(s, 1L, 1L))
   }
   paste(article, s)

@@ -1126,6 +1126,9 @@
       }
       sr <- .safe_rename(data, c(outcome, predictors, cluster))
       m <- sr$map
+      # Contrasts stored with a factor override the sum-to-zero contrasts that
+      # ARTool sets for its Type III tests.
+      for (v in unname(m[predictors])) attr(sr$data[[v]], "contrasts") <- NULL
       # Complete repeated-measures design, one value per participant and cell:
       # a separate error term per within effect (Error(id/(W1*W2))), as in a
       # repeated-measures ANOVA, unless art_error = "mixed" asks for the 0.3.2
@@ -1322,7 +1325,7 @@
           r$model, "afex", NA_character_, "afex::aov_car",
           paste0(
             "afex::aov_car(", .bt(outcome), " ~ ", fixed,
-            " + Error(row_id), data = your_data)"
+            " + Error(row_id), data = ", .your_data_with_row_id, ")"
           ),
           report_object = r$model$anova_table,
           anova = .add_ges(.anova_rows(r$model$anova_table), r$model),
@@ -2352,6 +2355,21 @@ fit_recommended <- function(data, outcome, predictors = NULL, cluster = NULL,
   fit <- .fit_dispatch(rec, data, interaction = interaction, verbose = verbose, re_reduction = re_reduction)
   if (isTRUE(verbose)) {
     message("Fitted: ", rec$recommendation, " -- ", fit$call_str)
+  }
+
+  # The normality check describes the fitted model. Where it chose the test, or the
+  # test has no such residuals, the text names the model that was checked.
+  nt <- rec$assumptions$normality
+  if (!is.null(nt$formula)) {
+    if (identical(selection, "prespecified") && inherits(fit$model, c("lm", "merMod"))) {
+      nt <- .normality_of(fit$model, nt$model, stats::formula(fit$model), fit[c("converged", "singular", "warnings")])
+      nt$probe$formula <- nt$formula
+    } else {
+      nt$tested <- paste0(nt$tested, " `", gsub("`", "", nt$formula, fixed = TRUE), "`")
+    }
+    rec$assumptions$normality <- nt
+    rec$assumptions$normal <- nt$normal
+    rec$assumptions$probe$normality <- nt$probe
   }
 
   # Say what the final model's fitting produced. Singular-fit chatter is

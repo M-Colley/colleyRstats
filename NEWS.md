@@ -84,7 +84,6 @@ existing scripts. To reproduce the tests and numbers of 0.3.2 with
   sec. 6.36): `.03` instead of `0.03`. `options(colleyRstats.leading_zero = TRUE)`
   restores the old format. `rFromWilcox()` and `rFromNPAV()` follow the option as
   well.
-
 - `score_reliability()` computes omega for the sum of the items as they are, which
   is what the scores are based on. It used standardized items. The two differ when
   the items have unequal variances: .87 instead of .81 in an example with raw TLX
@@ -104,7 +103,10 @@ existing scripts. To reproduce the tests and numbers of 0.3.2 with
   intervals: partial eta squared from the F statistic (labelled approximate for
   Satterthwaite, asymptotic and HC3 tests), generalized eta squared for
   repeated-measures ANOVA, omega squared for Welch's test, rank epsilon squared
-  for Kruskal-Wallis and the rank-biserial correlation for the Wilcoxon test.
+  for Kruskal-Wallis and the rank-biserial correlation for the Wilcoxon test. The
+  interval of omega squared comes from the noncentral F distribution. The one of
+  `effectsize::F_to_omega2()` is narrower and covered a true value of .03 in 61%
+  of simulated samples instead of 95%.
 - `fit_recommended()` gains `equivalence_bounds` in units of the outcome. Each
   contrast is then also tested for equivalence with two one-sided tests, using
   'emmeans' or 'TOSTER'. `$equivalence` holds the results, and every
@@ -155,6 +157,12 @@ existing scripts. To reproduce the tests and numbers of 0.3.2 with
   were z-tests and chi-square tests, although the methods text named Satterthwaite
   degrees of freedom. 'emmeans' switches to them for large data sets. In an example
   with 16 participants, p was .027 instead of .054.
+- `fit_recommended()` gave wrong main effects in an aligned rank transform when a
+  factor carried its own contrasts (`contrasts(data$x) <- ...`): p = .015 instead
+  of .231 in an example. The Type III tests need sum-to-zero contrasts.
+- The Shapiro-Wilk result in the methods text of `fit_recommended()` could belong
+  to another model than the fitted one, for example with `interaction = FALSE`. It
+  now describes the residuals of the fitted model, or it names the model.
 - `replace_values()` did not find 100000 in an integer or text column, because R
   writes this number as `1e+05`.
 - `remove_outliers_REI()` compared a rounded percentile with its limits. It
@@ -194,6 +202,8 @@ existing scripts. To reproduce the tests and numbers of 0.3.2 with
 - Odds, rate and count ratios within a level such as `low - fast` were labelled
   `low / fast`.
 - Small negative numbers are printed as `0.00` instead of `-0.00`.
+- The printed call of a Type III ANOVA used an identifier that the data do not have.
+  It now runs on the data of the user.
 
 ### Other fixes
 

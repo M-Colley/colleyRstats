@@ -1841,6 +1841,7 @@ print.colley_recommendation <- function(x, ...) {
   if (lmm) {
     # Satterthwaite with lmerTest; without it no small-sample df are available.
     args$lmer.df <- if (has_lmertest) "satterthwaite" else "asymptotic"
+    args$lmerTest.limit <- stats::nobs(model) # the default uses z-tests beyond 3000 rows
     method <- if (has_lmertest) "Satterthwaite" else "asymptotic"
   }
   if (length(covariates) > 0L) {

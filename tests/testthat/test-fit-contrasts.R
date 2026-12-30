@@ -36,6 +36,8 @@ test_that("repeated-measures ANOVA contrasts keep the names of factors and level
   )
   expect_false(any(grepl("Head.Up|X3.m|Display.Type", gsub("Head-Up|Display Type", "", named$text))))
   expect_named(as.data.frame(named$emmeans[[3]])[1:2], vars)
+  # The stored grid compares within the levels of the other factor.
+  expect_equal(nrow(as.data.frame(graphics::pairs(named$emmeans[[3]]))), 2L)
 })
 
 test_that("levels with underscores do not collide in the repeated-measures ANOVA", {
@@ -61,6 +63,69 @@ test_that("equivalence tests of a repeated-measures ANOVA name the same contrast
   # averaged over a significant interaction and are not written out.
   expect_length(eq, sum(is.na(f$contrasts$note) & f$contrasts$p.value >= 0.05))
   expect_match(eq, "(at b = b1)", fixed = TRUE, all = FALSE)
+})
+
+test_that("equivalence tests name the adjustment that emmeans applied", {
+  skip_if_not_installed("afex")
+  skip_if_not_installed("emmeans")
+  set.seed(1)
+  d <- expand.grid(id = 1:20, g = c("a", "b", "c"))
+  d$y <- stats::rnorm(20)[d$id] + stats::rnorm(60)
+  f <- quiet_fit(d, "y", "g", "id", adjust = "tukey", equivalence_bounds = 1)
+  # emmeans has no Tukey adjustment for one-sided tests and uses Sidak.
+  raw <- with(f$equivalence, pmax(
+    stats::pt((estimate + 1) / SE, df, lower.tail = FALSE), stats::pt((estimate - 1) / SE, df)
+  ))
+  expect_equal(f$equivalence$p.value, 1 - (1 - raw)^3)
+  expect_identical(unique(f$equivalence$adjust), "sidak")
+  expect_identical(unique(f$contrasts$adjust), "tukey")
+  expect_match(f$text, "equivalence .*Sidak-adjusted", all = FALSE)
+  expect_match(f$methods, "Sidak-adjusted within the same families as the contrasts", fixed = TRUE)
+})
+
+test_that("a pair that cannot be tested for equivalence does not stop the analysis", {
+  skip_if_not_installed("TOSTER")
+  set.seed(1)
+  d <- data.frame(g = rep(c("A", "B", "C"), each = 12), y = c(rep(1, 24), stats::rnorm(12, 1)))
+  w <- testthat::capture_warnings(
+    f <- suppressMessages(fit_recommended(d, "y", "g", equivalence_bounds = 1, verbose = FALSE))
+  )
+  expect_match(w, "The equivalence of A and B could not be tested", all = FALSE)
+  expect_identical(is.na(f$equivalence$p.value), c(TRUE, FALSE, FALSE))
+})
+
+test_that("contrasts of a large linear mixed model keep Satterthwaite's degrees of freedom", {
+  skip_if_not_installed("lmerTest")
+  skip_if_not_installed("emmeans")
+  # emmeans uses z-tests beyond these numbers of rows (3000 by default).
+  emmeans::emm_options(lmerTest.limit = 50, pbkrtest.limit = 50)
+  on.exit(emmeans::emm_options(lmerTest.limit = 3000, pbkrtest.limit = 3000))
+  set.seed(6)
+  d <- expand.grid(id = factor(1:12), trial = 1:4, a = c("a1", "a2"))
+  d$x <- stats::rnorm(nrow(d))
+  d$y <- stats::rnorm(12)[d$id] + 0.4 * (d$a == "a2") + stats::rnorm(nrow(d))
+  f <- quiet_fit(d, "y", c("a", "x"), "id", random_slopes = character(0))
+  expect_identical(unique(f$anova$stat_name), "F")
+  expect_true(all(is.finite(c(f$anova$df2, f$contrasts$df))))
+  ref <- emmeans::emmeans(f$model, "a", lmer.df = "satterthwaite", lmerTest.limit = nrow(d))
+  expect_equal(f$contrasts$p.value, as.data.frame(graphics::pairs(ref))$p.value)
+})
+
+test_that("simple effects averaged over a significant three-way interaction are flagged", {
+  skip_if_not_installed("afex")
+  skip_if_not_installed("emmeans")
+  set.seed(6)
+  d <- expand.grid(id = 1:20, a = c("a1", "a2"), b = c("b1", "b2"), c = c("c1", "c2"))
+  d$y <- stats::rnorm(20)[d$id] + stats::rnorm(160, 0, 0.5) +
+    1.5 * ifelse(d$c == "c2", 1, -0.6) * (d$a == "a2") * (d$b == "b2")
+  f <- quiet_fit(d, "y", c("a", "b", "c"), "id")
+  expect_true(all(f$anova$p[f$anova$term %in% c("a:b", "a:b:c")] < 0.05))
+  flagged <- !is.na(f$contrasts$note)
+  expect_identical(flagged, !grepl(",", f$contrasts$term, fixed = TRUE))
+  expect_match(f$contrasts$note[f$contrasts$term == "a | b"], "a x b x c", fixed = TRUE)
+  expect_false(any(grepl("(at b = b2)", f$text, fixed = TRUE)))
+  expect_match(f$text, "(at b = b2, c = c2)", fixed = TRUE, all = FALSE)
+  expect_match(f$methods, "within the levels of the other factors", fixed = TRUE)
 })
 
 test_that("a contrast without a p-value gets no equivalence sentence", {
@@ -99,6 +164,17 @@ test_that("ratio contrasts are written as the levels they compare", {
   expect_identical(f$contrasts$contrast, "A / B-1")
   expect_match(f$text, "The contrast \\textit{A} vs.\\ \\textit{B-1} of \\textit{g} on n was significant ($IRR",
     fixed = TRUE, all = FALSE
+  )
+})
+
+test_that("ratio contrasts keep the names of the levels they are conditioned on", {
+  skip_if_not_installed("emmeans")
+  set.seed(1)
+  d <- expand.grid(rep = 1:40, a = c("a1", "a2"), pace = c("low - fast", "high"))
+  d$n <- stats::rpois(160, ifelse(d$a == "a2" & d$pace == "high", 9, 3))
+  f <- quiet_fit(d, "n", c("a", "pace"), outcome_type = "count")
+  expect_identical(
+    f$contrasts$by[f$contrasts$term == "a | pace"], c("pace = low - fast", "pace = high")
   )
 })
 
@@ -158,7 +234,7 @@ test_that("equivalence bounds cover Welch's ANOVA with three groups", {
   expect_equal(f$equivalence$p.value, stats::p.adjust(raw, "holm"))
   expect_identical(f$equivalence$contrast, f$contrasts$contrast)
   expect_length(grep("equivalence test", f$text), sum(f$contrasts$p.value >= 0.05))
-  expect_match(f$methods, "with the same Holm adjustment as the contrasts", fixed = TRUE)
+  expect_match(f$methods, "Holm-adjusted within the same families as the contrasts", fixed = TRUE)
 })
 
 test_that("Dunn's comparisons are written out and name their correction", {

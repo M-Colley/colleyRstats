@@ -146,6 +146,10 @@ existing scripts. To reproduce the tests and numbers of 0.3.2 with
   With `id`, the matched-pairs correlation is now the default. Without `id` they
   stop when the model has a participant term. **Re-run published ART-C effect
   sizes of repeated-measures designs.** `paired = FALSE` gives the old value.
+- Contrasts and covariate tests of linear mixed models with more than 3000 rows
+  were z-tests and chi-square tests, although the methods text named Satterthwaite
+  degrees of freedom. 'emmeans' switches to them for large data sets. In an example
+  with 16 participants, p was .027 instead of .054.
 - `replace_values()` did not find 100000 in an integer or text column, because R
   writes this number as `1e+05`.
 - `remove_outliers_REI()` compared a rounded percentile with its limits. It
@@ -168,9 +172,10 @@ existing scripts. To reproduce the tests and numbers of 0.3.2 with
 - The methods text of `fit_recommended()` named the test ungrammatically and told
   the reader which reporter to call. It now names the test and the function that
   was run, and it describes the random effects of the final model.
-- Marginal contrasts of a factor in a significant interaction are flagged in a
-  new `note` column of `$contrasts` and are not written as sentences. The simple
-  effects are reported instead.
+- Contrasts that are averaged over a significant interaction are flagged in a new
+  `note` column of `$contrasts` and are not written as sentences. The simple
+  effects are reported instead. This includes the simple effects of a two-way
+  interaction when the three-way interaction is significant.
 - Post hoc comparisons of linear mixed models use Satterthwaite degrees of
   freedom, as the omnibus test does. They used Kenward-Roger.
 - Contrasts of cumulative link models are labelled `"log odds (latent)"`, and the
@@ -181,6 +186,8 @@ existing scripts. To reproduce the tests and numbers of 0.3.2 with
   two-sided ones where possible and labelled as one-sided otherwise.
 - `reportART()` labels its partial eta squared as computed on aligned ranks.
 - `print()` of a fit labelled the W statistic of a Wilcoxon test "Chisq".
+- Odds, rate and count ratios within a level such as `low - fast` were labelled
+  `low / fast`.
 - Small negative numbers are printed as `0.00` instead of `-0.00`.
 
 ### Other fixes

@@ -263,6 +263,15 @@ estimate cell comparisons across between-subjects levels, and
 \pkg{ARTool} up to 0.11.2 returns invalid cell contrasts for it.
 }
 
+\section{Nominal outcomes}{
+
+A multinomial model compares each category with a reference category, and the
+test of a predictor covers all of these comparisons. Independent observations
+get Type III likelihood-ratio tests (\code{car::Anova()}). The mixed model has a
+random intercept only and gets Type III Wald tests
+(\code{emmeans::joint_tests()}). Pairwise contrasts are not computed.
+}
+
 \examples{
 \donttest{
 set.seed(1)

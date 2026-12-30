@@ -54,7 +54,7 @@ Suggests:
     lme4,
     lmerTest,
     MASS,
-    mclogit,
+    mclogit (>= 0.9.15),
     moocore,
     nnet,
     nparLD,

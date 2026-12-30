@@ -733,3 +733,24 @@ test_that("probe-fit status is stored in $assumptions (D8)", {
     outcome_type = "count"))
   expect_named(rc$assumptions$probe$dispersion, c("converged", "singular", "warnings"), ignore.order = TRUE)
 })
+
+
+test_that("reportGLMM() reports no wrong result for a column name that a package cannot handle", {
+  skip_if_not_installed("lmerTest")
+  skip_if_not_installed("emmeans")
+  set.seed(5)
+  d <- expand.grid(id = factor(1:12), ui = c("a", "b"), trial = 1:4)
+  d$`log(t)` <- stats::runif(nrow(d), 1, 9)
+  d$y <- stats::rnorm(12)[d$id] + stats::rnorm(nrow(d))
+  d$n <- stats::rpois(nrow(d), exp(0.5 + 0.3 * d$y))
+  d$`P ID` <- d$id
+  # The test of `ui` was the one at log(t) = 0.
+  m <- suppressMessages(lmerTest::lmer(y ~ ui * `log(t)` + (1 | id), data = d))
+  suppressMessages(expect_message(s <- reportGLMM(m), "omnibus tests could not be computed", fixed = TRUE))
+  expect_false(any(grepl("main effect", s, fixed = TRUE)))
+  # insight sets the residual variance to zero when it cannot refit the model.
+  m <- lme4::glmer(n ~ ui + (1 | `P ID`), data = d, family = stats::poisson())
+  s <- suppressMessages(reportGLMM(m))
+  expect_false(any(grepl("= 1.00", s, fixed = TRUE)))
+  expect_match(s, "from 12 levels of \\textit{P ID}", fixed = TRUE, all = FALSE)
+})

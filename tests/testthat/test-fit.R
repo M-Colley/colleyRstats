@@ -435,6 +435,95 @@ test_that("column names with spaces and hyphens can be fitted", {
 })
 
 
+test_that("the results do not depend on the names of the columns", {
+  skip_if_not_installed("lmerTest")
+  skip_if_not_installed("emmeans")
+  # emmeans reads `log(t)` as a function call, so that the main effect of the
+  # condition was tested at time = 0 (p = .48 for p < .001). `estimate` is a column of
+  # its tables. insight reported an R squared of 1.00 for a cluster such as `P ID`.
+  set.seed(5)
+  d <- expand.grid(id = paste0("p", 1:12), ui = c("a1", "a2"), size = c("s", "m"), trial = 1:3)
+  d$time <- round(stats::runif(nrow(d), 1, 9), 2)
+  u <- stats::rnorm(12)[d$id] + (d$ui == "a2") * (d$size == "m") + 0.2 * d$time
+  d$y <- u + stats::rnorm(nrow(d))
+  d$n <- stats::rpois(nrow(d), exp(0.5 * u))
+  odd <- c(id = "P ID", ui = "Condition (UI)", size = "estimate", trial = "trial", time = "log(t)", y = "score %", n = "n $")
+  o <- stats::setNames(d, odd[names(d)])
+  numbers <- function(x) gsub("[^0-9.]", "", x)
+  check <- function(outcome, predictors, ...) {
+    run <- function(data, name) {
+      suppressWarnings(fit_recommended(data, name(outcome), name(predictors), name("id"), verbose = FALSE, ...))
+    }
+    a <- run(d, identity)
+    b <- run(o, function(x) unname(odd[x]))
+    terms <- vapply(strsplit(a$anova$term, ":", fixed = TRUE), function(v) paste(odd[v], collapse = ":"), character(1))
+    expect_identical(b$anova$term, terms)
+    expect_equal(b$anova[-1], a$anova[-1], tolerance = 1e-6)
+    expect_equal(b$contrasts$p.value, a$contrasts$p.value, tolerance = 1e-6)
+    p_pairs <- function(em) as.data.frame(graphics::pairs(em))$p.value
+    expect_equal(lapply(unname(b$emmeans), p_pairs), lapply(unname(a$emmeans), p_pairs), tolerance = 1e-6)
+    expect_identical(numbers(b$text), numbers(a$text))
+    expect_identical(numbers(b$methods), numbers(a$methods))
+    expect_identical(b$recommendation$outcome, unname(odd[outcome]))
+    expect_identical(names(b$recommendation$categorical), unname(odd[predictors]))
+    expect_identical(names(b$data), names(o))
+    # The names that were used for fitting appear in the model only.
+    shown <- unlist(b[c("text", "methods", "methods_tex", "random", "random_effects_steps", "contrasts", "recommendation")])
+    expect_false(any(grepl("(UI|ID|estimate|log_t|score|n)\\\\?_( |:|\\)|`|}|$)", shown)))
+    expect_true(all(c(all.vars(b$formula), all.vars(str2lang(b$recommendation$fit_call))) %in% c(odd, "your_data", "poisson")))
+    invisible(b)
+  }
+  lmm <- check("y", c("ui", "time"))
+  expect_match(lmm$text, "\\textit{log(t)}", fixed = TRUE, all = FALSE)
+  both <- check("y", c("ui", "size"))
+  expect_true("Condition (UI) | estimate" %in% both$contrasts$term)
+  expect_named(as.data.frame(both$emmeans[[1]])[1], "Condition (UI)")
+  skip_if_not_installed("performance")
+  check("n", "ui", outcome_type = "count")
+})
+
+
+test_that("columns can have the names that ARTool, emmeans and ANOVA tables use themselves", {
+  skip_if_not_installed("ARTool")
+  skip_if_not_installed("emmeans")
+  set.seed(4)
+  d <- expand.grid(id = factor(1:12), ui = c("a1", "a2"), size = c("s", "m"))
+  d$y <- exp(2 * stats::rnorm(nrow(d)) + 3 * (d$ui == "a2") * (d$size == "m"))
+  run <- function(names) {
+    suppressWarnings(fit_recommended(stats::setNames(d, names), names[[4]], names[2:3], names[[1]],
+      selection = "pretest", outcome_type = "continuous", verbose = FALSE))
+  }
+  ref <- run(c("id", "ui", "size", "y"))
+  expect_identical(ref$engine, "art")
+  expect_false(anyNA(ref$contrasts$r_rb))
+  # "a2" is a level of `ui`: the paired effect size was lost.
+  for (names in list(c("a2", "Residuals", ".wgt.", "s"), c("Error", "size", "ui", ".y"))) {
+    f <- run(names)
+    expect_equal(f$anova[-1], ref$anova[-1])
+    keys <- c("estimate", "p.value", "r_rb", "r_rb_low", "r_rb_high")
+    expect_equal(f$contrasts[keys], ref$contrasts[keys])
+  }
+})
+
+
+test_that("messages, errors and the .tex file have the names of the data", {
+  d <- expand.grid(`P ID` = 1:8, `UI type` = c("a", "b", "c"), size = c("s", "m"))
+  d$`time (s)` <- stats::rnorm(nrow(d))
+  tex <- tempfile(fileext = ".tex")
+  on.exit(unlink(tex))
+  skip_if_not_installed("lmerTest")
+  suppressMessages(expect_message(
+    f <- fit_recommended(d, "time (s)", "UI type", cluster = "P ID", sink_to = tex),
+    "lmerTest::lmer(`time (s)` ~ `UI type` + (1 | `P ID`)", fixed = TRUE
+  ))
+  expect_identical(readLines(tex, encoding = "UTF-8"), f$sentences)
+  expect_error(
+    fit_recommended(d[!(d$`UI type` == "a" & d$size == "s"), ], "time (s)", c("UI type", "size"), cluster = "P ID", verbose = FALSE),
+    "no observations with `UI type` = a and `size` = s", fixed = TRUE
+  )
+})
+
+
 test_that("a clustered nominal outcome is fitted with a random intercept, not as independent", {
   skip_if_not_installed("mclogit")
   # 20 subjects x 6 choices went into multinom(choice ~ cond) with no warning,
@@ -1063,14 +1152,21 @@ test_that("effect sizes with two-sided CIs are reported for omnibus and classica
   }
 })
 
-test_that("generalized eta squared is added for afex designs with within factors (B1)", {
+test_that("generalized eta squared and its interval do not depend on the names of the factors", {
   skip_if_not_installed("afex")
-  set.seed(1)
-  d <- data.frame(g = gl(3, 15), v = rnorm(45), id = factor(rep(1:15, 3)))
-  a <- suppressMessages(afex::aov_car(v ~ Error(id / g), data = d, include_aov = TRUE))
-  om <- colleyRstats:::.add_ges(colleyRstats:::.anova_rows(a$anova_table), a)
-  expect_equal(om$ges, a$anova_table$ges, tolerance = 0.05)
-  expect_match(colleyRstats:::.omnibus_sentences(om, "v"), "eta_{G}^{2}$", fixed = TRUE)
+  # effectsize 1.0.3 takes `ui.type:type` for a term of the error stratum of `type`.
+  set.seed(5)
+  d <- expand.grid(id = factor(1:14), ui.type = c("a1", "a2"), type = c("b1", "b2", "b3"))
+  d$y <- stats::rnorm(14)[d$id] + stats::rnorm(nrow(d))
+  f <- suppressWarnings(fit_recommended(d, "y", c("ui.type", "type"), cluster = "id", verbose = FALSE))
+  names(d)[2:3] <- c("a", "b")
+  a <- suppressMessages(afex::aov_car(y ~ a * b + Error(id / (a * b)), data = d))
+  es <- as.data.frame(effectsize::eta_squared(a, generalized = TRUE, alternative = "two.sided"))
+  es <- es[match(c("a", "b", "a:b"), es$Parameter), ]
+  expect_equal(f$anova$ges, a$anova_table$ges)
+  expect_equal(f$anova$ges, es$Eta2_generalized)
+  expect_equal(f$anova$ges_low, es$CI_low)
+  expect_equal(f$anova$ges_high, es$CI_high)
 })
 
 test_that("emmeans contrasts of an LMM use the omnibus (Satterthwaite) df (D4)", {

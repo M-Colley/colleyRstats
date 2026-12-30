@@ -779,7 +779,10 @@ test_that("nparLD is fitted on the participants observed in every condition", {
   expect_equal(f$recommendation$n_clusters, 14L)
   expect_match(f$methods, "14 clusters, 42 observations", fixed = TRUE)
   rechecked <- suppressWarnings(recommend_test(selection = "pretest", f$data, "y", "cond", cluster = "id"))
-  expect_equal(f$recommendation$assumptions, rechecked$assumptions)
+  checks <- c("normal", "homogeneous", "homogeneity", "probe")
+  expect_equal(f$recommendation$assumptions[checks], rechecked$assumptions[checks])
+  expect_equal(f$recommendation$assumptions$normality[c("W", "p", "n", "formula")],
+    rechecked$assumptions$normality[c("W", "p", "n", "formula")])
 })
 
 test_that("the Kruskal-Wallis route runs the Dunn follow-up its methods sentence names", {

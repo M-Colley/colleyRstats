@@ -74,6 +74,78 @@ test_that("the recorded random slopes are those of the fitted model", {
   expect_match(f$methods, "simplified to `(1 | id) + (1 | id:a)`", fixed = TRUE)
 })
 
+test_that("the normality check belongs to the fitted model, or names the model it belongs to", {
+  skip_if_not_installed("lme4")
+  skip_if_not_installed("lmerTest")
+  skip_if_not_installed("car")
+  skip_if_not_installed("afex")
+  shapiro <- function(m) stats::shapiro.test(stats::residuals(m))$p.value
+  check <- function(f) f$recommendation$assumptions$normality
+  # a random-effects structure that was reduced
+  f <- quiet_fit(partly_singular(), "y", c("a", "b"), "id", rm_method = "lmm", contrasts = FALSE)
+  expect_identical(check(f)$p, shapiro(f$model))
+  expect_identical(check(f)$formula, "y ~ a * b + (1 | id) + (1 | id:a)")
+  expect_match(f$methods, "on the residuals of the linear mixed model indicated", fixed = TRUE)
+  # an additive model of data with a large interaction
+  set.seed(1)
+  d <- expand.grid(r = 1:20, a = c("a1", "a2"), b = c("b1", "b2"))
+  d$y <- stats::rnorm(80) + 6 * (as.integer(d$a) == as.integer(d$b))
+  f <- quiet_fit(d, "y", c("a", "b"), interaction = FALSE, contrasts = FALSE)
+  expect_identical(check(f)$p, shapiro(f$model))
+  expect_lt(check(f)$p, 0.001)
+  expect_false(f$recommendation$assumptions$normal)
+  # Where the check chose the test, or the test has no such residuals
+  f <- quiet_fit(d, "y", c("a", "b"), selection = "pretest", contrasts = FALSE)
+  expect_match(f$methods, "residuals of the linear model `y ~ a * b` indicated", fixed = TRUE)
+  f <- quiet_fit(d, "y", "a", contrasts = FALSE)
+  expect_match(f$methods, "residuals of the linear model `y ~ a` indicated", fixed = TRUE)
+})
+
+test_that("a design with within and between factors is called mixed throughout", {
+  skip_if_not_installed("afex")
+  set.seed(3)
+  d <- expand.grid(id = 1:16, w = c("a", "b", "c"))
+  d$g <- ifelse(d$id > 8, "g2", "g1")
+  d$y <- stats::rnorm(48) + stats::rnorm(16)[d$id]
+  f <- quiet_fit(d, "y", c("w", "g"), "id", contrasts = FALSE)
+  expect_match(f$methods, "A mixed-design ANOVA (Greenhouse-Geisser corrected; `afex::aov_car`) was fitted", fixed = TRUE)
+  expect_match(f$text[[1]], "^A mixed-design ANOVA")
+  expect_false(grepl("repeated-measures ANOVA", f$recommendation$rationale))
+})
+
+test_that("the printed call of a Type III ANOVA runs on the user's data", {
+  skip_if_not_installed("afex")
+  skip_if_not_installed("car")
+  set.seed(1)
+  your_data <- expand.grid(r = 1:12, a = c("a1", "a2"), b = c("b1", "b2"))
+  your_data$y <- stats::rnorm(48)
+  f <- quiet_fit(your_data, "y", c("a", "b"), selection = "pretest", contrasts = FALSE)
+  expect_identical(f$engine, "afex")
+  rec <- suppressMessages(recommend_test(your_data, "y", c("a", "b"), selection = "pretest"))
+  for (call in c(f$recommendation$fit_call, rec$fit_call)) {
+    again <- suppressWarnings(suppressMessages(eval(str2lang(call))))
+    expect_equal(again$anova_table[["Pr(>F)"]], f$anova$p)
+  }
+})
+
+test_that("contrasts stored with a factor do not change the omnibus tests", {
+  skip_if_not_installed("ARTool")
+  skip_if_not_installed("car")
+  skip_if_not_installed("afex")
+  set.seed(9)
+  d <- data.frame(g = gl(3, 12), h = factor(rep(c("u", "v"), 18)))
+  d$y <- exp(stats::rnorm(36, 0.5 * (d$g == 2) + 0.9 * (d$g == 3) * (d$h == "v")))
+  coded <- d
+  stats::contrasts(coded$g) <- stats::contr.treatment(3, base = 2)
+  stats::contrasts(coded$h) <- stats::contr.treatment(2)
+  for (route in c("prespecified", "pretest")) {
+    fits <- lapply(list(d, coded), quiet_fit, "y", c("g", "h"), outcome_type = "continuous",
+      selection = route, contrasts = FALSE)
+    expect_equal(fits[[2]]$anova, fits[[1]]$anova)
+  }
+  expect_identical(fits[[1]]$engine, "art")
+})
+
 test_that("the order of the levels does not change the reported test", {
   skip_if_not_installed("lme4")
   skip_if_not_installed("lmerTest")

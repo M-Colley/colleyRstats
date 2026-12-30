@@ -263,10 +263,10 @@ Because the reversal has already happened, a negative alpha means a real
 problem -- the items of that subscale do not point the same way -- rather than a
 forgotten flip. It warns when one appears.
 
-McDonald's omega (total) comes from an unrotated one-factor solution
-(`psych::fa()`), so it needs 'psych' but not 'GPArotation', and -- unlike
-`psych::omega()` -- does not flip negatively loading items, which would hide
-the very reversal error a negative alpha exposes. For two-item scales, such as
+McDonald's omega (total) is the reliability of the item sum in a one-factor
+model, estimated by maximum likelihood. Unlike `psych::omega()`, it does not flip
+negatively loading items, which would hide the very reversal error a negative
+alpha exposes. For two-item scales, such as
 SUS Learnability, omega is not identified and alpha understates reliability
 whenever the two item variances differ; `spearman_brown` gives the coefficient
 Eisinga, te Grotenhuis and Pelzer (2013) recommend instead. The `note` column

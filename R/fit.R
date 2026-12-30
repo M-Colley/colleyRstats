@@ -262,6 +262,441 @@
 }
 
 
+# Internal: the random-slope terms of a design as term labels ("A", "B",
+# "A:B") plus the term matrix, for stepwise reduction. The interaction slope
+# terms are present only when the design supports them and the fixed part has
+# the interaction.
+.re_slope_terms <- function(slopes, slope_interaction, interaction) {
+  if (length(slopes) == 0L) {
+    return(NULL)
+  }
+  sep <- if (isTRUE(slope_interaction) && isTRUE(interaction) && length(slopes) > 1L) " * " else " + "
+  stats::terms(stats::as.formula(paste("~", paste(.bt(slopes), collapse = sep))))
+}
+
+
+# Internal: the random-effect formula term for a set of slope term labels.
+.re_term_string <- function(labels, cluster, correlated = TRUE) {
+  paste0(
+    "(1", if (length(labels)) paste0(" + ", paste(labels, collapse = " + ")) else "",
+    if (correlated) " | " else " || ", .bt(cluster), ")"
+  )
+}
+
+
+# Internal: did an lme4 fit converge (no optimizer warning, optimizer code 0)?
+.merMod_converged <- function(m) {
+  length(unlist(m@optinfo$conv$lme4$messages)) == 0L && isTRUE(m@optinfo$conv$opt == 0)
+}
+
+
+# Internal: mean variance of each slope term, from the variance components of
+# a fitted mixed model, matched to the columns of the slope design matrix by
+# position (the intercept comes first in a lme4 fit, with or without `||`).
+# NULL when the components cannot be matched.
+.re_term_variances <- function(model, tt, data) {
+  vc <- tryCatch(as.data.frame(lme4::VarCorr(model)), error = function(e) NULL)
+  if (is.null(vc)) {
+    return(NULL)
+  }
+  v <- vc$vcov[vc$grp != "Residual" & is.na(vc$var2)][-1L]
+  mm <- stats::model.matrix(tt, data)
+  assign <- attr(mm, "assign")
+  assign <- assign[assign > 0L]
+  if (length(v) != length(assign)) {
+    return(NULL)
+  }
+  stats::setNames(
+    vapply(seq_along(attr(tt, "term.labels")), function(j) mean(v[assign == j]), numeric(1)),
+    attr(tt, "term.labels")
+  )
+}
+
+
+# Internal: fit a (generalized) linear mixed model with a stepwise random-effects
+# reduction instead of the all-or-nothing candidate list. The full structure is
+# fitted first; a convergence failure first earns the optimizers of
+# lme4::allFit(); a singular fit is replaced by the uncorrelated model
+# (afex::lmer_alt() / afex::mixed() with `expand_re = TRUE`, which expands
+# factors so that `||` removes the correlations between their dummy columns);
+# if that is singular too, the random slope term with the smallest variance is
+# removed (terms contained in a retained interaction term are kept, to respect
+# marginality) and the procedure repeats, one term at a time. The by-cluster
+# random intercept is never removed (Bates et al., 2015; Matuschek et al.,
+# 2017). Returns what .fit_mixed() returns plus `steps` (one row per fit) and
+# the call string of the final model.
+.fit_mixed_stepwise <- function(fun, fun_chr, outcome, predictors, cluster, data,
+                                slopes, slope_interaction, interaction = TRUE,
+                                extra = list(), extra_str = NULL, retry_control = NULL,
+                                full_term = NULL) {
+  conv_bad <- function(w) any(grepl(.conv_pattern, w, ignore.case = TRUE))
+  glmer <- !is.null(extra$family)
+  tt <- .re_slope_terms(slopes, slope_interaction, interaction)
+  labels <- if (is.null(tt)) character(0) else attr(tt, "term.labels")
+  fac <- if (is.null(tt)) NULL else attr(tt, "factors")
+  steps <- list()
+  record <- function(step, fml_txt, fit) {
+    steps[[length(steps) + 1L]] <<- data.frame(
+      step = step, formula = fml_txt,
+      singular = if (is.null(fit$model)) NA else fit$singular,
+      converged = if (is.null(fit$model)) NA else fit$converged,
+      stringsAsFactors = FALSE
+    )
+  }
+  fixed_txt <- function() paste(deparse(.fit_formula(outcome, predictors, NULL, interaction), width.cutoff = 500L), collapse = " ")
+
+  try_fit <- function(S, correlated) {
+    re <- if (correlated && !is.null(full_term) && identical(S, labels)) {
+      full_term
+    } else {
+      .re_term_string(S, cluster, correlated)
+    }
+    fml <- .fit_formula(outcome, predictors, cluster, interaction, random = re)
+    fml_txt <- paste(deparse(fml, width.cutoff = 500L), collapse = " ")
+    used_fun <- fun_chr
+    call_str <- .call_string(fun_chr, fml, extra_str)
+    res <- tryCatch(
+      {
+        if (correlated) {
+          r <- do.call(.fit_eval, c(list(fun, fml, data), extra))
+          if (conv_bad(r$warnings) && !is.null(retry_control)) {
+            retry <- tryCatch(
+              do.call(.fit_eval, c(list(fun, fml, data), extra, list(control = retry_control))),
+              error = function(e) NULL
+            )
+            if (!is.null(retry) && !conv_bad(retry$warnings)) r <- retry
+          }
+          r
+        } else if (glmer) {
+          used_fun <- "afex::mixed"
+          call_str <- .call_string(
+            "afex::mixed", fml,
+            c(extra_str, "expand_re = TRUE", "method = \"LRT\"", "return = \"merMod\"")
+          )
+          do.call(.fit_eval, c(
+            list(quote(afex::mixed), fml, data), extra,
+            list(expand_re = TRUE, method = "LRT", return = "merMod")
+          ))
+        } else {
+          used_fun <- "afex::lmer_alt"
+          call_str <- .call_string("afex::lmer_alt", fml, "expand_re = TRUE")
+          .fit_eval(quote(afex::lmer_alt), fml, data, expand_re = TRUE)
+        }
+      },
+      error = function(e) list(error = conditionMessage(e))
+    )
+    res$random <- re
+    res$formula_txt <- fml_txt
+    res$fun <- used_fun
+    res$call_str <- call_str
+    res$optimizer <- NULL
+    if (is.null(res$error)) {
+      res$converged <- !conv_bad(res$warnings)
+      res$singular <- isTRUE(tryCatch(.is_singular_fit(res$model), error = function(e) FALSE))
+      if (!res$converged && inherits(res$model, "merMod")) {
+        ff <- tryCatch(
+          suppressWarnings(suppressMessages(lme4::allFit(res$model, verbose = FALSE))),
+          error = function(e) NULL
+        )
+        ok <- Filter(function(m) inherits(m, "merMod") && .merMod_converged(m), as.list(ff))
+        if (length(ok) > 0L) {
+          sing <- vapply(ok, function(m) isTRUE(tryCatch(.is_singular_fit(m), error = function(e) FALSE)), logical(1))
+          pick <- if (any(!sing)) which(!sing)[[1L]] else 1L
+          res$model <- ok[[pick]]
+          res$optimizer <- names(ok)[[pick]]
+          res$warnings <- character(0)
+          res$converged <- TRUE
+          res$singular <- sing[[pick]]
+        }
+      }
+    }
+    res
+  }
+  fit_ok <- function(f) is.null(f$error) && isTRUE(f$converged) && !isTRUE(f$singular)
+  step_label <- function(base, f) {
+    if (!is.null(f$optimizer)) paste0(base, " (after allFit: ", f$optimizer, ")") else base
+  }
+
+  S <- labels
+  first_label <- "full model"
+  attempts <- list()
+  final <- NULL
+  repeat {
+    fc <- try_fit(S, TRUE)
+    record(step_label(first_label, fc), if (is.null(fc$error)) fc$formula_txt else paste(fixed_txt(), "+", fc$random), fc)
+    attempts[[length(attempts) + 1L]] <- fc
+    if (fit_ok(fc)) {
+      final <- fc
+      break
+    }
+    fu <- NULL
+    if (length(S) > 0L && requireNamespace("afex", quietly = TRUE)) {
+      fu <- try_fit(S, FALSE)
+      record(step_label(paste0(first_label, ", uncorrelated"), fu),
+        if (is.null(fu$error)) fu$formula_txt else paste(fixed_txt(), "+", fu$random), fu)
+      attempts[[length(attempts) + 1L]] <- fu
+      if (fit_ok(fu)) {
+        final <- fu
+        break
+      }
+    }
+    if (length(S) == 0L) {
+      break
+    }
+    # Remove the highest-order slope term with the smallest variance.
+    removable <- S[vapply(S, function(t) {
+      !any(vapply(setdiff(S, t), function(o) all(fac[, t] <= fac[, o]), logical(1)))
+    }, logical(1))]
+    src <- if (!is.null(fu) && is.null(fu$error)) fu$model else if (is.null(fc$error)) fc$model else NULL
+    vars <- if (!is.null(src)) {
+      tryCatch(.re_term_variances(src, stats::terms(stats::as.formula(paste("~", paste(S, collapse = " + ")))), data),
+        error = function(e) NULL)
+    } else {
+      NULL
+    }
+    drop <- if (!is.null(vars)) {
+      cand <- vars[removable]
+      names(cand)[[length(cand) - which.min(rev(cand)) + 1L]]
+    } else {
+      removable[[length(removable)]]
+    }
+    first_label <- paste0(
+      "removed slope ", drop,
+      if (!is.null(vars)) paste0(" (variance ", .fmt_num(vars[[drop]], 3), ")") else ""
+    )
+    S <- setdiff(S, drop)
+  }
+
+  ok <- Filter(function(a) is.null(a$error), attempts)
+  if (length(ok) == 0L) {
+    stop(attempts[[length(attempts)]]$error, call. = FALSE)
+  }
+  # No clean fit: keep the last converged one, else the last that was estimated.
+  if (is.null(final)) {
+    conv <- Filter(function(a) isTRUE(a$converged), ok)
+    final <- if (length(conv) > 0L) conv[[length(conv)]] else ok[[length(ok)]]
+  }
+  first <- attempts[[1L]]
+  final$dropped <- if (identical(final$random, first$random)) {
+    NULL
+  } else if (!is.null(first$error)) {
+    "not estimable"
+  } else if (isTRUE(first$singular)) {
+    "singular (a variance component was estimated at zero or a correlation at +/-1)"
+  } else {
+    "not converged"
+  }
+  final$steps <- do.call(rbind, steps)
+  final
+}
+
+
+# Internal: likelihood-ratio omnibus tests for a generalized linear mixed model
+# (Type III, afex::mixed(method = "LRT"), sum-to-zero contrasts) or a cumulative
+# link mixed model (Type II: for each term, the model with all terms that do not
+# contain it against that model plus the term, refitted with ordinal::clmm and
+# compared with anova()). Same table shape as .omnibus_table(); the random
+# structure is the one of the fitted model. `method` is "LRT" (Type III) or
+# "LRT-II".
+.omnibus_lrt <- function(fit, rec, data, interaction = TRUE) {
+  outcome <- rec$outcome
+  predictors <- rec$predictors
+  cluster <- rec$cluster
+  re <- fit$random
+  if (is.null(re) || length(predictors) == 0L) {
+    stop("the model has no fixed terms or no random-effects structure to refit", call. = FALSE)
+  }
+  empty <- data.frame(term = character(0), df1 = numeric(0), df2 = numeric(0),
+                      statistic = numeric(0), stat_name = character(0), p = numeric(0),
+                      method = character(0), stringsAsFactors = FALSE)
+  if (identical(fit$engine, "glmer")) {
+    .fit_need("afex", "likelihood-ratio tests of a generalized linear mixed model")
+    binary <- identical(rec$outcome_type, "binary")
+    fml <- .fit_formula(outcome, predictors, cluster, interaction, random = re)
+    r <- .fit_eval(quote(afex::mixed), fml, data,
+      family = if (binary) quote(stats::binomial()) else quote(stats::poisson()),
+      method = "LRT", type = 3, expand_re = grepl("||", re, fixed = TRUE), progress = FALSE
+    )
+    a <- as.data.frame(stats::anova(r$model))
+    return(data.frame(
+      term = gsub("`", "", rownames(a)), df1 = a[["Chi Df"]], df2 = NA_real_,
+      statistic = a[["Chisq"]], stat_name = "chisq", p = a[["Pr(>Chisq)"]],
+      method = "LRT", stringsAsFactors = FALSE
+    ))
+  }
+  if (identical(fit$engine, "clmm")) {
+    .fit_need("ordinal", "likelihood-ratio tests of a cumulative link mixed model")
+    tt <- stats::terms(stats::as.formula(paste(
+      "~", paste(.bt(predictors), collapse = if (interaction) " * " else " + ")
+    )))
+    labs <- attr(tt, "term.labels")
+    fac <- attr(tt, "factors")
+    fit_terms <- function(keep) {
+      rhs <- if (length(keep)) paste(keep, collapse = " + ") else "1"
+      f <- stats::as.formula(paste(.bt(outcome), "~", rhs, "+", re))
+      .fit_eval(quote(ordinal::clmm), f, data)$model
+    }
+    rows <- lapply(labs, function(t) {
+      contains <- vapply(labs, function(o) all(fac[, t] <= fac[, o]), logical(1))
+      base <- labs[!contains]
+      # The likelihood-ratio statistic that anova.clmm() reports; anova() itself
+      # re-evaluates the model calls and fails on models fitted inside a function.
+      l0 <- stats::logLik(fit_terms(base))
+      l1 <- stats::logLik(fit_terms(c(base, t)))
+      stat <- 2 * (as.numeric(l1) - as.numeric(l0))
+      df <- attr(l1, "df") - attr(l0, "df")
+      data.frame(
+        term = gsub("`", "", t), df1 = df, df2 = NA_real_,
+        statistic = stat, stat_name = "chisq",
+        p = stats::pchisq(stat, df, lower.tail = FALSE),
+        method = "LRT-II", stringsAsFactors = FALSE
+      )
+    })
+    return(do.call(rbind, c(list(empty), rows)))
+  }
+  stop("likelihood-ratio omnibus tests are implemented for glmer and clmm fits", call. = FALSE)
+}
+
+
+# Internal: validate `equivalence_bounds` and return c(lower, upper) or NULL.
+.check_equivalence_bounds <- function(b) {
+  if (is.null(b)) return(NULL)
+  if (!is.numeric(b) || anyNA(b) || !all(is.finite(b)) || !length(b) %in% 1:2) {
+    stop("`equivalence_bounds` must be NULL, one positive number, or c(lower, upper).", call. = FALSE)
+  }
+  if (length(b) == 1L) {
+    if (b <= 0) stop("A single equivalence bound must be positive (it means +/- delta).", call. = FALSE)
+    return(c(-b, b))
+  }
+  if (b[[1]] >= b[[2]]) stop("`equivalence_bounds` must satisfy lower < upper.", call. = FALSE)
+  b
+}
+
+.eq_bounds_txt <- function(b) {
+  if (isTRUE(all.equal(b[[1]], -b[[2]]))) paste0("+/-", .fmt_num(b[[2]])) else paste0("[", .fmt_num(b[[1]]), ", ", .fmt_num(b[[2]]), "]")
+}
+
+# Internal: equivalence bounds are in raw outcome units, so they need a
+# continuous outcome analysed on that scale.
+.check_equivalence_supported <- function(fit, rec, b) {
+  ok_engines <- c("lm", "lmer", "afex", "afex_rm", "anova3", "lm_hc3", "aov", "htest")
+  if (!identical(rec$outcome_type, "continuous") || !fit$engine %in% ok_engines ||
+      identical(fit$fun, "stats::kruskal.test")) {
+    stop(
+      "`equivalence_bounds` are in raw outcome units and are supported for continuous outcomes ",
+      "analysed with linear models, Welch's test or the Wilcoxon test, not for the ", rec$recommendation,
+      ". Use selection = \"prespecified\" (the default) for a continuous outcome.",
+      call. = FALSE
+    )
+  }
+  asym <- !isTRUE(all.equal(b[[1]], -b[[2]]))
+  if (asym && !identical(fit$engine, "htest")) {
+    stop(
+      "emmeans::test(side = \"equivalence\") accepts one symmetric delta only; asymmetric ",
+      "`equivalence_bounds` are supported for two-group Welch and Wilcoxon routes (TOSTER).",
+      call. = FALSE
+    )
+  }
+  invisible(TRUE)
+}
+
+# Internal: TOST for each emmeans contrast family, with the contrasts' adjustment.
+.equivalence_emmeans <- function(cgrids, b, adjust) {
+  rows <- lapply(names(cgrids), function(key) {
+    tt <- as.data.frame(emmeans::test(cgrids[[key]], delta = b[[2]], side = "equivalence", adjust = adjust))
+    by <- setdiff(names(tt), c("contrast", "estimate", "SE", "df", "delta", "t.ratio", "z.ratio", "p.value"))
+    data.frame(
+      term = key, by = if (length(by)) apply(tt[by], 1, function(r) paste0(by, " = ", trimws(r), collapse = ", ")) else NA_character_,
+      contrast = as.character(tt$contrast), estimate = tt$estimate, SE = tt$SE, df = tt$df,
+      lower = b[[1]], upper = b[[2]], p.value = tt$p.value, adjust = adjust,
+      method = "emmeans TOST", stringsAsFactors = FALSE
+    )
+  })
+  out <- do.call(rbind, rows)
+  rownames(out) <- NULL
+  out
+}
+
+# Internal: TOSTER for a two-group Welch (t_TOST) or Wilcoxon (wilcox_TOST) route.
+.equivalence_toster <- function(fit, rec, data, b, alpha) {
+  rlang::check_installed("TOSTER", reason = "to test equivalence for a two-group comparison.")
+  pred <- rec$predictors[[1]]
+  d <- data[stats::complete.cases(data[c(rec$outcome, pred)]), , drop = FALSE]
+  d[[pred]] <- droplevels(as.factor(d[[pred]]))
+  if (nlevels(d[[pred]]) != 2L) return(NULL)
+  f <- stats::as.formula(paste(.bt(rec$outcome), "~", .bt(pred)))
+  wil <- identical(fit$fun, "stats::wilcox.test")
+  res <- if (wil) {
+    TOSTER::wilcox_TOST(f, data = d, eqb = b, alpha = alpha)
+  } else {
+    TOSTER::t_TOST(f, data = d, eqb = b, var.equal = FALSE, paired = FALSE, alpha = alpha)
+  }
+  tt <- res$TOST
+  lv <- levels(d[[pred]])
+  data.frame(
+    term = pred, by = NA_character_, contrast = paste(lv[[1]], "-", lv[[2]]),
+    estimate = unname(res$effsize$estimate[[1]]), SE = if ("SE" %in% names(tt)) tt$SE[[1]] else NA_real_,
+    df = if ("df" %in% names(tt)) tt$df[[1]] else NA_real_,
+    lower = b[[1]], upper = b[[2]], p.value = max(tt$p.value[-1]), adjust = "none",
+    method = if (wil) "TOSTER::wilcox_TOST" else "TOSTER::t_TOST (Welch)", stringsAsFactors = FALSE
+  )
+}
+
+# Internal: one sentence per non-significant contrast (or per equivalence row
+# when there is no contrast table) stating whether equivalence was shown.
+.equivalence_sentences <- function(eq, con, outcome, alpha, b) {
+  nonsig <- rep(TRUE, nrow(eq))
+  if (!is.null(con) && !is.null(con$note)) {
+    nonsig <- vapply(seq_len(nrow(eq)), function(i) {
+      j <- which(con$term == eq$term[[i]] & con$contrast == eq$contrast[[i]] &
+        ((is.na(con$by) & is.na(eq$by[[i]])) | (!is.na(con$by) & con$by %in% eq$by[[i]])))
+      length(j) == 0L || is.na(con$note[[j[[1]]]]) && con$p.value[[j[[1]]]] >= alpha
+    }, logical(1))
+  } else if (!is.null(con)) {
+    nonsig <- vapply(seq_len(nrow(eq)), function(i) {
+      j <- which(con$term == eq$term[[i]] & con$contrast == eq$contrast[[i]])
+      length(j) == 0L || con$p.value[[j[[1]]]] >= alpha
+    }, logical(1))
+  }
+  eq <- eq[nonsig, , drop = FALSE]
+  if (nrow(eq) == 0L) return(character(0))
+  vapply(seq_len(nrow(eq)), function(i) {
+    r <- eq[i, ]
+    lv <- strsplit(r$contrast, " - ", fixed = TRUE)[[1]]
+    contrast <- if (length(lv) == 2L) {
+      paste0("\\textit{", latex_escape(lv[[1]]), "} vs.\\ \\textit{", latex_escape(lv[[2]]), "}")
+    } else {
+      paste0("\\textit{", latex_escape(r$contrast), "}")
+    }
+    padj <- if (.adjustment_is_none(r$adjust)) c("p", "pminor") else c("padj", "padjminor")
+    paste0(
+      "An equivalence test (TOST, bounds ", .eq_bounds_txt(c(r$lower, r$upper)), " in the units of ",
+      latex_escape(outcome), ") of the contrast ", contrast,
+      if (!is.na(r$by)) paste0(" (at ", latex_escape(r$by), ")") else "",
+      if (!is.na(r$p.value) && r$p.value < alpha) " showed equivalence" else " did not show equivalence",
+      " (", .fmt_p_macro(r$p.value, padj[[1]], padj[[2]]),
+      if (.adjustment_is_none(r$adjust)) "" else paste0(", ", .adjust_label(r$adjust), "-adjusted"), ")."
+    )
+  }, character(1))
+}
+
+
+# Internal: the methods sentence for the steps of a stepwise random-effects
+# reduction.
+.re_steps_text <- function(steps) {
+  status <- ifelse(is.na(steps$converged), "could not be estimated",
+    ifelse(!steps$converged, "did not converge",
+      ifelse(steps$singular, "was singular", "converged without a singular fit")
+    )
+  )
+  term <- sub("^.*\\+ (\\(.*\\))$", "\\1", gsub("`", "", steps$formula))
+  paste0(
+    "The random-effects structure was reduced stepwise (Bates et al., 2015; Matuschek et al., 2017): ",
+    paste0(steps$step, ", `", term, "` ", status, collapse = "; "), "."
+  )
+}
+
+
 # Internal: the call that was run, as a string with the data argument shown as
 # `your_data`, e.g. "stats::glm(hit ~ cond, family = binomial, data = your_data)".
 .call_string <- function(fun, formula, extra = NULL) {
@@ -327,11 +762,130 @@
     rep(NA_real_, nrow(tab))
   }
   keep <- !(terms %in% c("(Intercept)", "Residuals")) & !is.na(tab[["Pr(>F)"]])
-  data.frame(
+  out <- data.frame(
     term = gsub("`", "", terms[keep]), df1 = tab[[df1col]][keep], df2 = df2[keep],
     statistic = tab[[fcol]][keep], stat_name = "F", p = tab[["Pr(>F)"]][keep],
     method = "F", stringsAsFactors = FALSE
   )
+  out
+}
+
+
+# Internal: check the proportional-odds assumption of a cumulative link model.
+# For a CLMM the fixed-effects counterpart (ordinal::clm, same fixed part and
+# data) is fitted, because ordinal::nominal_test() and scale_test() exist only
+# for clm. Returns list(note, violated, nominal, scale); NULL when the check
+# cannot be run.
+.po_check <- function(data, outcome, predictors, interaction, alpha = 0.05) {
+  if (!requireNamespace("ordinal", quietly = TRUE) || length(predictors) == 0L) {
+    return(NULL)
+  }
+  fml <- .fit_formula(outcome, predictors, NULL, interaction = interaction)
+  # nominal_test()/scale_test() refit via update(), which re-evaluates the
+  # call: the data go into it as a value, not as a name that may not resolve.
+  m <- tryCatch(
+    suppressWarnings(do.call(ordinal::clm, list(formula = fml, data = data))),
+    error = function(e) NULL
+  )
+  if (is.null(m)) {
+    return(NULL)
+  }
+  grab <- function(fun) {
+    tab <- tryCatch(suppressWarnings(as.data.frame(fun(m))), error = function(e) NULL)
+    if (is.null(tab)) {
+      return(NULL)
+    }
+    tab <- tab[!rownames(tab) %in% "<none>" & !is.na(tab[["Pr(>Chi)"]]), , drop = FALSE]
+    if (nrow(tab) == 0L) NULL else tab
+  }
+  nom <- grab(ordinal::nominal_test)
+  sca <- grab(ordinal::scale_test)
+  if (is.null(nom) && is.null(sca)) {
+    return(NULL)
+  }
+  bad <- function(tab) if (is.null(tab)) character(0) else rownames(tab)[tab[["Pr(>Chi)"]] < alpha]
+  nom_bad <- bad(nom)
+  sca_bad <- bad(sca)
+  pmin_txt <- function(tab) if (is.null(tab)) "NA" else format.pval(min(tab[["Pr(>Chi)"]]), digits = 2, eps = 0.001)
+  note <- paste0(
+    "The proportional-odds assumption was checked on the fixed-effects cumulative link model ",
+    "(`ordinal::nominal_test` for nominal effects, `ordinal::scale_test` for scale effects): "
+  )
+  note <- if (length(nom_bad) + length(sca_bad) == 0L) {
+    paste0(
+      note, "no term showed evidence of non-proportional odds or of scale effects (smallest p = ",
+      pmin_txt(nom), " and ", pmin_txt(sca), ")."
+    )
+  } else {
+    paste0(
+      note,
+      if (length(nom_bad)) {
+        paste0("evidence of non-proportional odds for ", paste0("`", nom_bad, "`", collapse = ", "), " (p < ", alpha, "). ")
+      } else {
+        ""
+      },
+      if (length(sca_bad)) {
+        paste0("evidence of scale effects for ", paste0("`", sca_bad, "`", collapse = ", "), " (p < ", alpha, "). ")
+      } else {
+        ""
+      },
+      "The proportional-odds model may misdescribe these data; consider a partial proportional-odds ",
+      "model (`ordinal::clm(..., nominal = ~ ", if (length(nom_bad)) nom_bad[[1]] else predictors[[1]],
+      ")`) or a rank-based repeated-measures analysis (nparLD)."
+    )
+  }
+  list(note = note, violated = length(nom_bad) + length(sca_bad) > 0L, nominal = nom, scale = sca)
+}
+
+
+# Internal: validate a significance level.
+.check_alpha <- function(alpha) {
+  if (!is.numeric(alpha) || length(alpha) != 1L || is.na(alpha) || alpha <= 0 || alpha >= 1) {
+    stop("`alpha` must be a single number between 0 and 1.", call. = FALSE)
+  }
+  invisible(alpha)
+}
+
+
+# Internal: label the test method of an omnibus table (NULL passes through).
+.tag_method <- function(omni, method) {
+  if (!is.null(omni)) omni$method <- method
+  omni
+}
+
+
+# Internal: generalized eta squared with a two-sided 95% CI for the terms of an
+# afex ANOVA with within-subject factors (columns ges, ges_low, ges_high for
+# `.omnibus_sentences()`); `omni` is returned unchanged for any other model.
+.add_ges <- function(omni, model) {
+  if (is.null(omni) || !inherits(model, "afex_aov") || length(attr(model, "within")) == 0L) {
+    return(omni)
+  }
+  es <- tryCatch(
+    as.data.frame(effectsize::eta_squared(model, generalized = TRUE, alternative = "two.sided")),
+    error = function(e) NULL
+  )
+  if (is.null(es) || !"Eta2_generalized" %in% names(es)) {
+    return(omni)
+  }
+  i <- match(omni$term, gsub("`", "", es$Parameter))
+  omni$ges <- es$Eta2_generalized[i]
+  omni$ges_low <- es$CI_low[i]
+  omni$ges_high <- es$CI_high[i]
+  omni
+}
+
+
+# Internal: ", $label$ = est, 95\% CI: [low, high]" for an effect size.
+.es_clause <- function(label, est, low = NA_real_, high = NA_real_) {
+  if (length(est) != 1L || is.na(est)) {
+    return("")
+  }
+  out <- paste0(", $", label, "$ = ", .fmt_bounded(est))
+  if (!anyNA(c(low, high))) {
+    out <- paste0(out, ", 95\\% CI: [", .fmt_bounded(low), ", ", .fmt_bounded(high), "]")
+  }
+  out
 }
 
 
@@ -350,7 +904,7 @@
 }
 
 
-.htest_sentence <- function(model, outcome, predictors) {
+.htest_sentence <- function(model, outcome, predictors, data = NULL, alpha = 0.05) {
   tab <- .htest_rows(model, predictors)
   test <- if (identical(tab$stat_name, "F")) {
     "Welch's test"
@@ -368,8 +922,45 @@
   }
   paste0(
     test, " of ", latex_escape(outcome), " across ", latex_escape(predictors[[1L]]),
-    if (is.na(tab$p)) " could not be assessed" else if (tab$p < 0.05) " was significant" else " was not significant",
-    " (", stat, ", ", if (is.na(tab$p)) "$p$ = NA" else .fmt_p_macro(tab$p), ")."
+    if (is.na(tab$p)) " could not be assessed" else if (tab$p < alpha) " was significant" else " was not significant",
+    " (", stat, ", ", if (is.na(tab$p)) "$p$ = NA" else .fmt_p_macro(tab$p),
+    .htest_effect_size(tab, outcome, predictors, data), ")."
+  )
+}
+
+
+# Internal: effect size clause of a classical test, with a two-sided 95% CI:
+# omega squared from the Welch F (approximate), rank epsilon squared
+# (Kruskal-Wallis; the CI is a percentile bootstrap, seeded here) and the
+# rank-biserial correlation (Wilcoxon).
+.htest_effect_size <- function(tab, outcome, predictors, data) {
+  tryCatch(
+    {
+      if (identical(tab$stat_name, "F")) {
+        es <- as.data.frame(effectsize::F_to_omega2(
+          tab$statistic, tab$df1, tab$df2, ci = 0.95, alternative = "two.sided"
+        ))
+        return(sub(", \\$", ", approximate $", .es_clause(
+          "\\omega_{p}^{2}", es$Omega2_partial, es$CI_low, es$CI_high
+        )))
+      }
+      if (is.null(data)) {
+        return("")
+      }
+      d <- data.frame(y = data[[outcome]], g = droplevels(as.factor(data[[predictors[[1L]]]])))
+      d <- d[stats::complete.cases(d), , drop = FALSE]
+      if (identical(tab$stat_name, "chisq")) {
+        run <- function() {
+          effectsize::rank_epsilon_squared(y ~ g, data = d, ci = 0.95, alternative = "two.sided", verbose = FALSE)
+        }
+        es <- as.data.frame(if (requireNamespace("withr", quietly = TRUE)) withr::with_seed(1L, run()) else run())
+        .es_clause("\\epsilon^{2}_{ordinal}", es$rank_epsilon_squared, es$CI_low, es$CI_high)
+      } else {
+        es <- as.data.frame(effectsize::rank_biserial(y ~ g, data = d, ci = 0.95, verbose = FALSE))
+        .es_clause("r_{rb}", es$r_rank_biserial, es$CI_low, es$CI_high)
+      }
+    },
+    error = function(e) ""
   )
 }
 
@@ -378,7 +969,13 @@
 # plus the engine that produced it, the function actually called, the call as
 # a string, and -- for mixed models -- the random-effects structure that was
 # kept and why a richer one was dropped.
-.fit_dispatch <- function(rec, data, interaction = TRUE, verbose = TRUE) {
+# Internal: ARTool's alignment check (summary.art() prints and checks).
+.art_alignment_check <- function(model) {
+  utils::capture.output(summary(model))
+  invisible(NULL)
+}
+
+.fit_dispatch <- function(rec, data, interaction = TRUE, verbose = TRUE, re_reduction = "stepwise") {
   outcome <- rec$outcome
   predictors <- rec$predictors
   cluster <- if (isTRUE(rec$clustered)) rec$cluster else NULL
@@ -395,18 +992,32 @@
   result <- function(model, engine, reporter, fun, call_str, report_object = NULL,
                      anova = NULL, random = NULL, dropped = NULL, singular = FALSE,
                      converged = NULL, warnings = character(0), messages = character(0),
-                     name_map = NULL) {
-    list(
+                     name_map = NULL, notes = character(0), art_error = NULL, re_steps = NULL,
+                     rm_within = NULL, con_model = NULL) {
+    list(art_error = art_error, re_steps = re_steps, rm_within = rm_within, con_model = con_model,
       model = model, engine = engine, reporter = reporter, fun = fun,
       call_str = call_str, report_object = report_object, anova = anova,
       random = random, dropped = dropped, singular = singular,
       converged = if (is.null(converged)) .fit_converged(model, warnings) else converged,
       warnings = warnings, messages = messages,
-      name_map = name_map
+      name_map = name_map, notes = notes
     )
   }
   mixed <- function(fun_chr, fun, extra = list(), extra_str = NULL, engine, reporter,
                     retry_control = NULL) {
+    if (identical(re_reduction, "stepwise") && engine %in% c("lmer", "glmer")) {
+      r <- .fit_mixed_stepwise(fun, fun_chr, outcome, predictors, cluster, data,
+        slopes = rec$random$slopes, slope_interaction = isTRUE(rec$random$slope_interaction),
+        interaction = interaction, extra = extra, extra_str = extra_str,
+        retry_control = retry_control, full_term = candidates[[1L]]
+      )
+      return(result(
+        r$model, engine, reporter, r$fun, r$call_str,
+        random = r$random, dropped = r$dropped, singular = r$singular,
+        converged = r$converged, warnings = r$warnings, messages = r$messages,
+        re_steps = r$steps
+      ))
+    }
     r <- .fit_mixed(fun, outcome, predictors, cluster, candidates, data,
       interaction = interaction, extra = extra, retry_control = retry_control
     )
@@ -542,8 +1153,30 @@
       }
       sr <- .safe_rename(data, c(outcome, predictors, cluster))
       m <- sr$map
-      fml <- .fit_formula(m[[outcome]], unname(m[predictors]), if (!is.null(cluster)) m[[cluster]] else NULL)
+      # Complete repeated-measures design, one value per participant and cell:
+      # a separate error term per within effect (Error(id/(W1*W2))), as in a
+      # repeated-measures ANOVA, unless art_error = "mixed" asks for the 0.3.2
+      # random intercept.
+      strata <- !is.null(cluster) && isTRUE(rec$rm_design$complete) && !identical(rec$art_error, "mixed")
+      rm_w <- rec$rm_design$within
+      err_term <- if (strata) .rm_error_term(m[[cluster]], unname(m[rm_w]))
+      fml <- .fit_formula(m[[outcome]], unname(m[predictors]), if (!is.null(cluster)) m[[cluster]] else NULL,
+        random = err_term)
       r <- .fit_eval(quote(ARTool::art), fml, sr$data)
+      # Simple effects (ART-C contrasts of cells) come from the random-intercept
+      # ART model that ART-C was validated on (Elkin et al., 2021). On the
+      # Error() strata model, ARTool <= 0.11.2 returns invalid cell contrasts
+      # (the combined factor is fitted with the original error strata), and no
+      # version can estimate cell comparisons across between-subjects levels
+      # of a mixed design (emmeans' intra-block estimates of a factor spanning
+      # strata are wrong). For within-subjects designs a fixed ARTool gives the
+      # same estimates, t and df as this model, so nothing depends on the
+      # installed version. Main-effect contrasts use the strata model: each
+      # within effect is tested against its own error term, as in the omnibus.
+      con_model <- if (strata) {
+        .fit_eval(quote(ARTool::art),
+          .fit_formula(m[[outcome]], unname(m[predictors]), m[[cluster]]), sr$data)$model
+      }
       # report_art() reports an ANOVA table, not the art object -- its first act
       # is to look for a "Pr(>F)" column. Keep the art fit in $model (art.con()
       # needs it) and hand the reporter the table, labelled with the original
@@ -551,13 +1184,55 @@
       # anova() refits ARTool's per-effect models; their lme4 chatter is about
       # those internal aligned-rank fits, not the user's model.
       tab <- suppressMessages(stats::anova(r$model))
+      # ARTool's alignment check lives in summary.art(): it stops if the aligned
+      # responses do not sum to ~0 and warns if the F values of the effects not
+      # of interest are not ~0. Either means ART is not valid for this model.
+      chk <- tryCatch(
+        {
+          .art_alignment_check(r$model)
+          NULL
+        },
+        error = identity, warning = identity
+      )
+      art_notes <- character(0)
+      if (inherits(chk, "error")) {
+        stop(
+          "ARTool's alignment check failed, so the aligned rank transform is not valid ",
+          "for this model: ", conditionMessage(chk),
+          call. = FALSE
+        )
+      }
+      if (inherits(chk, "warning")) {
+        art_notes <- paste0(
+          "ARTool's alignment check warned: ", conditionMessage(chk),
+          " The aligned rank transform may not be valid for this model."
+        )
+        r$warnings <- c(r$warnings, conditionMessage(chk))
+      } else {
+        art_notes <- paste0(
+          "ARTool's alignment check passed (aligned responses sum to approximately 0; ",
+          "F values of the effects not of interest are approximately 0)."
+        )
+      }
       if (sr$renamed && "Term" %in% names(tab)) tab$Term <- .unsafe_term(tab$Term, m)
+      if (strata) {
+        art_notes <- c(art_notes, paste0(
+          "The aligned rank transform used the error term `", gsub("`", "", .rm_error_term(cluster, rm_w)),
+          "`, a separate error stratum for each within-subject effect, as in a ",
+          "repeated-measures ANOVA."
+        ))
+      }
       result(
         r$model, "art", "report_art", "ARTool::art",
-        .call_string("ARTool::art", .fit_formula(outcome, predictors, cluster)),
+        .call_string("ARTool::art", .fit_formula(
+          outcome, predictors, cluster,
+          random = if (strata) .rm_error_term(cluster, rm_w)
+        )),
         report_object = tab, anova = .anova_rows(tab),
-        random = if (!is.null(cluster)) paste0("(1 | ", .bt(cluster), ")") else NULL,
-        warnings = r$warnings, messages = r$messages, name_map = m
+        random = if (!is.null(cluster) && !strata) paste0("(1 | ", .bt(cluster), ")") else NULL,
+        warnings = r$warnings, messages = r$messages, name_map = m,
+        notes = art_notes, art_error = if (strata) "strata" else if (!is.null(cluster)) "mixed" else NULL,
+        rm_within = if (strata) rm_w, con_model = con_model
       )
     },
     "nparLD::nparLD" = {
@@ -611,7 +1286,41 @@
       r$anova <- .anova_rows(summary(r$model)[[1]])
       r
     },
-    "afex::aov_car" = {
+    "afex::aov_car" = if (!is.null(cluster)) {
+      .fit_need("afex", "a repeated-measures ANOVA")
+      sr <- .safe_rename(data, c(outcome, predictors, cluster))
+      m <- sr$map
+      pr <- unname(m[predictors])
+      rm_w <- rec$rm_design$within
+      fml <- stats::as.formula(paste0(
+        .bt(m[[outcome]]), " ~ ", paste(.bt(pr), collapse = " * "),
+        " + ", .rm_error_term(m[[cluster]], unname(m[rm_w]))
+      ))
+      r <- .fit_eval(quote(afex::aov_car), fml, sr$data,
+        anova_table = list(correction = "GG", es = "ges"))
+      tab <- r$model$anova_table
+      omni <- .anova_rows(tab)
+      omni <- .add_ges(omni, r$model)
+      adj <- tryCatch(suppressWarnings(summary(r$model)$pval.adjustments), error = function(e) NULL)
+      omni$epsilon <- if (is.null(adj)) NA_real_ else unname(adj[match(omni$term, rownames(adj)), "GG eps"])
+      # Between-subjects terms of a mixed design are ordinary F tests (no epsilon).
+      omni$method <- ifelse(is.na(omni$epsilon), "F", "GG")
+      omni$term <- .unsafe_term(omni$term, m)
+      result(
+        r$model, "afex_rm", NA_character_, "afex::aov_car",
+        paste0(
+          "afex::aov_car(", .bt(outcome), " ~ ", paste(.bt(predictors), collapse = " * "),
+          " + ", .rm_error_term(cluster, rm_w),
+          ", data = your_data, anova_table = list(correction = \"GG\", es = \"ges\"))"
+        ),
+        report_object = tab, anova = omni,
+        warnings = r$warnings, messages = r$messages, name_map = m, rm_within = rm_w,
+        notes = paste0(
+          "Degrees of freedom are Greenhouse-Geisser corrected (the epsilon is reported with each ",
+          "test) and the effect size is generalized eta squared (Olejnik & Algina, 2003)."
+        )
+      )
+    } else {
       # Type III sums of squares with sum-to-zero contrasts: in an unbalanced
       # factorial design the sequential (Type I) tests of stats::aov() depend on
       # the order in which the predictors are listed.
@@ -630,7 +1339,8 @@
             "afex::aov_car(", .bt(outcome), " ~ ", fixed,
             " + Error(row_id), data = your_data)"
           ),
-          report_object = r$model$anova_table, anova = .anova_rows(r$model$anova_table),
+          report_object = r$model$anova_table,
+          anova = .add_ges(.anova_rows(r$model$anova_table), r$model),
           warnings = r$warnings, messages = r$messages
         )
       } else {
@@ -664,7 +1374,7 @@
             "contrasts = list(", paste0(.bt(cat_preds), " = \"contr.sum\"", collapse = ", "), ")"
           )), ", type = 3, white.adjust = \"hc3\")"
         ),
-        report_object = tab, anova = .anova_rows(tab),
+        report_object = tab, anova = .tag_method(.anova_rows(tab), "HC3"),
         warnings = r$warnings, messages = r$messages
       )
     },
@@ -827,14 +1537,17 @@
     m <- fit$name_map
     if (!length(by)) {
       con <- ARTool::art.con(fit$model, unname(m[[f]]), adjust = adjust)
-      return(list(grid = con, table = .std_contrasts(as.data.frame(con), term, NULL, adjust)))
+      tab <- .std_contrasts(as.data.frame(con), term, NULL, adjust)
+      tab$scale <- "aligned ranks"
+      return(list(grid = con, table = tab))
     }
     # ART-C has no `by`: compare the cells of the interaction term and keep the
     # pairs that share the levels of `by`, adjusting within each of its levels.
     vars <- order[order %in% c(f, by)]
-    con <- ARTool::art.con(fit$model, paste(unname(m[vars]), collapse = ":"), adjust = "none")
+    mod <- if (!is.null(fit$con_model)) fit$con_model else fit$model
+    con <- ARTool::art.con(mod, paste(unname(m[vars]), collapse = ":"), adjust = "none")
     s <- as.data.frame(con)
-    lv <- .art_con_cell_pairs(con, fit$model$data, unname(m[vars]))
+    lv <- .art_con_cell_pairs(con, mod$data, unname(m[vars]))
     fi <- match(f, vars)
     bi <- match(by, vars)
     keep <- vapply(lv, function(z) {
@@ -846,18 +1559,42 @@
     s$contrast <- vapply(lv, function(z) paste(z[[1]][fi], "-", z[[2]][fi]), character(1))
     method <- if (adjust %in% stats::p.adjust.methods) adjust else "holm"
     s$p.value <- stats::ave(s$p.value, s$.by, FUN = function(p) stats::p.adjust(p, method = method))
-    return(list(grid = con, table = .std_contrasts(s, term, by, method)))
+    tab <- .std_contrasts(s, term, by, method)
+    tab$scale <- "aligned ranks"
+    return(list(grid = con, table = tab))
   }
 
   args <- list(fit$model, specs = f)
   if (length(by)) args$by <- by
   if (identical(fit$engine, "lm_hc3")) args$vcov. <- car::hccm(fit$model, type = "hc3")
-  em <- suppressMessages(do.call(emmeans::emmeans, args))
+  if (identical(fit$engine, "afex_rm")) {
+    # A separate error term per contrast: no sphericity assumption.
+    args$model <- "multivariate"
+    m <- fit$name_map
+    args$specs <- unname(m[[f]])
+    if (length(by)) args$by <- unname(m[by])
+  }
+  # Same degrees of freedom as the omnibus test (Satterthwaite); emmeans'
+  # default for lmer fits is Kenward-Roger. emmeans' own messages (e.g. that
+  # results may be misleading because of involvement in interactions) are
+  # passed on, not swallowed.
+  if (identical(fit$engine, "lmer") && requireNamespace("lmerTest", quietly = TRUE)) {
+    args$lmer.df <- "satterthwaite"
+  }
+  em <- do.call(emmeans::emmeans, args)
   con <- emmeans::contrast(em, method = "pairwise", adjust = adjust)
   sum_args <- list(con, infer = c(TRUE, TRUE))
   if (fit$engine %in% c("glm", "glmer", "glmmtmb", "glmnb")) sum_args$type <- "response"
-  s <- as.data.frame(suppressMessages(do.call(summary, sum_args)))
-  list(grid = em, table = .std_contrasts(s, term, by, adjust))
+  sm <- suppressMessages(do.call(summary, sum_args))
+  s <- as.data.frame(sm)
+  tab <- .std_contrasts(s, term, by, adjust)
+  # emmeans cannot invert step-down p adjustments (Holm, Hochberg, FDR) into
+  # intervals and Bonferroni-adjusts the CIs instead; record what was applied.
+  ci_msg <- grep("^Conf-level adjustment: ", attr(sm, "mesg"), value = TRUE)
+  tab$ci_adjust <- if (length(ci_msg)) sub("^Conf-level adjustment: (\\S+) .*$", "\\1", ci_msg[[1]]) else "none"
+  # Cumulative link contrasts are differences on the latent (log-odds) scale.
+  if (fit$engine %in% c("clmm", "clm")) tab$scale[tab$scale == "difference"] <- "log odds (latent)"
+  list(grid = em, table = tab, con = con)
 }
 
 
@@ -871,7 +1608,7 @@
 # machinery (ART-C) -- emmeans on the aligned-rank fit compares the wrong
 # quantity. Failures are reported, never swallowed.
 .fit_contrasts <- function(fit, rec, data, adjust = "holm", omnibus = NULL,
-                           interaction = TRUE, verbose = TRUE) {
+                           interaction = TRUE, verbose = TRUE, alpha = 0.05) {
   say <- function(...) if (isTRUE(verbose)) message(...)
   predictors <- rec$predictors
   categorical <- rec$categorical
@@ -903,18 +1640,28 @@
   if (isTRUE(interaction) && length(cat_preds) > 1L && !is.null(omnibus) && nrow(omnibus) > 0) {
     for (i in seq_len(nrow(omnibus))) {
       vars <- strsplit(omnibus$term[[i]], ":", fixed = TRUE)[[1]]
-      if (length(vars) > 1L && all(vars %in% cat_preds) && isTRUE(omnibus$p[[i]] < 0.05)) {
+      if (length(vars) > 1L && all(vars %in% cat_preds) && isTRUE(omnibus$p[[i]] < alpha)) {
         sig_terms <- c(sig_terms, omnibus$term[[i]])
       }
     }
   }
 
   grids <- list()
+  cons <- list()
   tables <- list()
   run <- function(f, by) {
     key <- if (length(by)) paste0(f, " | ", paste(by, collapse = ", ")) else f
     res <- tryCatch(
-      suppressWarnings(suppressMessages(.contrast_family(fit, f, by, adjust, predictors))),
+      withCallingHandlers(
+        .contrast_family(fit, f, by, adjust, predictors),
+        warning = function(w) invokeRestart("muffleWarning"),
+        message = function(m) {
+          if (grepl("misleading due to involvement in interactions", conditionMessage(m), fixed = TRUE)) {
+            say("Post-hoc contrasts for `", key, "`: ", trimws(conditionMessage(m)))
+          }
+          invokeRestart("muffleMessage")
+        }
+      ),
       error = function(e) {
         say("Post-hoc contrasts for `", key, "` could not be computed: ", conditionMessage(e))
         NULL
@@ -922,6 +1669,7 @@
     )
     if (!is.null(res)) {
       grids[[key]] <<- res$grid
+      cons[[key]] <<- res$con
       tables[[key]] <<- res$table
     }
     !is.null(res)
@@ -941,12 +1689,141 @@
   }
   tab <- do.call(rbind, unname(tables))
   rownames(tab) <- NULL
+  # A marginal comparison averaged over a significant interaction describes no
+  # condition that exists; flag it and let the simple effects carry the
+  # follow-up.
+  tab$note <- NA_character_
+  for (t in sig_terms) {
+    vars <- strsplit(t, ":", fixed = TRUE)[[1]]
+    hit <- tab$term %in% vars & is.na(tab$by)
+    tab$note[hit] <- paste0(
+      "averaged over the significant ", gsub(":", " x ", t, fixed = TRUE),
+      " interaction; interpret the simple effects instead"
+    )
+  }
+  if (identical(fit$engine, "art")) tab <- .art_contrast_effect_sizes(tab, rec, data)
   # ART-C simple effects are adjusted with p.adjust(), which knows no Tukey,
   # Sidak, Scheffe or multivariate-t; those fall back to Holm, and the methods
   # text has to name what was actually applied.
   simple_adjust <- unique(tab$adjust[grepl(" | ", tab$term, fixed = TRUE)])
-  list(emmeans = grids, contrasts = tab, simple = simple,
+  list(emmeans = grids, contrast_grids = cons, contrasts = tab, simple = simple,
        simple_adjust = if (length(simple_adjust) == 1L) simple_adjust else adjust)
+}
+
+
+# Internal: rank-biserial correlations with two-sided 95% CIs for ART-C
+# contrasts, whose estimates are differences in aligned ranks and have no
+# meaning on the outcome scale. Computed on the raw outcome with the helper of
+# reportArtCon(): matched pairs on per-participant means for a within factor,
+# independent groups otherwise; a simple effect uses the rows at its `by`
+# levels. The sign follows the contrast's t statistic. A row whose levels
+# cannot be recovered gets NA.
+.art_contrast_effect_sizes <- function(tab, rec, data) {
+  tab$r_rb <- tab$r_rb_low <- tab$r_rb_high <- NA_real_
+  y <- rec$outcome
+  id <- rec$cluster
+  for (i in seq_len(nrow(tab))) {
+    es <- tryCatch({
+      f <- strsplit(tab$term[[i]], " | ", fixed = TRUE)[[1]][[1]]
+      lv <- strsplit(tab$contrast[[i]], " - ", fixed = TRUE)[[1]]
+      stopifnot(length(lv) == 2L)
+      d <- data
+      if (!is.na(tab$by[[i]])) {
+        for (cond in strsplit(tab$by[[i]], ", ", fixed = TRUE)[[1]]) {
+          kv <- strsplit(cond, " = ", fixed = TRUE)[[1]]
+          stopifnot(length(kv) == 2L, kv[[1]] %in% names(d))
+          d <- d[as.character(d[[kv[[1]]]]) == kv[[2]], , drop = FALSE]
+        }
+      }
+      d[[f]] <- as.character(d[[f]])
+      paired <- !is.null(id) && isTRUE(rec$within[[f]])
+      if (!paired && !is.null(id)) {
+        # A between-subjects factor of a clustered design: one value per
+        # participant (the mean over the other conditions), not one per row.
+        d <- stats::aggregate(d[y], d[c(id, f)], mean)
+      }
+      .art_con_effect_size(d, f, y, lv[[1]], lv[[2]], paired = paired, id = if (paired) id)
+    }, error = function(e) NULL)
+    if (is.null(es)) next
+    sgn <- if (isTRUE(tab$statistic[[i]] < 0)) -1 else 1
+    lims <- sort(sgn * c(es$low, es$high))
+    tab$r_rb[[i]] <- sgn * es$r
+    tab$r_rb_low[[i]] <- lims[[1]]
+    tab$r_rb_high[[i]] <- lims[[2]]
+  }
+  tab
+}
+
+
+# Internal: one sentence per post-hoc contrast, from the adjusted `$contrasts`
+# table (multiplicity-adjusted p, CIs on the table's scale). Used for mixed-model
+# reports in place of the unadjusted treatment-coded coefficient sentences.
+.contrast_sentences <- function(con, dv, alpha = 0.05, conf_level = 0.95, ratio_label = "ratio") {
+  if (is.null(con) || nrow(con) == 0L) {
+    return(character(0))
+  }
+  dv_tex <- latex_escape(dv)
+  # Marginal comparisons flagged as averaged over a significant interaction are
+  # not written out; the simple effects carry the follow-up.
+  if (!is.null(con$note)) con <- con[is.na(con$note), , drop = FALSE]
+  if (nrow(con) == 0L) {
+    return(character(0))
+  }
+  vapply(seq_len(nrow(con)), function(i) {
+    r <- con[i, ]
+    vars <- strsplit(r$term, " | ", fixed = TRUE)[[1]]
+    lv <- strsplit(r$contrast, " - ", fixed = TRUE)[[1]]
+    contrast <- if (length(lv) == 2L) {
+      paste0("\\textit{", latex_escape(lv[[1]]), "} vs.\\ \\textit{", latex_escape(lv[[2]]), "}")
+    } else {
+      paste0("\\textit{", latex_escape(r$contrast), "}")
+    }
+    at <- if (!is.na(r$by)) paste0(" (at ", latex_escape(r$by), ")") else ""
+    lab <- switch(r$scale,
+      `odds ratio` = "OR", ratio = ratio_label,
+      `log odds (latent)` = "b_{\\mathrm{logit}}", "b"
+    )
+    # Latent-scale log odds differences are also given as odds ratios.
+    or_txt <- if (identical(r$scale, "log odds (latent)")) {
+      paste0(" (OR = ", .fmt_num(exp(r$estimate)), ")")
+    } else {
+      ""
+    }
+    stat <- if (is.na(r$statistic)) {
+      ""
+    } else if (!is.na(r$df) && is.finite(r$df)) {
+      paste0(", ", .fmt_stat("t", r$statistic, r$df))
+    } else {
+      paste0(", ", .fmt_stat("z", r$statistic))
+    }
+    adj <- if (.adjustment_is_none(r$adjust)) "" else paste0(", ", .adjust_label(r$adjust), "-adjusted")
+    p_na <- is.na(r$p.value)
+    padj <- if (.adjustment_is_none(r$adjust)) c("p", "pminor") else c("padj", "padjminor")
+    verdict <- if (p_na) "could not be assessed" else if (r$p.value < alpha) "was significant" else "was not significant"
+    p_txt <- if (p_na) "$p$ = NA" else .fmt_p_macro(r$p.value, padj[[1]], padj[[2]])
+    if (identical(r$scale, "aligned ranks")) {
+      # The ART-C estimate is a difference in aligned ranks: report the test
+      # and the rank-biserial correlation on the raw outcome instead.
+      es <- if (!is.null(r$r_rb)) .es_clause("r_{rb}", r$r_rb, r$r_rb_low, r$r_rb_high) else ""
+      return(paste0(
+        "The ART-C contrast ", contrast, " of \\textit{", latex_escape(vars[[1]]), "}", at, " on ", dv_tex, " ",
+        verdict, " (", sub("^, ", "", stat), if (nzchar(stat)) ", " else "", p_txt, adj, es, ")."
+      ))
+    }
+    paste0(
+      "The contrast ", contrast, " of \\textit{", latex_escape(vars[[1]]), "}", at, " on ", dv_tex, " ",
+      if (p_na) "could not be assessed" else if (r$p.value < alpha) "was significant" else "was not significant",
+      " ($", lab, " = ", .fmt_num(r$estimate), "$", or_txt, ", ",
+      if (!is.null(r$ci_adjust) && !is.na(r$ci_adjust) && !.adjustment_is_none(r$ci_adjust)) {
+        paste0(.adjust_label(r$ci_adjust), "-adjusted ")
+      } else {
+        ""
+      },
+      format(round(conf_level * 100)), "\\% CI $[",
+      .fmt_num(r$lower.CL), ", ", .fmt_num(r$upper.CL), "]$", stat, ", ",
+      if (p_na) "$p$ = NA" else .fmt_p_macro(r$p.value, padj[[1]], padj[[2]]), adj, ")."
+    )
+  }, character(1))
 }
 
 
@@ -986,7 +1863,7 @@
 
 
 # Internal: the methods sentence describing the post-hoc comparisons.
-.contrasts_methods_text <- function(engine, adjust, simple, simple_adjust = adjust) {
+.contrasts_methods_text <- function(engine, adjust, simple, simple_adjust = adjust, flagged = FALSE) {
   # Dunn's test has one family; name the correction it actually applied.
   if (identical(engine, "dunn")) adjust <- simple_adjust
   how <- if (identical(engine, "dunn")) {
@@ -995,6 +1872,10 @@
     "Pairwise post-hoc comparisons (ART-C contrasts, `ARTool::art.con`)"
   } else if (identical(engine, "lm_hc3")) {
     "Pairwise post-hoc comparisons of the estimated marginal means (`emmeans`, with HC3 standard errors)"
+  } else if (identical(engine, "afex_rm")) {
+    "Pairwise post-hoc comparisons of the estimated marginal means (`emmeans` with `model = \"multivariate\"`, a separate error term per contrast)"
+  } else if (identical(engine, "lmer")) {
+    "Pairwise post-hoc comparisons of the estimated marginal means (`emmeans`, Satterthwaite degrees of freedom)"
   } else {
     "Pairwise post-hoc comparisons of the estimated marginal means (`emmeans`)"
   }
@@ -1017,7 +1898,14 @@
       }
     )
   }
-  paste0(s, ".")
+  s <- paste0(s, ".")
+  if (isTRUE(flagged)) {
+    s <- paste0(
+      s, " Marginal comparisons of factors that are part of a significant interaction ",
+      "are flagged in the `note` column of `$contrasts` and not written out as sentences."
+    )
+  }
+  s
 }
 
 
@@ -1065,6 +1953,20 @@
 #' within each level of the others -- are added only for interactions that
 #' are in the model and significant in the Type III omnibus test.
 #'
+#' Every contrast is written out as a result sentence for the mixed models,
+#' the ANOVA routes (\code{aov}, \code{afex}, HC3 and repeated-measures
+#' ANOVA) and the aligned rank transform. The sentences name the adjustment of
+#' the p-value and of the confidence interval; \pkg{emmeans} cannot invert
+#' step-down adjustments such as Holm into intervals and Bonferroni-adjusts
+#' those intervals. ART-C contrasts are differences in aligned ranks, so their
+#' sentences give the t test and a rank-biserial correlation with a two-sided
+#' 95\% CI on the raw outcome instead of the estimate. When the omnibus ART
+#' uses \code{Error()} strata, main-effect ART-C contrasts use those strata
+#' (each within effect against its own error term), and simple effects come
+#' from the random-intercept ART model: ART-C on the strata model cannot
+#' estimate cell comparisons across between-subjects levels, and
+#' \pkg{ARTool} up to 0.11.2 returns invalid cell contrasts for it.
+#'
 #' @param data The data frame.
 #' @param outcome The dependent variable (column name as string).
 #' @param predictors Character vector of independent variable column names.
@@ -1077,7 +1979,7 @@
 #'   \code{"count"}, \code{"nominal"} to override the classification. Pass it
 #'   when the automatic choice is wrong -- a 1-7 Likert item and a small count
 #'   are genuinely ambiguous from the data alone.
-#' @param ordinal_max_levels Passed to [classify_outcome()]. Default 7.
+#' @param ordinal_max_levels Passed to [classify_outcome()]. Default 11.
 #' @param interaction Logical. With more than one predictor, fit the full
 #'   factorial model (\code{TRUE}, default) or main effects only
 #'   (\code{FALSE}). The aligned rank transform always needs the full model, so
@@ -1098,6 +2000,83 @@
 #' @param random_slopes Optional character vector of by-cluster random-slope
 #'   predictor names; \code{NULL} selects slopes from the design and
 #'   \code{character(0)} requests random intercepts only. See [recommend_test()].
+#' @param alpha Significance level used in the result sentences ("was
+#'   significant") and to decide which interactions get simple-effect
+#'   follow-ups. Default 0.05. The ART and nparLD reporters
+#'   ([reportART()], [reportNparLD()]) have their own fixed level.
+#' @param selection \code{"prespecified"} (default) chooses the analysis of a
+#'   continuous outcome from the measurement scale and the design only
+#'   (Welch's test for independent groups, Type III HC3 tests for factorial
+#'   between-subjects designs, a linear mixed model or repeated-measures ANOVA
+#'   for clustered data); no rank-based test is chosen, and the Shapiro-Wilk
+#'   and Brown-Forsythe results are stored in
+#'   \code{recommendation$assumptions} as diagnostics only. \code{"pretest"}
+#'   reproduces the routing of colleyRstats 0.3.2 and earlier (a residual
+#'   Shapiro-Wilk test chooses between parametric and rank-based tests). Known
+#'   problem of \code{"pretest"}: normal but heteroscedastic data are routed to
+#'   rank tests, which do not protect against unequal variances. See
+#'   [recommend_test()].
+#' @param rm_method \code{"anova"} (default): a complete repeated-measures
+#'   design (within factors only, or mixed with between-subjects factors) with
+#'   a continuous outcome, one value per participant and within cell, and
+#'   either a within factor with more than two levels or several within
+#'   factors is analysed with a repeated-measures ANOVA
+#'   (\code{afex::aov_car()}, \code{Error(id/(W1*W2))}, Greenhouse-Geisser
+#'   corrected degrees of freedom, generalized eta squared) and post hoc
+#'   contrasts from \code{emmeans} with \code{model = "multivariate"} (a
+#'   separate error term per contrast). \code{"lmm"} fits the 0.3.2 model,
+#'   \code{lmer(y ~ cond + (1 | id))}, which assumes compound symmetry. A
+#'   main-effects-only model (\code{interaction = FALSE}) is always a mixed
+#'   model. See [recommend_test()].
+#' @param art_error Error term of the aligned rank transform in a complete
+#'   repeated-measures design with one value per participant and within cell:
+#'   \code{"strata"} (default, \code{Error(id/(W1*W2))} over the within
+#'   factors) or \code{"mixed"} (the
+#'   0.3.2 random intercept \code{(1 | id)}). The result sentences name the
+#'   error term.
+#'
+#' @param re_reduction How the random-effects structure of a linear or
+#'   generalized linear mixed model (\pkg{lme4}) is reduced when the full
+#'   structure fails. \code{"stepwise"} (default): fit the full structure; on
+#'   non-convergence try the optimizers of \code{lme4::allFit()} and keep the
+#'   first converged, non-singular fit; if the fit is singular, fit the
+#'   uncorrelated model (\code{afex::lmer_alt(..., expand_re = TRUE)} for linear
+#'   models, \code{afex::mixed(..., expand_re = TRUE, method = "LRT")} for
+#'   generalized linear models); if that is singular too, remove the random
+#'   slope term with the smallest variance (terms contained in a retained
+#'   interaction slope are kept) and repeat, one term at a time. The random
+#'   intercept is never removed. Every step is recorded in
+#'   \code{$random_effects_steps} and \code{$methods}. \code{"legacy"} is the
+#'   0.3.2 rule: full structure, main-effect slopes only, then intercepts only,
+#'   which drops every slope when one variance component is degenerate and
+#'   inflates the type I error of the corresponding fixed effects (Barr et al.,
+#'   2013). Cumulative link mixed models and negative-binomial models always
+#'   use the legacy list.
+#'
+#' @param omnibus_test \code{"Wald"} (default) or \code{"LRT"}. For generalized
+#'   linear mixed models (\code{glmer}) \code{"LRT"} gives Type III
+#'   likelihood-ratio tests (\code{afex::mixed(..., method = "LRT")}, sum-to-zero
+#'   contrasts); for cumulative link mixed models (\code{clmm}) Type II
+#'   likelihood-ratio tests from refitted models (for each term, the model
+#'   without the term and its higher-order terms against the model with it).
+#'   Wald chi-square tests are liberal with few clusters (Bolker et al., 2009).
+#'   The tests are labelled in the sentences and in \code{$methods}. Other
+#'   engines are unaffected. LRT refits one model per term, which is slower.
+#'
+#' @param equivalence_bounds \code{NULL} (default) or equivalence bounds in raw
+#'   units of the outcome: one positive number (symmetric, \eqn{\pm\Delta}) or
+#'   \code{c(lower, upper)}. A non-significant contrast cannot show that there is
+#'   no effect (Lakens, 2017); with bounds, each contrast is also tested for
+#'   equivalence with two one-sided tests (TOST), stored in \code{$equivalence}
+#'   and written as a sentence for every non-significant contrast. Contrasts
+#'   from \pkg{emmeans} use \code{emmeans::test(side = "equivalence")} with the
+#'   same \code{adjust}; this accepts one symmetric \code{delta} only, so
+#'   asymmetric bounds there are an error. A two-group Welch or Wilcoxon route
+#'   (no \pkg{emmeans} contrasts) uses \code{TOSTER::t_TOST()} or
+#'   \code{TOSTER::wilcox_TOST()}, which also take asymmetric bounds. Only
+#'   outcomes analysed on the raw scale (linear and rank-free continuous
+#'   routes) are supported; the package \pkg{TOSTER} is needed for the
+#'   two-group routes. Bayes factors are not provided.
 #'
 #' @return An object of class \code{"colley_fit"}: a list with
 #'   \code{recommendation} (the [recommend_test()] object, updated to record
@@ -1106,13 +2085,18 @@
 #'   with model coercions and any incomplete-participant exclusions applied),
 #'   \code{engine}, \code{model_function} (the function actually called, e.g.
 #'   \code{"lmerTest::lmer"}),
-#'   \code{random} (the random-effects term kept), \code{singular} and
+#'   \code{random} (the random-effects term kept), \code{random_effects_steps}
+#'   (a data frame with one row per random-effects fit tried: \code{step},
+#'   \code{formula}, \code{singular}, \code{converged}; \code{NULL} for
+#'   other routes), \code{singular} and
 #'   \code{converged} (flags), \code{anova} (the omnibus table: term, df1, df2,
 #'   statistic, stat_name, p), \code{emmeans} (a named list of the estimated
 #'   marginal means grids) and \code{contrasts} (a data frame with one row per
 #'   comparison: \code{term}, \code{by}, \code{contrast}, \code{estimate},
 #'   \code{scale}, \code{SE}, \code{df}, confidence limits, \code{statistic},
-#'   \code{p.value}, \code{adjust}; or \code{NULL}), \code{methods} (plain
+#'   \code{p.value}, \code{adjust}, \code{ci_adjust} for \pkg{emmeans}
+#'   contrasts, \code{r_rb}, \code{r_rb_low}, \code{r_rb_high} for ART-C
+#'   contrasts; or \code{NULL}), \code{methods} (plain
 #'   text), \code{methods_tex} (LaTeX-escaped), \code{text} (result sentences,
 #'   LaTeX), and \code{sentences} (\code{methods_tex} and \code{text}, in
 #'   manuscript order -- what \code{sink_to} writes). A \code{print} method
@@ -1148,14 +2132,25 @@ fit_recommended <- function(data, outcome, predictors = NULL, cluster = NULL,
                               "auto", "continuous", "ordinal",
                               "binary", "count", "nominal"
                             ),
-                            ordinal_max_levels = 7L,
+                            ordinal_max_levels = 11L,
                             interaction = TRUE, contrasts = TRUE,
                             adjust = "holm", sink_to = NULL, verbose = TRUE,
-                            factors = NULL, random_slopes = NULL) {
+                            factors = NULL, random_slopes = NULL, alpha = 0.05,
+                            selection = c("prespecified", "pretest"),
+                            rm_method = c("anova", "lmm"), art_error = c("strata", "mixed"),
+                            re_reduction = c("stepwise", "legacy"),
+                            omnibus_test = c("Wald", "LRT"), equivalence_bounds = NULL) {
   not_empty(data)
   not_empty(outcome)
+  .check_alpha(alpha)
   design <- match.arg(design)
   outcome_type <- match.arg(outcome_type)
+  selection <- match.arg(selection)
+  rm_method <- match.arg(rm_method)
+  art_error <- match.arg(art_error)
+  re_reduction <- match.arg(re_reduction)
+  omnibus_test <- match.arg(omnibus_test)
+  eq_bounds <- .check_equivalence_bounds(equivalence_bounds)
   .check_columns(data, c(outcome, predictors, cluster))
 
   # recommend_test() accepts this combination and writes a `cluster_id`
@@ -1174,8 +2169,25 @@ fit_recommended <- function(data, outcome, predictors = NULL, cluster = NULL,
     data,
     outcome = outcome, predictors = predictors, cluster = cluster,
     design = design, outcome_type = outcome_type,
-    ordinal_max_levels = ordinal_max_levels, factors = factors, random_slopes = random_slopes
+    ordinal_max_levels = ordinal_max_levels, factors = factors, random_slopes = random_slopes,
+    selection = selection, rm_method = rm_method, art_error = art_error
   )
+  # A repeated-measures ANOVA is the full factorial model; a main-effects-only
+  # model is a mixed model.
+  if (!isTRUE(interaction) && length(predictors) > 1L &&
+      identical(rec$model_function, "afex::aov_car") && isTRUE(rec$clustered)) {
+    if (isTRUE(verbose)) {
+      message("`interaction = FALSE` cannot be fitted as a repeated-measures ANOVA; using a linear mixed model (rm_method = \"lmm\").")
+    }
+    rm_method <- "lmm"
+    rec <- recommend_test(
+      data,
+      outcome = outcome, predictors = predictors, cluster = cluster,
+      design = design, outcome_type = outcome_type,
+      ordinal_max_levels = ordinal_max_levels, factors = factors, random_slopes = random_slopes,
+      selection = selection, rm_method = rm_method, art_error = art_error
+    )
+  }
 
   if (length(predictors) == 0 && !isTRUE(rec$clustered)) {
     stop(
@@ -1221,7 +2233,8 @@ fit_recommended <- function(data, outcome, predictors = NULL, cluster = NULL,
       rec <- recommend_test(
         data, outcome = outcome, predictors = predictors, cluster = cluster,
         design = design, outcome_type = rec$outcome_type,
-        ordinal_max_levels = ordinal_max_levels, factors = factors, random_slopes = random_slopes
+        ordinal_max_levels = ordinal_max_levels, factors = factors, random_slopes = random_slopes,
+        selection = selection, rm_method = rm_method, art_error = art_error
       )
     }
   }
@@ -1231,7 +2244,7 @@ fit_recommended <- function(data, outcome, predictors = NULL, cluster = NULL,
     outcome_type = rec$outcome_type, categorical = rec$categorical, verbose = verbose
   )
 
-  fit <- .fit_dispatch(rec, data, interaction = interaction, verbose = verbose)
+  fit <- .fit_dispatch(rec, data, interaction = interaction, verbose = verbose, re_reduction = re_reduction)
   if (isTRUE(verbose)) {
     message("Fitted: ", rec$recommendation, " -- ", fit$call_str)
   }
@@ -1261,18 +2274,55 @@ fit_recommended <- function(data, outcome, predictors = NULL, cluster = NULL,
     })
   }
 
+  # Likelihood-ratio omnibus tests (opt-in): Wald chi-square tests of GLMMs and
+  # CLMMs are liberal with few clusters (Bolker et al., 2009).
+  lrt_note <- NULL
+  if (identical(omnibus_test, "LRT")) {
+    if (fit$engine %in% c("glmer", "clmm")) {
+      lrt <- tryCatch(.omnibus_lrt(fit, rec, data, interaction), error = function(e) {
+        warning(
+          "Likelihood-ratio omnibus tests could not be computed (", conditionMessage(e),
+          "); reporting Wald tests.",
+          call. = FALSE
+        )
+        NULL
+      })
+      if (!is.null(lrt)) {
+        omni <- lrt
+        lrt_note <- if (identical(fit$engine, "glmer")) {
+          paste0(
+            "Omnibus tests are Type III likelihood-ratio tests (`afex::mixed(..., method = \"LRT\")`, ",
+            "sum-to-zero contrasts), not Wald chi-square tests."
+          )
+        } else {
+          paste0(
+            "Omnibus tests are Type II likelihood-ratio tests: for each term, the model with all terms ",
+            "not containing it was compared with the same model plus the term (`ordinal::clmm` refits; twice the log-likelihood difference referred to a chi-square distribution)."
+          )
+        }
+      }
+    } else if (isTRUE(verbose)) {
+      message("`omnibus_test = \"LRT\"` applies to generalized and cumulative link mixed models; ",
+              "the omnibus tests of this ", fit$engine, " fit are unchanged.")
+    }
+  }
+
+  if (!is.null(eq_bounds)) .check_equivalence_supported(fit, rec, eq_bounds)
+
   con <- NULL
   emm <- NULL
+  cgrids <- NULL
   simple <- character(0)
   simple_adjust <- adjust
   posthoc_engine <- fit$engine
   if (isTRUE(contrasts)) {
     cres <- .fit_contrasts(fit, rec, data,
       adjust = adjust, omnibus = omni,
-      interaction = interaction, verbose = verbose
+      interaction = interaction, verbose = verbose, alpha = alpha
     )
     if (!is.null(cres)) {
       emm <- cres$emmeans
+      cgrids <- cres$contrast_grids
       con <- cres$contrasts
       simple <- cres$simple
       simple_adjust <- cres$simple_adjust
@@ -1295,9 +2345,15 @@ fit_recommended <- function(data, outcome, predictors = NULL, cluster = NULL,
     # Names as plain text, as in every other sentence fit_recommended() writes:
     # $sentences and sink_to are standalone LaTeX with no \providecommand stubs,
     # so a name macro such as \B{} would be an undefined control sequence.
-    op <- options(colleyRstats.name_macros = FALSE)
+    op <- options(colleyRstats.name_macros = FALSE, colleyRstats.omnibus_override = if (!is.null(lrt_note)) omni)
     text <- tryCatch(
-      suppressMessages(do.call(fit$reporter, list(report_object, dv = outcome))),
+      suppressMessages(do.call(fit$reporter, c(
+        list(report_object, dv = outcome),
+        # Mixed-model reporters: omnibus tests only. The pairwise sentences come
+        # from the Holm-adjusted $contrasts below, not from unadjusted
+        # treatment-coded coefficient tests.
+        if (fit$reporter %in% c("report_glmm", "report_clmm")) list(coefficients = FALSE, alpha = alpha)
+      ))),
       error = function(e) {
         if (isTRUE(verbose)) {
           message(
@@ -1309,9 +2365,27 @@ fit_recommended <- function(data, outcome, predictors = NULL, cluster = NULL,
       },
       finally = options(op)
     )
+    if (!is.null(text) && identical(fit$engine, "art") && !is.null(fit$art_error)) {
+      err_tex <- if (identical(fit$art_error, "strata")) {
+        paste0(
+          "the error term \\texttt{Error(", latex_escape(cluster), "/(",
+          paste(latex_escape(fit$rm_within), collapse = "*"), "))}, a separate error stratum for each within-subject effect"
+        )
+      } else {
+        paste0("a random intercept for \\textit{", latex_escape(cluster), "}")
+      }
+      text <- c(paste0("The aligned rank transform of ", latex_escape(outcome), " used ", err_tex, "."), text)
+    }
+    if (!is.null(text) && identical(fit$engine, "art")) {
+      text <- c(text, .contrast_sentences(con, outcome, alpha))
+    }
+    if (!is.null(text) && fit$reporter %in% c("report_glmm", "report_clmm")) {
+      ratio_label <- tryCatch(.mixed_model_info(fit$model)$effect_label, error = function(e) "ratio")
+      text <- c(text, .contrast_sentences(con, outcome, alpha, ratio_label = ratio_label))
+    }
   } else if (identical(fit$engine, "htest")) {
-    text <- .htest_sentence(fit$model, outcome, predictors)
-  } else if (fit$engine %in% c("aov", "afex", "anova3", "lm_hc3") && !is.null(omni)) {
+    text <- .htest_sentence(fit$model, outcome, predictors, data, alpha)
+  } else if (fit$engine %in% c("aov", "afex", "afex_rm", "anova3", "lm_hc3") && !is.null(omni)) {
     dv_tex <- latex_escape(outcome)
     intro <- switch(fit$engine,
       aov = paste0(
@@ -1327,12 +2401,43 @@ fit_recommended <- function(data, outcome, predictors = NULL, cluster = NULL,
         "A factorial ANOVA with Type III tests based on heteroscedasticity-consistent ",
         "(HC3) standard errors was fitted for ", dv_tex, "."
       ),
+      afex_rm = {
+        btw <- setdiff(predictors, fit$rm_within)
+        paste0(
+          if (length(btw)) "A mixed-design ANOVA (between-subjects: " else "A repeated-measures ANOVA",
+          if (length(btw)) paste0(paste0("\\textit{", latex_escape(btw), "}", collapse = ", "),
+            "; within-subjects: ", paste0("\\textit{", latex_escape(fit$rm_within), "}", collapse = ", "), ")"),
+          " with Greenhouse--Geisser corrected degrees of freedom",
+          if (length(btw)) " for the within-subjects effects" else "",
+          " was fitted for ", dv_tex, "."
+        )
+      },
       paste0(
         "A factorial ANOVA with Type III sums of squares (sum-to-zero contrasts) was ",
         "fitted for ", dv_tex, "."
       )
     )
-    text <- c(intro, .omnibus_sentences(omni, dv_tex))
+    text <- c(intro, .omnibus_sentences(omni, dv_tex, alpha))
+    # The adjusted emmeans contrasts are written out, as for the mixed models
+    # (multivariate for the repeated-measures ANOVA, HC3 for lm_hc3).
+    text <- c(text, .contrast_sentences(con, outcome, alpha))
+  }
+
+  # Equivalence tests (TOST) for the non-significant contrasts.
+  equivalence <- NULL
+  if (!is.null(eq_bounds)) {
+    equivalence <- if (!is.null(con) && !identical(fit$engine, "htest")) {
+      .equivalence_emmeans(cgrids, eq_bounds, adjust)
+    } else if (identical(fit$engine, "htest")) {
+      .equivalence_toster(fit, rec, data, eq_bounds, alpha)
+    } else {
+      NULL
+    }
+    if (is.null(equivalence)) {
+      warning("`equivalence_bounds` were given, but no contrasts are available to test.", call. = FALSE)
+    } else {
+      text <- c(text, .equivalence_sentences(equivalence, con, outcome, alpha, eq_bounds))
+    }
   }
 
   # Record what was actually fitted: the function (lmerTest::lmer, not
@@ -1355,7 +2460,22 @@ fit_recommended <- function(data, outcome, predictors = NULL, cluster = NULL,
   rec$methods_text <- .recommendation_methods_text(rec)
   rec$methods_tex <- .methods_tex(rec$methods_text)
 
-  notes <- character(0)
+  notes <- c(fit$notes, lrt_note, if (!is.null(equivalence)) paste0(
+    "Equivalence was tested with two one-sided tests (TOST; Lakens, 2017) against bounds of ",
+    .eq_bounds_txt(eq_bounds), " in raw units of `", outcome, "`",
+    if (!identical(fit$engine, "htest")) paste0(", with the same ", .adjust_label(adjust), " adjustment as the contrasts") else "", "."
+  ))
+  if (!is.null(fit$re_steps) && nrow(fit$re_steps) > 1L) {
+    notes <- c(notes, .re_steps_text(fit$re_steps))
+  }
+  po <- NULL
+  if (fit$engine %in% c("clmm", "clm")) {
+    po <- .po_check(data, outcome, predictors, interaction, alpha)
+    if (!is.null(po)) {
+      notes <- c(notes, po$note)
+      if (isTRUE(po$violated) && isTRUE(verbose)) message(po$note)
+    }
+  }
   if (isTRUE(fit$singular)) {
     notes <- c(notes, paste0(
       "The final random-effects structure `", gsub("`", "", fit$random, fixed = TRUE),
@@ -1369,7 +2489,23 @@ fit_recommended <- function(data, outcome, predictors = NULL, cluster = NULL,
     warning("The ", rec$recommendation, " did not converge cleanly; see $methods.", call. = FALSE)
   }
   if (!is.null(con)) {
-    notes <- c(notes, .contrasts_methods_text(posthoc_engine, adjust, simple, simple_adjust))
+    notes <- c(notes, .contrasts_methods_text(
+      posthoc_engine, adjust, simple, simple_adjust,
+      flagged = !is.null(con$note) && any(!is.na(con$note))
+    ))
+    if (!is.null(fit$con_model)) {
+      notes <- c(notes, paste0(
+        "Main-effect ART-C contrasts used the error strata of the omnibus model; simple-effect ART-C ",
+        "contrasts were computed on an aligned rank transform with a random intercept for `", rec$cluster, "`."
+      ))
+    }
+    if (identical(fit$engine, "art") && !is.null(con$r_rb)) {
+      notes <- c(notes, paste0(
+        "Effect sizes of the ART-C contrasts are rank-biserial correlations with two-sided 95% confidence ",
+        "intervals on the raw outcome (matched pairs of per-participant means for within-subjects factors, ",
+        "per-participant means for between-subjects factors)."
+      ))
+    }
   }
   methods <- paste(c(rec$methods_text, notes), collapse = " ")
   methods_tex <- .methods_tex(methods)
@@ -1385,6 +2521,8 @@ fit_recommended <- function(data, outcome, predictors = NULL, cluster = NULL,
     model_function = fit$fun,
     reporter = fit$reporter,
     random = fit$random,
+    random_effects_steps = fit$re_steps,
+    equivalence = equivalence,
     singular = isTRUE(fit$singular),
     converged = isTRUE(fit$converged),
     anova = omni,
@@ -1392,6 +2530,8 @@ fit_recommended <- function(data, outcome, predictors = NULL, cluster = NULL,
     contrasts = con,
     methods = methods,
     methods_tex = methods_tex,
+    warnings = unique(fit$warnings),
+    proportional_odds = po,
     text = text,
     sentences = c(methods_tex, text)
   )

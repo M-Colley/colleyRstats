@@ -475,7 +475,7 @@
       higher = "worse",
       notes = c(
         "A single ordinal item with labelled steps, sampled repeatedly during exposure. It is ORDINAL and unevenly spaced -- the step from 6 (nausea) to 10 (vomiting) is not four times the step from 0 to 1 -- so analyse it with an ordinal model or with rank-based methods, rather than by taking means.",
-        "MISC must be DECLARED ordinal: its 0-10 range has more distinct values than classify_outcome()'s ordinal_max_levels of 7, so left to classify itself a MISC column is taken for a count and recommend_test() proposes a Poisson GLMM. Pass outcome_type = \"ordinal\" to fit_recommended(), or ordinal_max_levels = 11.",
+        "classify_outcome() treats a 0-10 integer column as ordinal (ordinal_max_levels = 11). Pass outcome_type = \"ordinal\" to fit_recommended() to declare it explicitly.",
         "See summarize_sickness() for the time course."
       )
     )

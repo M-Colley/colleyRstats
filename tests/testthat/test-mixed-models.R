@@ -22,17 +22,18 @@ test_that("classify_outcome maps common variable shapes to the right scale", {
   expect_identical(classify_outcome(sample(0:1, 50, TRUE)), "binary")
   expect_identical(classify_outcome(c(TRUE, FALSE, NA, TRUE)), "binary")
   expect_identical(classify_outcome(factor(c("a", "b", "c", "a"))), "nominal")
-  # Counts without zeros in a closed range are still counts, but loudly.
-  expect_identical(suppressWarnings(classify_outcome(rpois(50, 5) + 3L)), "count")
+  # Integers without zeros and many levels are not counts.
+  expect_identical(suppressMessages(classify_outcome(rpois(50, 5) + 3L + 0:49)), "continuous")
 })
 
 test_that("classify_outcome respects ordinal_max_levels", {
-  x <- sample(1:10, 100, replace = TRUE) # 10 distinct non-negative integers
-  expect_warning(
+  x <- rep(0:10, 10) # 11 levels, zeros present
+  expect_identical(classify_outcome(x), "ordinal") # 0-10 scale
+  expect_identical(classify_outcome(rep(1:11, 10)), "ordinal") # 1-11 scale
+  expect_message(
     expect_identical(classify_outcome(x, ordinal_max_levels = 7L), "count"),
-    "closed range"
+    "classified as a count"
   )
-  expect_identical(classify_outcome(x, ordinal_max_levels = 12L), "ordinal")
 })
 
 test_that("classify_outcome errors on an unclassifiable input", {
@@ -50,12 +51,22 @@ test_that("bounded rating scores are not silently classified as counts", {
     "NASA-TLX"
   )
 
-  # Whole-number 0-100 scores, summed Likert scales and 1-10 ratings stay
-  # "count" by the rules, but with a warning that names the override.
+  # Whole-number 0-100 scores and summed Likert scales (no zeros) are
+  # continuous, with a message naming the change.
   tlx_whole <- pmin(100, pmax(1, round(50 + rnorm(60, sd = 15))))
-  expect_warning(classify_outcome(tlx_whole), "outcome_type = \"continuous\"")
+  expect_message(
+    expect_identical(classify_outcome(tlx_whole), "continuous"),
+    "no longer imply a count"
+  )
   summed <- rowSums(matrix(sample(1:7, 4 * 60, TRUE), ncol = 4)) # 4 items, 4-28
-  expect_warning(classify_outcome(summed), "closed range without zeros")
+  expect_identical(suppressMessages(classify_outcome(summed)), "continuous")
+
+  # A 0-100 slider with zeros is continuous, not a count.
+  slider <- c(0, 100, sample(0:100, 58, replace = TRUE))
+  expect_message(
+    expect_identical(classify_outcome(slider), "continuous"),
+    "0-100 slider"
+  )
 
   # A genuine count (zeros present) is still announced, as a message.
   expect_message(
@@ -105,8 +116,10 @@ test_that("recommend_test routes binary and count clustered outcomes to a GLMM",
   expect_identical(rb$reporter, "reportGLMM")
   expect_match(rb$family, "binomial")
 
-  rc <- suppressMessages(recommend_test(d, outcome = "cnt", predictors = "cond", cluster = "id"))
+  rc <- suppressMessages(recommend_test(d, outcome = "cnt", predictors = "cond", cluster = "id", outcome_type = "count"))
   expect_identical(rc$outcome_type, "count")
+  # With 11 or fewer levels, integers alone are never inferred as counts.
+  expect_identical(suppressMessages(recommend_test(d, outcome = "cnt", predictors = "cond", cluster = "id"))$outcome_type, "ordinal")
   expect_identical(rc$model_function, "lme4::glmer")
   expect_match(rc$family, "poisson")
   expect_false(rc$dispersion$overdispersed)
@@ -114,10 +127,15 @@ test_that("recommend_test routes binary and count clustered outcomes to a GLMM",
 
 test_that("recommend_test routes a continuous clustered outcome to an LMM", {
   d <- make_mixed_df()
-  r <- recommend_test(d, outcome = "score", predictors = "cond", cluster = "id")
+  r <- recommend_test(d, outcome = "score", predictors = "cond", cluster = "id", rm_method = "lmm")
   expect_identical(r$outcome_type, "continuous")
   expect_true(r$clustered)
   expect_identical(r$model_function, "lme4::lmer")
+  # one value per participant and condition, three levels: repeated-measures ANOVA by default (C3)
+  r2 <- recommend_test(d, outcome = "score", predictors = "cond", cluster = "id")
+  expect_identical(r2$model_function, "afex::aov_car")
+  expect_true(r2$rm_design$complete)
+  expect_true(r2$rm_design$needs_strata)
 })
 
 test_that("recommend_test picks a parametric test when normality holds and rank-based when it does not", {
@@ -135,14 +153,14 @@ test_that("recommend_test picks a parametric test when normality holds and rank-
     cond = factor(rep(c("A", "B", "C"), each = 30)),
     y = rexp(90, rate = 0.5) # strongly right-skewed
   )
-  r_skew <- recommend_test(d_skew, outcome = "y", predictors = "cond")
+  r_skew <- recommend_test(d_skew, outcome = "y", predictors = "cond", selection = "pretest")
   expect_false(isTRUE(r_skew$assumptions$normal))
   expect_match(r_skew$model_function, "kruskal|wilcox|art", ignore.case = TRUE)
 })
 
 test_that("recommend_test honours an explicit outcome_type override", {
   d <- make_mixed_df()
-  # 'cnt' would auto-classify as count; force it to be treated as continuous
+  # 'cnt' would auto-classify as ordinal; force it to be treated as continuous
   r <- recommend_test(d, outcome = "cnt", predictors = "cond", outcome_type = "continuous")
   expect_identical(r$outcome_type, "continuous")
 })
@@ -208,7 +226,7 @@ test_that("normality is judged on the model residuals, not on one marginal", {
   d$y <- 6 * (d$b == "b2") + rnorm(20, sd = 0.5)[as.integer(d$id)] + rnorm(nrow(d), sd = 0.7)
   expect_true(any(tapply(d$y, d$a, function(v) stats::shapiro.test(v)$p.value) < 0.05))
 
-  r <- recommend_test(d, "y", c("a", "b"), cluster = "id")
+  r <- recommend_test(d, "y", c("a", "b"), cluster = "id", rm_method = "lmm")
   expect_identical(r$model_function, "lme4::lmer")
   expect_true(r$assumptions$normal)
   expect_identical(r$assumptions$normality$model, "linear mixed model")
@@ -232,7 +250,7 @@ test_that("the routing never claims homogeneity it did not test, and offers a fa
     outcome = "v", outcome_type = "continuous", predictors = c("g", "h"),
     cluster = NULL, clustered = FALSE, categorical = c(g = TRUE, h = TRUE),
     within = c(g = FALSE, h = FALSE), trial_replicates = FALSE, random = NULL,
-    normal = TRUE, dispersion = NULL, n_groups = NA_integer_
+    normal = TRUE, dispersion = NULL, n_groups = NA_integer_, selection = "pretest"
   )
   untested <- colleyRstats:::.build_recommendation(c(base, list(homogeneous = NA)))
   expect_false(grepl("variances are homogeneous", untested$rationale))
@@ -262,19 +280,22 @@ test_that("recommend_test only recommends models that can be fitted to the desig
   nb <- data.frame(id = factor(rep(1:20, each = 3)))
   nb$grp <- factor(ifelse(as.integer(nb$id) <= 10, "ctrl", "trt"))
   nb$y <- rexp(60) * ifelse(nb$grp == "trt", 2.5, 1)
-  r_nb <- recommend_test(nb, "y", "grp", cluster = "id")
+  r_nb <- recommend_test(nb, "y", "grp", cluster = "id", selection = "pretest")
   expect_identical(r_nb$model_function, "ARTool::art")
   expect_true(r_nb$clustered)
   expect_false(r_nb$within[["grp"]])
   # design = "between" with a cluster used to land on nparLD as well.
-  r_bt <- recommend_test(nb, "y", "grp", cluster = "id", design = "between")
+  r_bt <- recommend_test(nb, "y", "grp", cluster = "id", design = "between", selection = "pretest")
   expect_false(identical(r_bt$model_function, "nparLD::nparLD"))
 
   # One within-subject factor, one row per participant and level: nparLD.
   set.seed(3)
   np <- data.frame(id = factor(rep(1:20, each = 3)), cond = factor(rep(c("A", "B", "C"), 20)))
   np$y <- rexp(60) * c(1, 1.5, 3)[as.integer(np$cond)]
-  expect_identical(recommend_test(np, "y", "cond", cluster = "id")$model_function, "nparLD::nparLD")
+  expect_identical(
+    recommend_test(np, "y", "cond", cluster = "id", selection = "pretest")$model_function,
+    "nparLD::nparLD"
+  )
 })
 
 test_that("a cluster column with one row per cluster does not make the design clustered", {
@@ -405,7 +426,7 @@ test_that("reportGLMM tests model terms with Type III omnibus tests and labels c
   expected_a <- paste0(
     "The main effect of \\textit{a} on y was not significant (\\F{",
     colleyRstats:::.fmt_df(a3["a", "NumDF"]), "}{", colleyRstats:::.fmt_df(a3["a", "DenDF"]),
-    "}{", sprintf("%.2f", a3["a", "F value"]), "}, ", colleyRstats:::.fmt_p_macro(a3["a", "Pr(>F)"]), ")"
+    "}{", sprintf("%.2f", a3["a", "F value"]), "}, ", colleyRstats:::.fmt_p_macro(a3["a", "Pr(>F)"]), ", approximate $\\eta_{p}^{2}$"
   )
   expect_true(grepl(expected_a, txt, fixed = TRUE), info = txt)
   expect_match(txt, "interaction effect of \\textit{a} $\\times$ \\textit{b}", fixed = TRUE)
@@ -570,7 +591,7 @@ test_that("the repeated-trials rationale respects an intercept-only override", {
   d <- expand.grid(trial = 1:6, cond = factor(c("A", "B")), id = factor(1:20))
   d$y <- rexp(nrow(d))
   rec <- recommend_test(d, "y", "cond", cluster = "id",
-    outcome_type = "continuous", random_slopes = character(0))
+    outcome_type = "continuous", random_slopes = character(0), selection = "pretest")
   expect_false(rec$assumptions$normal)
   expect_identical(rec$model_function, "lme4::lmer")
   expect_identical(rec$random$term, "(1 | id)")
@@ -633,4 +654,82 @@ test_that("joint-test chi-squares are recovered exactly, not from rounded F rati
   d$y <- rbinom(120, 1, plogis(0.6 * (d$cond == "C")))
   tab <- .omnibus_table(glm(y ~ cond, data = d, family = binomial))
   expect_equal(tab$statistic, stats::qchisq(tab$p, tab$df1, lower.tail = FALSE))
+})
+
+# ---- reporting additions (B4, C9, D5, D6, D9) ----------------------------
+
+# APA 7 format of a bounded statistic: two decimals, no leading zero.
+apa2 <- function(x) sub("^(-?)0\\.", "\\1.", sprintf("%.2f", x))
+
+test_that("mixed-model reports include R2, ICC, random effects and N (C9)", {
+  skip_if_not_installed("lmerTest")
+  skip_if_not_installed("parameters")
+  skip_if_not_installed("performance")
+  m <- lmerTest::lmer(Reaction ~ Days + (1 | Subject), data = lme4::sleepstudy)
+  txt <- paste(suppressMessages(reportGLMM(m, dv = "RT")), collapse = " ")
+  r2 <- performance::r2_nakagawa(m)
+  expect_match(txt, sprintf("marginal $R^2$ = %s and conditional $R^2$ = %s", apa2(r2$R2_marginal), apa2(r2$R2_conditional)), fixed = TRUE)
+  expect_match(txt, sprintf("intraclass correlation of %s", apa2(performance::icc(m)$ICC_adjusted)), fixed = TRUE)
+  expect_match(txt, "180 observations from 18 levels of \\textit{Subject}", fixed = TRUE)
+  sd_subject <- attr(lme4::VarCorr(m)$Subject, "stddev")[[1]]
+  expect_match(txt, sprintf("SD Intercept (Subject) = %.2f", sd_subject), fixed = TRUE)
+  expect_match(txt, "SD of the residuals", fixed = TRUE)
+})
+
+test_that("reportGLMM(coefficients = FALSE) drops factor coefficients and labels the rest honestly (B4, D6)", {
+  skip_if_not_installed("lmerTest")
+  skip_if_not_installed("parameters")
+  d <- lme4::sleepstudy
+  d$g <- factor(rep(c("x", "y", "z"), length.out = nrow(d)))
+  m <- lmerTest::lmer(Reaction ~ Days + g + (1 | Subject), data = d)
+  full <- paste(suppressMessages(reportGLMM(m, dv = "RT")), collapse = " ")
+  expect_match(full, "unadjusted treatment contrasts against each factor's reference level", fixed = TRUE)
+  expect_match(full, "The contrast \\textit{y} vs.\\ \\textit{x}", fixed = TRUE)
+  omni <- paste(suppressMessages(reportGLMM(m, dv = "RT", coefficients = FALSE)), collapse = " ")
+  expect_false(grepl("The contrast", omni, fixed = TRUE))
+  expect_false(grepl("treatment contrasts", omni, fixed = TRUE))
+  expect_match(omni, "The slope of \\textit{Days}", fixed = TRUE)
+
+  # D6: no factor predictor, no claim about treatment contrasts.
+  m2 <- lmerTest::lmer(Reaction ~ Days + (1 | Subject), data = lme4::sleepstudy)
+  expect_false(grepl("treatment contrasts", paste(suppressMessages(reportGLMM(m2, dv = "RT")), collapse = " ")))
+})
+
+test_that("alpha is exposed in reportGLMM and reportCLMM (D9)", {
+  skip_if_not_installed("lmerTest")
+  skip_if_not_installed("parameters")
+  m <- lmerTest::lmer(Reaction ~ Days + (1 | Subject), data = lme4::sleepstudy)
+  p <- stats::anova(m, type = 3)["Days", "Pr(>F)"]
+  expect_match(paste(suppressMessages(reportGLMM(m, dv = "RT", alpha = p / 10)), collapse = " "), "was not significant")
+  expect_match(paste(suppressMessages(reportGLMM(m, dv = "RT")), collapse = " "), "was significant")
+  expect_error(reportGLMM(m, dv = "RT", alpha = 0), "between 0 and 1")
+})
+
+test_that("reportCLMM states the direction of odds ratios (D5)", {
+  skip_if_not_installed("ordinal")
+  skip_if_not_installed("parameters")
+  skip_if_not_installed("emmeans")
+  m <- suppressMessages(ordinal::clmm(rating ~ temp + (1 | judge), data = ordinal::wine))
+  txt <- paste(suppressMessages(reportCLMM(m, dv = "wine rating")), collapse = " ")
+  expect_match(txt, "Odds ratios above 1 indicate higher odds of a higher rating", fixed = TRUE)
+})
+
+test_that("probe-fit status is stored in $assumptions (D8)", {
+  skip_if_not_installed("lme4")
+  d <- make_mixed_df()
+  r <- suppressMessages(recommend_test(d, outcome = "score", predictors = "cond", cluster = "id"))
+  pr <- r$assumptions$probe$normality
+  expect_named(pr, c("converged", "singular", "warnings", "formula"), ignore.order = TRUE)
+  expect_true(is.logical(pr$converged) && is.logical(pr$singular))
+  # A degenerate cluster structure (no between-cluster variance) is flagged singular.
+  set.seed(2)
+  d0 <- data.frame(id = factor(rep(1:30, each = 2)), cond = factor(rep(c("A", "B"), 30)), y = rnorm(60))
+  r0 <- suppressMessages(recommend_test(d0, outcome = "y", predictors = "cond", cluster = "id"))
+  if (!is.null(r0$assumptions$probe$normality)) {
+    expect_identical(r0$assumptions$probe$normality$singular,
+      lme4::isSingular(suppressMessages(lme4::lmer(y ~ cond + (1 | id), d0)), tol = 1e-4))
+  }
+  rc <- suppressMessages(recommend_test(d, outcome = "cnt", predictors = "cond", cluster = "id",
+    outcome_type = "count"))
+  expect_named(rc$assumptions$probe$dispersion, c("converged", "singular", "warnings"), ignore.order = TRUE)
 })

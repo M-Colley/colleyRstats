@@ -392,7 +392,7 @@
 #' raw observations would weight each cell by its size and, in an unbalanced
 #' design, follow whichever group happens to be larger.
 #'
-#' **Error bars** are 95\% confidence intervals of each cell mean:
+#' **Error bars** are 95% confidence intervals of each cell mean:
 #' * `subject = NULL` (default): nonparametric bootstrap intervals
 #'   ([ggplot2::mean_cl_boot()], requires 'Hmisc'). These treat every
 #'   observation as independent, i.e. they are **between-subject** intervals.

@@ -436,7 +436,7 @@
       overall = TRUE,
       notes = c(
         "Symptoms are rated 0 = none, 1 = slight, 2 = moderate, 3 = severe. Each subscale draws on seven items, and five of the sixteen items load on two subscales at once, which is why the subscale column names two scales for them.",
-        "Weighted per Kennedy et al. (1993): Nausea x 9.54, Oculomotor x 7.58, Disorientation x 13.92, and Total = (raw N + raw O + raw D) x 3.74. The weights make the subscales comparable to one another but leave the scores unbounded above.",
+        "Weighted per Kennedy et al. (1993): Nausea x 9.54, Oculomotor x 7.58, Disorientation x 13.92, and Total = (raw N + raw O + raw D) x 3.74. The maxima are 200.34 (Nausea), 159.18 (Oculomotor), 292.32 (Disorientation) and 235.62 (Total).",
         "SSQ was validated as a difference from a pre-exposure baseline. Score both measurements and analyse the change unless the design rules that out."
       )
     ),

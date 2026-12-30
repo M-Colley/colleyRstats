@@ -1299,7 +1299,7 @@ test_that("coding-shift warnings need the range to be the assumed one shifted by
 
 test_that("D10: score_reliability adds Feldt and omega intervals", {
   skip_if_not_installed("psych")
-  skip_if_not_installed("MBESS")
+  skip_if_not_installed("lavaan")
   d <- sus_reliability_data()
   rel <- score_reliability(d, "sus", prefix = "sus_")
   expect_true(all(c("alpha_ci_low", "alpha_ci_high", "omega_ci_low", "omega_ci_high") %in% names(rel)))
@@ -1336,4 +1336,95 @@ test_that("D10: ordinal alpha and omega come from the polychoric matrix", {
   tot <- rel[rel$subscale == "SUS", ]
   expect_equal(tot$alpha_ordinal, k * rbar / (1 + (k - 1) * rbar), tolerance = 1e-8)
   expect_true(is.finite(tot$omega_ordinal))
+})
+
+
+# ---- Regression tests for 0.4.0 -----------------------------------------------
+
+test_that("reverse_code() reads factors and text by their labels", {
+  expect_equal(reverse_code(factor(c("1", "3", "5")), 1, 5), c(5, 3, 1))
+  expect_equal(reverse_code(c("1", "3", NA), 1, 5), c(5, 3, NA))
+  expect_error(reverse_code(c("1", "abc"), 1, 5), "abc")
+  expect_warning(reverse_code(c(-2, 3), -2, 2), "stated scale -2 to 2", fixed = TRUE)
+})
+
+test_that("ranges with a negative end are readable", {
+  define_questionnaire(key = "range_demo", name = "Range demo", scale = c(-2, 2), subscale = c("S", "S"))
+  on.exit(rm("range_demo", envir = colleyRstats:::.q_user), add = TRUE)
+  reg <- list_questionnaires()
+  expect_identical(reg$scale[reg$key == "range_demo"], "-2 to 2")
+  expect_identical(reg$scale[reg$key == "sus"], "1-5")
+  expect_message(questionnaire_items("range_demo"), "Response range -2 to 2", fixed = TRUE)
+})
+
+test_that("the SSQ note states the maxima that scoring produces", {
+  ssq <- colleyRstats:::.q_get("ssq")
+  worst <- as.data.frame(matrix(3, 2, 16, dimnames = list(NULL, ssq$items$code)))
+  top <- suppressWarnings(suppressMessages(score_questionnaire(worst, "ssq")))
+  for (score in sprintf("%.2f", unlist(top[1, ]))) {
+    expect_match(ssq$notes[[2]], score, fixed = TRUE)
+  }
+})
+
+test_that("the questionnaire functions refuse data that is not a data frame", {
+  m <- matrix(3, 4, 10, dimnames = list(NULL, paste0("sus_", 1:10)))
+  for (f in list(score_questionnaire, check_questionnaire, score_reliability)) {
+    expect_error(f(m, "sus", prefix = "sus_"), "`data` must be a data frame", fixed = TRUE)
+  }
+})
+
+test_that("appending an existing score names it in a correct sentence", {
+  d <- as.data.frame(matrix(3, 4, 10, dimnames = list(NULL, paste0("sus_", 1:10))))
+  d$SUS <- 1
+  expect_error(
+    suppressMessages(score_questionnaire(d, "sus", prefix = "sus_", append = TRUE)),
+    "Score column 'SUS' already exists in `data`", fixed = TRUE
+  )
+})
+
+test_that("the omega interval is the robust ML interval of MBESS", {
+  skip_if_not_installed("psych")
+  skip_if_not_installed("lavaan")
+  rel <- score_reliability(sus_reliability_data(), "sus", prefix = "sus_", verbose = FALSE)
+  # MBESS 5.0.1: ci.reliability(items, type = "omega", interval.type = "mlr")
+  expect_equal(unlist(rel[rel$subscale == "SUS", c("omega_ci_low", "omega_ci_high")]), c(0.930340, 0.963634),
+    tolerance = 1e-4, ignore_attr = TRUE
+  )
+})
+
+test_that("an improper one-factor solution gives a note instead of an interval", {
+  skip_if_not_installed("psych")
+  skip_if_not_installed("lavaan")
+  set.seed(1)
+  noise <- matrix(sample(0:3, 20 * 16, TRUE), 20)
+  res <- colleyRstats:::.q_omega_ci(noise, 0.95)
+  expect_identical(res$low, NA_real_)
+  expect_match(res$note, "did not converge", fixed = TRUE)
+})
+
+test_that("the notes of a two-item scale are all kept", {
+  block <- cbind(c(1, 2, 3, 4), c(3, 3, 3, 3))
+  row <- colleyRstats:::.q_reliability_block(block, "two")
+  expect_identical(row$spearman_brown, NA_real_)
+  expect_match(row$note, "spearman_brown is not defined for these responses", fixed = TRUE)
+  local_mocked_bindings(.q_alpha_ci = function(...) list(low = NA_real_, high = NA_real_, note = "alpha interval failed"))
+  row <- colleyRstats:::.q_reliability_block(cbind(c(1, 2, 3, 4), c(2, 1, 4, 3)), "two", ci = TRUE)
+  expect_match(row$note, "report spearman_brown.*; alpha interval failed")
+})
+
+test_that("summarize_sickness() accepts any column name and reports unassigned ratings", {
+  d <- data.frame(
+    `Participant ID` = rep(c("p2", "p1"), each = 3), decreasing = rep(c("b", "a"), each = 3),
+    minute = rep(0:2, 2), fms = c(0, 2, 4, 1, 1, 1), check.names = FALSE
+  )
+  out <- summarize_sickness(d, value = "fms", id = "Participant ID", by = "decreasing", time = "minute")
+  expect_identical(names(out)[1:2], c("Participant ID", "decreasing"))
+  expect_identical(out[["Participant ID"]], c("p1", "p2"))
+  expect_equal(out$peak, c(1, 4))
+  d[["Participant ID"]][[1]] <- NA
+  expect_warning(
+    out <- summarize_sickness(d, value = "fms", id = "Participant ID", time = "minute"),
+    "1 rating has no value in `Participant ID`", fixed = TRUE
+  )
+  expect_equal(out$n, c(3, 2))
 })

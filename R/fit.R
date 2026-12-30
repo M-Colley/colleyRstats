@@ -593,7 +593,7 @@
   if (asym && !identical(fit$engine, "htest")) {
     stop(
       "emmeans::test(side = \"equivalence\") accepts one symmetric delta only; asymmetric ",
-      "`equivalence_bounds` are supported for two-group Welch and Wilcoxon routes (TOSTER).",
+      "`equivalence_bounds` are supported for the Welch and Wilcoxon routes (TOSTER).",
       call. = FALSE
     )
   }
@@ -601,13 +601,15 @@
 }
 
 # Internal: TOST for each emmeans contrast family, with the contrasts' adjustment.
-.equivalence_emmeans <- function(cgrids, b, adjust) {
+# The rows are those of `con` (the `$contrasts` table), in the same order.
+.equivalence_emmeans <- function(cgrids, con, b, adjust) {
   rows <- lapply(names(cgrids), function(key) {
     tt <- as.data.frame(emmeans::test(cgrids[[key]], delta = b[[2]], side = "equivalence", adjust = adjust))
-    by <- setdiff(names(tt), c("contrast", "estimate", "SE", "df", "delta", "t.ratio", "z.ratio", "p.value"))
+    tab <- con[con$term == key, , drop = FALSE]
+    stopifnot(isTRUE(all.equal(tt$estimate, tab$estimate)))
     data.frame(
-      term = key, by = if (length(by)) apply(tt[by], 1, function(r) paste0(by, " = ", trimws(r), collapse = ", ")) else NA_character_,
-      contrast = as.character(tt$contrast), estimate = tt$estimate, SE = tt$SE, df = tt$df,
+      tab[c("term", "by", "contrast", "level1", "level2")],
+      estimate = tt$estimate, SE = tt$SE, df = tt$df,
       lower = b[[1]], upper = b[[2]], p.value = tt$p.value, adjust = adjust,
       method = "emmeans TOST", stringsAsFactors = FALSE
     )
@@ -617,57 +619,52 @@
   out
 }
 
-# Internal: TOSTER for a two-group Welch (t_TOST) or Wilcoxon (wilcox_TOST) route.
-.equivalence_toster <- function(fit, rec, data, b, alpha) {
-  rlang::check_installed("TOSTER", reason = "to test equivalence for a two-group comparison.")
+# Internal: TOSTER for a Welch (t_TOST) or Wilcoxon (wilcox_TOST) route, one test
+# per pair of groups. With three or more groups (Welch's ANOVA) the rows are
+# those of the pairwise Welch t-tests in `con` and take their correction.
+.equivalence_toster <- function(fit, rec, data, con, b, alpha) {
+  rlang::check_installed("TOSTER", reason = "to test equivalence of independent groups.")
   pred <- rec$predictors[[1]]
   d <- data[stats::complete.cases(data[c(rec$outcome, pred)]), , drop = FALSE]
   d[[pred]] <- droplevels(as.factor(d[[pred]]))
-  if (nlevels(d[[pred]]) != 2L) return(NULL)
+  if (is.null(con) && nlevels(d[[pred]]) != 2L) return(NULL)
   f <- stats::as.formula(paste(.bt(rec$outcome), "~", .bt(pred)))
   wil <- identical(fit$fun, "stats::wilcox.test")
-  res <- if (wil) {
-    TOSTER::wilcox_TOST(f, data = d, eqb = b, alpha = alpha)
-  } else {
-    TOSTER::t_TOST(f, data = d, eqb = b, var.equal = FALSE, paired = FALSE, alpha = alpha)
+  out <- do.call(rbind, utils::combn(levels(d[[pred]]), 2L, simplify = FALSE, FUN = function(lv) {
+    dp <- droplevels(d[d[[pred]] %in% lv, , drop = FALSE])
+    res <- if (wil) {
+      TOSTER::wilcox_TOST(f, data = dp, eqb = b, alpha = alpha)
+    } else {
+      TOSTER::t_TOST(f, data = dp, eqb = b, var.equal = FALSE, paired = FALSE, alpha = alpha)
+    }
+    tt <- res$TOST
+    data.frame(
+      term = pred, by = NA_character_, contrast = paste(lv[[1]], "-", lv[[2]]),
+      level1 = lv[[1]], level2 = lv[[2]],
+      estimate = unname(res$effsize$estimate[[1]]), SE = if ("SE" %in% names(tt)) tt$SE[[1]] else NA_real_,
+      df = if ("df" %in% names(tt)) tt$df[[1]] else NA_real_,
+      lower = b[[1]], upper = b[[2]], p.value = max(tt$p.value[-1]), adjust = "none",
+      method = if (wil) "TOSTER::wilcox_TOST" else "TOSTER::t_TOST (Welch)", stringsAsFactors = FALSE
+    )
+  }))
+  if (!is.null(con)) {
+    out$adjust <- con$adjust
+    out$p.value <- stats::p.adjust(out$p.value, method = con$adjust[[1]])
   }
-  tt <- res$TOST
-  lv <- levels(d[[pred]])
-  data.frame(
-    term = pred, by = NA_character_, contrast = paste(lv[[1]], "-", lv[[2]]),
-    estimate = unname(res$effsize$estimate[[1]]), SE = if ("SE" %in% names(tt)) tt$SE[[1]] else NA_real_,
-    df = if ("df" %in% names(tt)) tt$df[[1]] else NA_real_,
-    lower = b[[1]], upper = b[[2]], p.value = max(tt$p.value[-1]), adjust = "none",
-    method = if (wil) "TOSTER::wilcox_TOST" else "TOSTER::t_TOST (Welch)", stringsAsFactors = FALSE
-  )
+  out
 }
 
 # Internal: one sentence per non-significant contrast (or per equivalence row
-# when there is no contrast table) stating whether equivalence was shown.
+# when there is no contrast table) stating whether equivalence was shown. `eq`
+# has the rows of `con`; a contrast without a p-value gets no sentence.
 .equivalence_sentences <- function(eq, con, outcome, alpha, b) {
-  nonsig <- rep(TRUE, nrow(eq))
-  if (!is.null(con) && !is.null(con$note)) {
-    nonsig <- vapply(seq_len(nrow(eq)), function(i) {
-      j <- which(con$term == eq$term[[i]] & con$contrast == eq$contrast[[i]] &
-        ((is.na(con$by) & is.na(eq$by[[i]])) | (!is.na(con$by) & con$by %in% eq$by[[i]])))
-      length(j) == 0L || is.na(con$note[[j[[1]]]]) && con$p.value[[j[[1]]]] >= alpha
-    }, logical(1))
-  } else if (!is.null(con)) {
-    nonsig <- vapply(seq_len(nrow(eq)), function(i) {
-      j <- which(con$term == eq$term[[i]] & con$contrast == eq$contrast[[i]])
-      length(j) == 0L || con$p.value[[j[[1]]]] >= alpha
-    }, logical(1))
+  if (!is.null(con)) {
+    eq <- eq[which(is.na(con$note) & con$p.value >= alpha), , drop = FALSE]
   }
-  eq <- eq[nonsig, , drop = FALSE]
   if (nrow(eq) == 0L) return(character(0))
   vapply(seq_len(nrow(eq)), function(i) {
     r <- eq[i, ]
-    lv <- strsplit(r$contrast, " - ", fixed = TRUE)[[1]]
-    contrast <- if (length(lv) == 2L) {
-      paste0("\\textit{", latex_escape(lv[[1]]), "} vs.\\ \\textit{", latex_escape(lv[[2]]), "}")
-    } else {
-      paste0("\\textit{", latex_escape(r$contrast), "}")
-    }
+    contrast <- .contrast_tex(r)
     padj <- if (.adjustment_is_none(r$adjust)) c("p", "pminor") else c("padj", "padjminor")
     paste0(
       "An equivalence test (TOST, bounds ", .eq_bounds_txt(c(r$lower, r$upper)), " in the units of ",
@@ -993,8 +990,9 @@
                      anova = NULL, random = NULL, dropped = NULL, singular = FALSE,
                      converged = NULL, warnings = character(0), messages = character(0),
                      name_map = NULL, notes = character(0), art_error = NULL, re_steps = NULL,
-                     rm_within = NULL, con_model = NULL) {
+                     rm_within = NULL, con_model = NULL, level_map = NULL) {
     list(art_error = art_error, re_steps = re_steps, rm_within = rm_within, con_model = con_model,
+      level_map = level_map,
       model = model, engine = engine, reporter = reporter, fun = fun,
       call_str = call_str, report_object = report_object, anova = anova,
       random = random, dropped = dropped, singular = singular,
@@ -1292,6 +1290,17 @@
       m <- sr$map
       pr <- unname(m[predictors])
       rm_w <- rec$rm_design$within
+      # afex turns the levels of the within factors into column names of the wide
+      # data, joined with "_": "3 m" becomes "X3.m", and levels that hold an
+      # underscore can collide. Fit on unambiguous names and keep the way back,
+      # so that tables and sentences name the conditions as the data do.
+      level_map <- lapply(stats::setNames(rm_w, rm_w), function(v) {
+        lev <- levels(droplevels(as.factor(sr$data[[m[[v]]]])))
+        stats::setNames(lev, make.names(gsub("_", ".", lev, fixed = TRUE), unique = TRUE))
+      })
+      for (v in rm_w) {
+        sr$data[[m[[v]]]] <- factor(sr$data[[m[[v]]]], levels = level_map[[v]], labels = names(level_map[[v]]))
+      }
       fml <- stats::as.formula(paste0(
         .bt(m[[outcome]]), " ~ ", paste(.bt(pr), collapse = " * "),
         " + ", .rm_error_term(m[[cluster]], unname(m[rm_w]))
@@ -1315,6 +1324,7 @@
         ),
         report_object = tab, anova = omni,
         warnings = r$warnings, messages = r$messages, name_map = m, rm_within = rm_w,
+        level_map = level_map,
         notes = paste0(
           "Degrees of freedom are Greenhouse-Geisser corrected (the epsilon is reported with each ",
           "test) and the effect size is generalized eta squared (Olejnik & Algina, 2003)."
@@ -1436,28 +1446,31 @@
 }
 
 
-# Internal: plain names of multiplicity adjustments, for the methods sentence.
-.adjust_label <- function(adjust) {
-  switch(tolower(adjust),
-    holm = "Holm",
-    bonferroni = "Bonferroni",
-    tukey = "Tukey",
-    sidak = "Sidak",
-    hs = "Holm-Sidak",
-    hochberg = "Hochberg",
-    hommel = "Hommel",
-    fdr = ,
-    bh = "Benjamini-Hochberg",
-    by = "Benjamini-Yekutieli",
-    mvt = "multivariate-t",
-    scheffe = "Scheffe",
-    adjust
-  )
+# Internal: the two levels that each pairwise contrast compares, as a character
+# matrix (first, second) with one row per contrast. They are read from the
+# contrast coefficients (+1 on the first level, -1 on the second), because the
+# labels cannot be split reliably: emmeans writes "A / B" for ratios, puts
+# parentheses around "Head-Up", prefixes numeric levels with the factor name, and
+# a level such as "low - fast" contains the separator itself.
+.contrast_level_pairs <- function(con, column = 1L) {
+  cc <- con@misc$con.coef
+  lev <- as.character(con@misc$orig.grid[[column]])
+  if (!is.matrix(cc) || ncol(cc) != length(lev)) {
+    return(matrix(NA_character_, nrow(con@grid), 2L))
+  }
+  side <- function(sign) {
+    vapply(seq_len(nrow(cc)), function(i) {
+      j <- which(sign * cc[i, ] > 0)
+      if (length(j) == 1L) lev[[j]] else NA_character_
+    }, character(1))
+  }
+  cbind(side(1), side(-1))
 }
 
 
 # Internal: a contrast summary in one standard shape, whatever produced it.
-.std_contrasts <- function(s, term, by, adjust) {
+# `pairs` holds the two levels each row compares (.contrast_level_pairs()).
+.std_contrasts <- function(s, term, by, adjust, pairs) {
   pick <- function(cands) {
     x <- intersect(cands, names(s))
     if (length(x)) s[[x[[1]]]] else rep(NA_real_, nrow(s))
@@ -1470,14 +1483,18 @@
   } else {
     rep(NA_character_, nrow(s))
   }
+  scale <- switch(est_name,
+    odds.ratio = "odds ratio",
+    ratio = "ratio",
+    "difference"
+  )
   data.frame(
-    term = rep(term, nrow(s)), by = by_lab, contrast = as.character(s$contrast),
-    estimate = s[[est_name]],
-    scale = switch(est_name,
-      odds.ratio = "odds ratio",
-      ratio = "ratio",
-      "difference"
+    term = rep(term, nrow(s)), by = by_lab,
+    contrast = ifelse(is.na(pairs[, 1L]) | is.na(pairs[, 2L]), as.character(s$contrast),
+      paste(pairs[, 1L], if (identical(scale, "difference")) "-" else "/", pairs[, 2L])
     ),
+    level1 = pairs[, 1L], level2 = pairs[, 2L],
+    estimate = s[[est_name]], scale = rep(scale, nrow(s)),
     SE = pick("SE"), df = pick("df"),
     lower.CL = pick(c("lower.CL", "asymp.LCL")), upper.CL = pick(c("upper.CL", "asymp.UCL")),
     statistic = pick(c("t.ratio", "z.ratio")), p.value = s$p.value,
@@ -1528,22 +1545,37 @@
 }
 
 
+# Internal: the original factor and level names in an emmeans grid of a
+# repeated-measures ANOVA, which is fitted on syntactic ones (see the
+# "afex::aov_car" branch of .fit_dispatch()).
+.restore_grid_names <- function(em, name_map, level_map) {
+  safe <- names(em@levels)
+  vars <- names(name_map)[match(safe, name_map)]
+  new <- lapply(seq_along(vars), function(i) {
+    lev <- as.character(em@levels[[i]])
+    orig <- level_map[[vars[[i]]]]
+    if (is.null(orig)) lev else unname(orig[lev])
+  })
+  stats::update(em, levels = stats::setNames(new, vars))
+}
+
+
 # Internal: one family of pairwise contrasts -- the levels of `f`, averaged over
 # the other factors (by = NULL), or compared within each level of `by` (simple
 # effects). Returns list(grid, table).
-.contrast_family <- function(fit, f, by, adjust, order) {
+.contrast_family <- function(fit, f, by, adjust, rec, data) {
   term <- if (length(by)) paste0(f, " | ", paste(by, collapse = ", ")) else f
   if (identical(fit$engine, "art")) {
     m <- fit$name_map
     if (!length(by)) {
       con <- ARTool::art.con(fit$model, unname(m[[f]]), adjust = adjust)
-      tab <- .std_contrasts(as.data.frame(con), term, NULL, adjust)
+      tab <- .std_contrasts(as.data.frame(con), term, NULL, adjust, .contrast_level_pairs(con))
       tab$scale <- "aligned ranks"
-      return(list(grid = con, table = tab))
+      return(list(grid = con, table = .art_contrast_effect_sizes(tab, f, NULL, rec, data)))
     }
     # ART-C has no `by`: compare the cells of the interaction term and keep the
     # pairs that share the levels of `by`, adjusting within each of its levels.
-    vars <- order[order %in% c(f, by)]
+    vars <- rec$predictors[rec$predictors %in% c(f, by)]
     mod <- if (!is.null(fit$con_model)) fit$con_model else fit$model
     con <- ARTool::art.con(mod, paste(unname(m[vars]), collapse = ":"), adjust = "none")
     s <- as.data.frame(con)
@@ -1555,13 +1587,14 @@
     }, logical(1))
     s <- s[keep, , drop = FALSE]
     lv <- lv[keep]
+    at <- do.call(rbind, lapply(lv, function(z) stats::setNames(z[[1]][bi], by)))
     s$.by <- vapply(lv, function(z) paste0(by, " = ", z[[1]][bi], collapse = ", "), character(1))
-    s$contrast <- vapply(lv, function(z) paste(z[[1]][fi], "-", z[[2]][fi]), character(1))
+    pairs <- t(vapply(lv, function(z) c(z[[1]][fi], z[[2]][fi]), character(2)))
     method <- if (adjust %in% stats::p.adjust.methods) adjust else "holm"
     s$p.value <- stats::ave(s$p.value, s$.by, FUN = function(p) stats::p.adjust(p, method = method))
-    tab <- .std_contrasts(s, term, by, method)
+    tab <- .std_contrasts(s, term, by, method, pairs)
     tab$scale <- "aligned ranks"
-    return(list(grid = con, table = tab))
+    return(list(grid = con, table = .art_contrast_effect_sizes(tab, f, at, rec, data)))
   }
 
   args <- list(fit$model, specs = f)
@@ -1582,12 +1615,14 @@
     args$lmer.df <- "satterthwaite"
   }
   em <- do.call(emmeans::emmeans, args)
-  con <- emmeans::contrast(em, method = "pairwise", adjust = adjust)
+  if (identical(fit$engine, "afex_rm")) em <- .restore_grid_names(em, fit$name_map, fit$level_map)
+  # `by` is passed on: renaming the grid of a repeated-measures ANOVA clears it.
+  con <- emmeans::contrast(em, method = "pairwise", by = if (length(by)) by, adjust = adjust)
   sum_args <- list(con, infer = c(TRUE, TRUE))
   if (fit$engine %in% c("glm", "glmer", "glmmtmb", "glmnb")) sum_args$type <- "response"
   sm <- suppressMessages(do.call(summary, sum_args))
   s <- as.data.frame(sm)
-  tab <- .std_contrasts(s, term, by, adjust)
+  tab <- .std_contrasts(s, term, by, adjust, .contrast_level_pairs(con, f))
   # emmeans cannot invert step-down p adjustments (Holm, Hochberg, FDR) into
   # intervals and Bonferroni-adjusts the CIs instead; record what was applied.
   ci_msg <- grep("^Conf-level adjustment: ", attr(sm, "mesg"), value = TRUE)
@@ -1620,14 +1655,21 @@
   if (identical(fit$fun, "stats::kruskal.test")) {
     return(.dunn_contrasts(rec, data, adjust, say))
   }
+  if (identical(fit$fun, "stats::oneway.test")) {
+    return(.welch_contrasts(rec, data, adjust, say))
+  }
+  # A Wilcoxon rank-sum test has two groups, so it is the pairwise comparison.
+  if (identical(fit$engine, "htest")) {
+    return(NULL)
+  }
   no_posthoc <- c(
-    htest = "classical (htest)", nparld = "nparLD", multinom = "multinomial",
-    mblogit = "multinomial mixed"
+    nparld = "nparLD", multinom = "multinomial", mblogit = "multinomial mixed"
   )
   if (fit$engine %in% names(no_posthoc)) {
     say(
       "No pairwise post-hoc contrasts are computed for ", no_posthoc[[fit$engine]],
-      " fits; follow up with a dedicated test (e.g. FSA::dunnTest() after Kruskal-Wallis)."
+      " fits; follow a significant effect up with a test made for that design",
+      if (identical(fit$engine, "nparld")) " (e.g. Holm-adjusted Wilcoxon signed-rank tests)", "."
     )
     return(NULL)
   }
@@ -1653,7 +1695,7 @@
     key <- if (length(by)) paste0(f, " | ", paste(by, collapse = ", ")) else f
     res <- tryCatch(
       withCallingHandlers(
-        .contrast_family(fit, f, by, adjust, predictors),
+        .contrast_family(fit, f, by, adjust, rec, data),
         warning = function(w) invokeRestart("muffleWarning"),
         message = function(m) {
           if (grepl("misleading due to involvement in interactions", conditionMessage(m), fixed = TRUE)) {
@@ -1701,7 +1743,6 @@
       " interaction; interpret the simple effects instead"
     )
   }
-  if (identical(fit$engine, "art")) tab <- .art_contrast_effect_sizes(tab, rec, data)
   # ART-C simple effects are adjusted with p.adjust(), which knows no Tukey,
   # Sidak, Scheffe or multivariate-t; those fall back to Holm, and the methods
   # text has to name what was actually applied.
@@ -1716,33 +1757,26 @@
 # meaning on the outcome scale. Computed on the raw outcome with the helper of
 # reportArtCon(): matched pairs on per-participant means for a within factor,
 # independent groups otherwise; a simple effect uses the rows at its `by`
-# levels. The sign follows the contrast's t statistic. A row whose levels
-# cannot be recovered gets NA.
-.art_contrast_effect_sizes <- function(tab, rec, data) {
-  tab$r_rb <- tab$r_rb_low <- tab$r_rb_high <- NA_real_
+# levels (`at`: a character matrix with one row per contrast and one named
+# column per `by` factor, or NULL). The sign follows the contrast's t statistic.
+.art_contrast_effect_sizes <- function(tab, f, at, rec, data) {
+  tab[c("r_rb", "r_rb_low", "r_rb_high")] <- NA_real_
   y <- rec$outcome
   id <- rec$cluster
+  paired <- !is.null(id) && isTRUE(rec$within[[f]])
   for (i in seq_len(nrow(tab))) {
     es <- tryCatch({
-      f <- strsplit(tab$term[[i]], " | ", fixed = TRUE)[[1]][[1]]
-      lv <- strsplit(tab$contrast[[i]], " - ", fixed = TRUE)[[1]]
-      stopifnot(length(lv) == 2L)
       d <- data
-      if (!is.na(tab$by[[i]])) {
-        for (cond in strsplit(tab$by[[i]], ", ", fixed = TRUE)[[1]]) {
-          kv <- strsplit(cond, " = ", fixed = TRUE)[[1]]
-          stopifnot(length(kv) == 2L, kv[[1]] %in% names(d))
-          d <- d[as.character(d[[kv[[1]]]]) == kv[[2]], , drop = FALSE]
-        }
-      }
+      for (v in colnames(at)) d <- d[as.character(d[[v]]) == at[i, v], , drop = FALSE]
       d[[f]] <- as.character(d[[f]])
-      paired <- !is.null(id) && isTRUE(rec$within[[f]])
       if (!paired && !is.null(id)) {
         # A between-subjects factor of a clustered design: one value per
         # participant (the mean over the other conditions), not one per row.
         d <- stats::aggregate(d[y], d[c(id, f)], mean)
       }
-      .art_con_effect_size(d, f, y, lv[[1]], lv[[2]], paired = paired, id = if (paired) id)
+      .art_con_effect_size(d, f, y, tab$level1[[i]], tab$level2[[i]],
+        paired = paired, id = if (paired) id
+      )
     }, error = function(e) NULL)
     if (is.null(es)) next
     sgn <- if (isTRUE(tab$statistic[[i]] < 0)) -1 else 1
@@ -1752,6 +1786,15 @@
     tab$r_rb_high[[i]] <- lims[[2]]
   }
   tab
+}
+
+
+# Internal: "\textit{A} vs.\ \textit{B}" for one row of a contrast table.
+.contrast_tex <- function(r) {
+  if (anyNA(c(r$level1, r$level2))) {
+    return(paste0("\\textit{", latex_escape(r$contrast), "}"))
+  }
+  paste0("\\textit{", latex_escape(r$level1), "} vs.\\ \\textit{", latex_escape(r$level2), "}")
 }
 
 
@@ -1772,12 +1815,7 @@
   vapply(seq_len(nrow(con)), function(i) {
     r <- con[i, ]
     vars <- strsplit(r$term, " | ", fixed = TRUE)[[1]]
-    lv <- strsplit(r$contrast, " - ", fixed = TRUE)[[1]]
-    contrast <- if (length(lv) == 2L) {
-      paste0("\\textit{", latex_escape(lv[[1]]), "} vs.\\ \\textit{", latex_escape(lv[[2]]), "}")
-    } else {
-      paste0("\\textit{", latex_escape(r$contrast), "}")
-    }
+    contrast <- .contrast_tex(r)
     at <- if (!is.na(r$by)) paste0(" (at ", latex_escape(r$by), ")") else ""
     lab <- switch(r$scale,
       `odds ratio` = "OR", ratio = ratio_label,
@@ -1808,6 +1846,12 @@
       return(paste0(
         "The ART-C contrast ", contrast, " of \\textit{", latex_escape(vars[[1]]), "}", at, " on ", dv_tex, " ",
         verdict, " (", sub("^, ", "", stat), if (nzchar(stat)) ", " else "", p_txt, adj, es, ")."
+      ))
+    }
+    if (identical(r$scale, "mean rank")) {
+      return(paste0(
+        "Dunn's test of ", contrast, " of \\textit{", latex_escape(vars[[1]]), "} on ", dv_tex, " ",
+        verdict, " (", sub("^, ", "", stat), ", ", p_txt, adj, ")."
       ))
     }
     paste0(
@@ -1851,23 +1895,78 @@
     dt <- FSA::dunnTest(d[[rec$outcome]], droplevels(as.factor(d[[pred]])), method = method)
   ))
   res <- .dunn_res(dt)
+  lookup <- .contrast_pair_lookup(.iv_levels(d, pred))
+  pairs <- t(vapply(as.character(res$Comparison), function(l) {
+    p <- .match_contrast_pair(l, lookup = lookup)
+    if (is.null(p)) c(NA_character_, NA_character_) else p
+  }, character(2)))
   tab <- data.frame(
     term = pred, by = NA_character_, contrast = as.character(res$Comparison),
+    level1 = pairs[, 1L], level2 = pairs[, 2L],
     estimate = NA_real_, scale = "mean rank", SE = NA_real_, df = NA_real_,
     lower.CL = NA_real_, upper.CL = NA_real_, statistic = res$Z, p.value = res$P.adj,
-    adjust = method, stringsAsFactors = FALSE, row.names = NULL
+    adjust = method, note = NA_character_, stringsAsFactors = FALSE, row.names = NULL
   )
   list(emmeans = list(dunn = dt), contrasts = tab, simple = character(0),
        simple_adjust = method, engine = "dunn")
 }
 
 
+# Internal: pairwise Welch t-tests as the follow-up of Welch's ANOVA. Each pair
+# has its own standard error and degrees of freedom, so the follow-up does not
+# assume the equal variances that the omnibus test avoids. The p-values take the
+# requested p.adjust() correction (Holm for the ones it does not know, as for the
+# ART-C simple effects) and the intervals Bonferroni, as emmeans does for the
+# other routes. NULL for two groups: there the omnibus test is the comparison.
+.welch_contrasts <- function(rec, data, adjust, say) {
+  pred <- rec$predictors[[1]]
+  y <- data[[rec$outcome]]
+  g <- droplevels(as.factor(data[[pred]]))
+  if (nlevels(g) < 3L) {
+    return(NULL)
+  }
+  method <- if (adjust %in% stats::p.adjust.methods) adjust else "holm"
+  if (!identical(method, adjust)) {
+    say("Welch's t-tests do not support adjust = \"", adjust, "\"; the comparisons are Holm-adjusted.")
+  }
+  pairs <- t(utils::combn(levels(g), 2L))
+  adjusted <- !.adjustment_is_none(method)
+  level <- if (adjusted) 1 - 0.05 / nrow(pairs) else 0.95
+  rows <- lapply(seq_len(nrow(pairs)), function(i) {
+    tt <- tryCatch(
+      stats::t.test(y[g == pairs[i, 1L]], y[g == pairs[i, 2L]], conf.level = level),
+      error = function(e) {
+        say("The comparison ", pairs[i, 1L], " - ", pairs[i, 2L], " could not be computed: ", conditionMessage(e))
+        NULL
+      }
+    )
+    if (is.null(tt)) {
+      return(rep(NA_real_, 7L))
+    }
+    c(tt$estimate[[1]] - tt$estimate[[2]], tt$stderr, tt$parameter, tt$conf.int, tt$statistic, tt$p.value)
+  })
+  v <- do.call(rbind, rows)
+  tab <- data.frame(
+    term = pred, by = NA_character_, contrast = paste(pairs[, 1L], "-", pairs[, 2L]),
+    level1 = pairs[, 1L], level2 = pairs[, 2L],
+    estimate = v[, 1L], scale = "difference", SE = v[, 2L], df = v[, 3L],
+    lower.CL = v[, 4L], upper.CL = v[, 5L], statistic = v[, 6L],
+    p.value = stats::p.adjust(v[, 7L], method = method), adjust = method,
+    ci_adjust = if (adjusted) "bonferroni" else "none", note = NA_character_,
+    stringsAsFactors = FALSE, row.names = NULL
+  )
+  list(contrasts = tab, simple = character(0), simple_adjust = method, engine = "welch")
+}
+
+
 # Internal: the methods sentence describing the post-hoc comparisons.
 .contrasts_methods_text <- function(engine, adjust, simple, simple_adjust = adjust, flagged = FALSE) {
-  # Dunn's test has one family; name the correction it actually applied.
-  if (identical(engine, "dunn")) adjust <- simple_adjust
+  # The one-way follow-ups have one family; name the correction actually applied.
+  if (engine %in% c("dunn", "welch")) adjust <- simple_adjust
   how <- if (identical(engine, "dunn")) {
     "Pairwise post-hoc comparisons (Dunn's test, `FSA::dunnTest`)"
+  } else if (identical(engine, "welch")) {
+    "Pairwise post-hoc comparisons (Welch's t-tests, `stats::t.test`)"
   } else if (identical(engine, "art")) {
     "Pairwise post-hoc comparisons (ART-C contrasts, `ARTool::art.con`)"
   } else if (identical(engine, "lm_hc3")) {
@@ -1953,9 +2052,16 @@
 #' within each level of the others -- are added only for interactions that
 #' are in the model and significant in the Type III omnibus test.
 #'
+#' Welch's ANOVA is followed up with pairwise Welch t-tests
+#' (\code{stats::t.test()}), which do not assume equal variances either, and
+#' the Kruskal-Wallis test with Dunn's test (\code{FSA::dunnTest()}). Both take
+#' the corrections of [stats::p.adjust()] and use Holm for any other. A test of
+#' two groups is the comparison itself, so it has no \code{$contrasts}.
+#'
 #' Every contrast is written out as a result sentence for the mixed models,
-#' the ANOVA routes (\code{aov}, \code{afex}, HC3 and repeated-measures
-#' ANOVA) and the aligned rank transform. The sentences name the adjustment of
+#' the ANOVA routes (\code{aov}, \code{afex}, HC3, Welch and repeated-measures
+#' ANOVA), the Kruskal-Wallis test and the aligned rank transform. The
+#' sentences name the adjustment of
 #' the p-value and of the confidence interval; \pkg{emmeans} cannot invert
 #' step-down adjustments such as Holm into intervals and Bonferroni-adjusts
 #' those intervals. ART-C contrasts are differences in aligned ranks, so their
@@ -2071,12 +2177,12 @@
 #'   and written as a sentence for every non-significant contrast. Contrasts
 #'   from \pkg{emmeans} use \code{emmeans::test(side = "equivalence")} with the
 #'   same \code{adjust}; this accepts one symmetric \code{delta} only, so
-#'   asymmetric bounds there are an error. A two-group Welch or Wilcoxon route
-#'   (no \pkg{emmeans} contrasts) uses \code{TOSTER::t_TOST()} or
-#'   \code{TOSTER::wilcox_TOST()}, which also take asymmetric bounds. Only
-#'   outcomes analysed on the raw scale (linear and rank-free continuous
+#'   asymmetric bounds there are an error. The Welch and Wilcoxon routes (no
+#'   \pkg{emmeans} contrasts) use \code{TOSTER::t_TOST()} for each pair of
+#'   groups or \code{TOSTER::wilcox_TOST()}, which also take asymmetric bounds.
+#'   Only outcomes analysed on the raw scale (linear and rank-free continuous
 #'   routes) are supported; the package \pkg{TOSTER} is needed for the
-#'   two-group routes. Bayes factors are not provided.
+#'   Welch and Wilcoxon routes. Bayes factors are not provided.
 #'
 #' @return An object of class \code{"colley_fit"}: a list with
 #'   \code{recommendation} (the [recommend_test()] object, updated to record
@@ -2092,11 +2198,12 @@
 #'   \code{converged} (flags), \code{anova} (the omnibus table: term, df1, df2,
 #'   statistic, stat_name, p), \code{emmeans} (a named list of the estimated
 #'   marginal means grids) and \code{contrasts} (a data frame with one row per
-#'   comparison: \code{term}, \code{by}, \code{contrast}, \code{estimate},
-#'   \code{scale}, \code{SE}, \code{df}, confidence limits, \code{statistic},
-#'   \code{p.value}, \code{adjust}, \code{ci_adjust} for \pkg{emmeans}
-#'   contrasts, \code{r_rb}, \code{r_rb_low}, \code{r_rb_high} for ART-C
-#'   contrasts; or \code{NULL}), \code{methods} (plain
+#'   comparison: \code{term}, \code{by}, \code{contrast}, \code{level1} and
+#'   \code{level2} (the two levels compared, named as in the data),
+#'   \code{estimate}, \code{scale}, \code{SE}, \code{df}, confidence limits,
+#'   \code{statistic}, \code{p.value}, \code{adjust}, \code{ci_adjust} for
+#'   \pkg{emmeans} contrasts and Welch t-tests, \code{r_rb}, \code{r_rb_low},
+#'   \code{r_rb_high} for ART-C contrasts; or \code{NULL}), \code{methods} (plain
 #'   text), \code{methods_tex} (LaTeX-escaped), \code{text} (result sentences,
 #'   LaTeX), and \code{sentences} (\code{methods_tex} and \code{text}, in
 #'   manuscript order -- what \code{sink_to} writes). A \code{print} method
@@ -2384,7 +2491,10 @@ fit_recommended <- function(data, outcome, predictors = NULL, cluster = NULL,
       text <- c(text, .contrast_sentences(con, outcome, alpha, ratio_label = ratio_label))
     }
   } else if (identical(fit$engine, "htest")) {
-    text <- .htest_sentence(fit$model, outcome, predictors, data, alpha)
+    text <- c(
+      .htest_sentence(fit$model, outcome, predictors, data, alpha),
+      .contrast_sentences(con, outcome, alpha)
+    )
   } else if (fit$engine %in% c("aov", "afex", "afex_rm", "anova3", "lm_hc3") && !is.null(omni)) {
     dv_tex <- latex_escape(outcome)
     intro <- switch(fit$engine,
@@ -2426,10 +2536,10 @@ fit_recommended <- function(data, outcome, predictors = NULL, cluster = NULL,
   # Equivalence tests (TOST) for the non-significant contrasts.
   equivalence <- NULL
   if (!is.null(eq_bounds)) {
-    equivalence <- if (!is.null(con) && !identical(fit$engine, "htest")) {
-      .equivalence_emmeans(cgrids, eq_bounds, adjust)
-    } else if (identical(fit$engine, "htest")) {
-      .equivalence_toster(fit, rec, data, eq_bounds, alpha)
+    equivalence <- if (identical(fit$engine, "htest")) {
+      .equivalence_toster(fit, rec, data, con, eq_bounds, alpha)
+    } else if (!is.null(con)) {
+      .equivalence_emmeans(cgrids, con, eq_bounds, adjust)
     } else {
       NULL
     }
@@ -2463,7 +2573,11 @@ fit_recommended <- function(data, outcome, predictors = NULL, cluster = NULL,
   notes <- c(fit$notes, lrt_note, if (!is.null(equivalence)) paste0(
     "Equivalence was tested with two one-sided tests (TOST; Lakens, 2017) against bounds of ",
     .eq_bounds_txt(eq_bounds), " in raw units of `", outcome, "`",
-    if (!identical(fit$engine, "htest")) paste0(", with the same ", .adjust_label(adjust), " adjustment as the contrasts") else "", "."
+    if (.adjustment_is_none(equivalence$adjust[[1]])) {
+      ""
+    } else {
+      paste0(", with the same ", .adjust_label(equivalence$adjust[[1]]), " adjustment as the contrasts")
+    }, "."
   ))
   if (!is.null(fit$re_steps) && nrow(fit$re_steps) > 1L) {
     notes <- c(notes, .re_steps_text(fit$re_steps))
@@ -2574,7 +2688,7 @@ print.colley_fit <- function(x, ...) {
     cat("Omnibus tests:\n")
     print(data.frame(
       term = a$term, df1 = round(a$df1, 2), df2 = round(a$df2, 2),
-      statistic = paste0(ifelse(a$stat_name == "F", "F = ", "Chisq = "), .fmt_num(a$statistic)),
+      statistic = paste0(ifelse(a$stat_name == "chisq", "Chisq", a$stat_name), " = ", .fmt_num(a$statistic)),
       p = signif(a$p, 3), stringsAsFactors = FALSE
     ), row.names = FALSE)
     cat("\n")

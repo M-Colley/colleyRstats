@@ -85,6 +85,11 @@ existing scripts. To reproduce the tests and numbers of 0.3.2 with
   restores the old format. `rFromWilcox()` and `rFromNPAV()` follow the option as
   well.
 
+- `score_reliability()` computes omega for the sum of the items as they are, which
+  is what the scores are based on. It used standardized items. The two differ when
+  the items have unequal variances: .87 instead of .81 in an example with raw TLX
+  ratings. Omega no longer needs a suggested package.
+
 ## NEW FEATURES
 
 - Welch's ANOVA is followed by pairwise Welch t-tests (Holm-adjusted by default)

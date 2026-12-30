@@ -909,11 +909,10 @@
   tryCatch(
     {
       if (identical(tab$stat_name, "F")) {
-        es <- as.data.frame(effectsize::F_to_omega2(
-          tab$statistic, tab$df1, tab$df2, ci = 0.95, alternative = "two.sided"
-        ))
+        es <- as.data.frame(effectsize::F_to_omega2(tab$statistic, tab$df1, tab$df2, ci = NULL))
+        lim <- .omega2_ci(tab$statistic, tab$df1, tab$df2)
         return(sub(", \\$", ", approximate $", .es_clause(
-          "\\omega_{p}^{2}", es$Omega2_partial, es$CI_low, es$CI_high
+          "\\omega_{p}^{2}", es$Omega2_partial, lim[[1]], lim[[2]]
         )))
       }
       if (is.null(data)) {

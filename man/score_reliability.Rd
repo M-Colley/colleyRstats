@@ -99,15 +99,15 @@ flipped, and a negative alpha means a genuine problem rather than a forgotten
 reversal.
 }
 \details{
-McDonald's omega (total) is added when \pkg{psych} is installed. It is
-computed from an unrotated one-factor solution
-(\code{psych::fa(nfactors = 1, rotate = "none")}) as
-\eqn{1 - \sum u^2 / \sum R}{1 - sum(u2) / sum(R)}, which is the
-\code{omega.tot} that \code{psych::omega(nfactors = 1)} reports, without that
-function's dependence on \pkg{GPArotation} and without its automatic
-flipping of negatively loading items -- which would hide exactly the
-reverse-coding error this function is meant to expose. Omega needs at least
-three items; for two-item scales it is not identified.
+McDonald's omega (total) is the reliability of the item sum in a one-factor
+model: \eqn{(\sum \lambda)^2 / ((\sum \lambda)^2 + \sum \theta)}{(sum(loadings))^2 /
+((sum(loadings))^2 + sum(error variances))}. The model is estimated by maximum
+likelihood (\code{stats::factanal()}). Loadings and error variances are in the
+unit of the items, because the scores are sums or means of unstandardized items.
+\pkg{colleyRstats} up to 0.3.2 used standardized items, which differs when the
+items have unequal variances. Items that load negatively are not flipped, since
+that would hide the reverse-coding error this function is meant to expose. Omega
+needs at least three items; for two-item scales it is not identified.
 
 For two-item scales (the SUS Learnability scale, three TiA subscales) the
 Spearman-Brown coefficient \eqn{2r / (1 + r)} is reported as well, which
@@ -119,15 +119,12 @@ Confidence intervals (\code{ci = TRUE}, the default) are added for alpha,
 using Feldt's exact F-based interval (\code{psych::alpha()} and
 \code{psych::alpha.ci()})
 (\code{alpha_ci_low}, \code{alpha_ci_high}), and for omega, using a Wald
-interval with robust standard errors from the congeneric one-factor model
+interval with robust standard errors from the same one-factor model
 (\code{lavaan::cfa(estimator = "MLR")}; Kelley & Pornprasertmanit, 2016),
 limited to the range from 0 to 1 (\code{omega_ci_low},
-\code{omega_ci_high}). That model is fitted by maximum likelihood, whereas
-the point estimate \code{omega} comes from the minres solution described
-above; the two are close but not identical, so the point estimate can lie
-slightly off the centre of its interval. An interval is \code{NA} when
-\pkg{psych} / \pkg{lavaan} is not installed or the model did not converge
-(see \code{note}).
+\code{omega_ci_high}). An interval is \code{NA} when \pkg{psych} / \pkg{lavaan}
+is not installed, or when the model did not converge or has a negative error
+variance (see \code{note}).
 
 Alpha and omega computed from Pearson correlations assume continuous items.
 With \code{ordinal = TRUE} the columns \code{alpha_ordinal} and

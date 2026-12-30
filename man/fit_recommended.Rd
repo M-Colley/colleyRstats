@@ -116,27 +116,26 @@ error term.}
 
 \item{re_reduction}{How the random-effects structure of a linear or
 generalized linear mixed model (\pkg{lme4}) is reduced when the full
-structure fails. \code{"stepwise"} (default): fit the full structure; on
-non-convergence try the optimizers of \code{lme4::allFit()} and keep the
-first converged, non-singular fit; if the fit is singular
-(\code{lme4::isSingular(tol = 0.01)}: a component of the random effects has a
-standard deviation below 1\% of the residual one; with the default of
-\pkg{lme4}, \code{1e-4}, the result could depend on the order of the factor
-levels), fit the
-uncorrelated model (\code{afex::lmer_alt(..., expand_re = TRUE)} for linear
-models, \code{afex::mixed(..., expand_re = TRUE, method = "LRT")} for
-generalized linear models, both with sum-to-zero contrasts; for a factor
-with three or more levels an uncorrelated model still depends on the order
-of the levels); if that is singular too, remove the random
-slope term with the smallest variance (terms contained in a retained
-interaction slope are kept) and repeat, one term at a time. The random
-intercept is never removed. Every step is recorded in
-\code{$random_effects_steps} and \code{$methods}. \code{"legacy"} is the
-0.3.2 rule: full structure, main-effect slopes only, then intercepts only,
-which drops every slope when one variance component is degenerate and
-inflates the type I error of the corresponding fixed effects (Barr et al.,
-2013). Cumulative link mixed models and negative-binomial models always
-use the legacy list.}
+structure fails. \code{"stepwise"} (default) fits the full structure with
+correlated random slopes first. If this fit is singular or does not converge,
+it is repeated with the optimizers \code{bobyqa} and \code{nlminbwrap}, and the
+converged fit with the highest likelihood is used. If that is still singular,
+uncorrelated variance components replace the random slopes. For a factor this
+is a random intercept per combination of cluster and level, e.g.
+\code{(1 | id) + (1 | id:a)} (complex random intercepts; Scandola & Tidoni,
+2024). For a numeric predictor it is \code{(0 + scale(x) | id)}. Components
+that are practically zero are then removed one at a time, the smallest first.
+The random intercept of the cluster always stays. Every step is recorded in
+\code{$random_effects_steps} and \code{$methods}. A fit counts as singular when
+a component of the random effects has a standard deviation below 1\% of the
+residual one. For correlated slopes this is the smallest principal component
+of their contribution to the fitted values, which depends neither on the order
+of the factor levels nor on the unit of a numeric predictor.
+\code{"legacy"} is the 0.3.2 rule: full structure, main-effect slopes only,
+then intercepts only. It drops every slope when one variance component is
+degenerate, which inflates the type I error of the corresponding fixed effects
+(Barr et al., 2013). Cumulative link mixed models and negative-binomial models
+always use the legacy list.}
 
 \item{omnibus_test}{\code{"Wald"} (default) or \code{"LRT"}. For generalized
 linear mixed models (\code{glmer}) \code{"LRT"} gives Type III
@@ -171,10 +170,10 @@ the function, call and random effects actually used), \code{formula},
 with model coercions and any incomplete-participant exclusions applied),
 \code{engine}, \code{model_function} (the function actually called, e.g.
 \code{"lmerTest::lmer"}),
-\code{random} (the random-effects term kept), \code{random_effects_steps}
+\code{random} (the random-effects terms kept), \code{random_effects_steps}
 (a data frame with one row per random-effects fit tried: \code{step},
-\code{formula}, \code{singular}, \code{converged}; \code{NULL} for
-other routes), \code{singular} and
+\code{formula}, \code{random}, \code{singular}, \code{converged};
+\code{NULL} for other routes), \code{singular} and
 \code{converged} (flags), \code{anova} (the omnibus table: term, df1, df2,
 statistic, stat_name, p), \code{emmeans} (a named list of the estimated
 marginal means grids) and \code{contrasts} (a data frame with one row per
@@ -279,9 +278,16 @@ Barr, D. J., Levy, R., Scheepers, C., & Tily, H. J. (2013).
 Random effects structure for confirmatory hypothesis testing: Keep it
 maximal. \emph{Journal of Memory and Language, 68}(3), 255--278.
 
+Bates, D., Kliegl, R., Vasishth, S., & Baayen, H. (2015). Parsimonious mixed
+models. \doi{10.48550/arXiv.1506.04967}
+
 Matuschek, H., Kliegl, R., Vasishth, S., Baayen, H., & Bates, D. (2017).
 Balancing Type I error and power in linear mixed models. \emph{Journal of
 Memory and Language, 94}, 305--315.
+
+Scandola, M., & Tidoni, E. (2024). Reliability and feasibility of linear mixed
+models in fully crossed experimental designs. \emph{Advances in Methods and
+Practices in Psychological Science, 7}(1). \doi{10.1177/25152459231214454}
 }
 \seealso{
 \code{\link[=recommend_test]{recommend_test()}} for the choice alone, \code{\link[=plot_fit]{plot_fit()}} for a figure

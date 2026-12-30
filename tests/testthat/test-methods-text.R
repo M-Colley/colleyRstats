@@ -71,56 +71,48 @@ test_that("the recorded random slopes are those of the fitted model", {
   expect_false(rnd$slope_interaction)
   expect_identical(rnd$dropped$slopes, c("a", "b"))
   expect_match(f$methods, "random slopes for `a` and `b` and their interaction were included in the initial model", fixed = TRUE)
-  expect_match(f$methods, "simplified to `(1 + a", fixed = TRUE)
+  expect_match(f$methods, "simplified to `(1 | id) + (1 | id:a)`", fixed = TRUE)
 })
 
-test_that("uncorrelated random slopes do not depend on the order of two levels", {
+test_that("the order of the levels does not change the reported test", {
   skip_if_not_installed("lme4")
   skip_if_not_installed("lmerTest")
-  skip_if_not_installed("afex")
-  set.seed(11)
-  d <- expand.grid(id = factor(1:18), trial = 1:4, a = c("a1", "a2"))
-  int <- stats::rnorm(18)
-  # The slopes are proportional to the intercepts, so their correlation is 1.
-  d$y <- int[d$id] + (0.4 + int[d$id]) * (d$a == "a2") + stats::rnorm(nrow(d))
-  rev <- transform(d, a = factor(a, levels = c("a2", "a1")))
-  fits <- lapply(list(d, rev), quiet_fit, "y", "a", "id", rm_method = "lmm")
-  expect_identical(fits[[1]]$random, "(1 + a || id)")
-  expect_equal(fits[[1]]$anova$p, fits[[2]]$anova$p, tolerance = 1e-4)
-  expect_match(fits[[1]]$methods, "random slopes of the fitted model refer to sum-to-zero contrasts", fixed = TRUE)
-})
-
-test_that("the order of two levels does not decide whether a fit is singular", {
-  skip_if_not_installed("lme4")
-  skip_if_not_installed("lmerTest")
-  skip_if_not_installed("afex")
-  # The correlation of the full model is 1 in both orders. The smallest component
-  # is 0 in one order and just above the default tolerance of lme4 in the other.
+  # Both data sets are singular in the full model. The order of the levels used to
+  # decide which slopes were kept (three levels: p = .14 or p = .35).
   set.seed(31)
-  d <- expand.grid(trial = 1:3, a = factor(c("a1", "a2")), id = factor(1:14))
-  d$y <- stats::rnorm(14)[d$id] + stats::rnorm(14, 0.5, 0.5)[d$id] * (d$a == "a2") + stats::rnorm(84)
-  rev <- transform(d, a = factor(a, levels = c("a2", "a1")))
-  fits <- lapply(list(d, rev), quiet_fit, "y", "a", "id", rm_method = "lmm")
-  expect_identical(fits[[2]]$random, fits[[1]]$random)
-  expect_equal(fits[[2]]$anova$p, fits[[1]]$anova$p, tolerance = 1e-4)
-  expect_match(fits[[1]]$methods, "singular: `lme4::isSingular(tol = 0.01)`", fixed = TRUE)
+  two <- expand.grid(trial = 1:3, a = factor(c("a1", "a2")), id = factor(1:14))
+  two$y <- stats::rnorm(14)[two$id] + stats::rnorm(14, 0.5, 0.5)[two$id] * (two$a == "a2") + stats::rnorm(84)
+  set.seed(62)
+  three <- expand.grid(trial = 1:3, a = factor(c("a1", "a2", "a3")), id = factor(1:14))
+  three$y <- stats::rnorm(14)[three$id] + matrix(stats::rnorm(42, 0, 0.5), 14)[cbind(three$id, three$a)] + stats::rnorm(126)
+  for (d in list(two, three)) {
+    lv <- levels(d$a)
+    fits <- lapply(list(lv, rev(lv), c(lv[-1], lv[1])), function(o) {
+      quiet_fit(transform(d, a = factor(a, levels = o)), "y", "a", "id", rm_method = "lmm", contrasts = FALSE)
+    })
+    expect_length(unique(vapply(fits, `[[`, "", "random")), 1L)
+    p <- vapply(fits, function(f) f$anova$p, numeric(1))
+    expect_equal(p, rep(p[[1]], 3), tolerance = 1e-3)
+  }
 })
 
-test_that("random effects of an expanded model are named after the predictor", {
-  skip_if_not_installed("afex")
+test_that("random effects are named as in the data", {
+  skip_if_not_installed("lme4")
   skip_if_not_installed("performance")
   skip_if_not_installed("parameters")
-  set.seed(5)
-  d <- expand.grid(id = factor(1:16), trial = 1:3, a = c("a1", "a2"), b = c("b1", "b2"))
-  d$y <- stats::rnorm(16)[d$id] + stats::rnorm(16)[d$id] * (d$a == "a2") * (d$b == "b2") + stats::rnorm(nrow(d))
-  # do.call() puts the data into the call: afex evaluates it in its own frames.
-  m <- suppressWarnings(suppressMessages(
-    do.call(afex::lmer_alt, list(y ~ a * b + (a * b || id), data = d, expand_re = TRUE, check_contrasts = TRUE))
+  set.seed(1)
+  d <- expand.grid(r = 1:4, a = c("a 1", "a2", "a3"), id = 1:14)
+  d$time_by_task <- stats::runif(nrow(d), 1, 150)
+  d$y <- stats::rnorm(14)[d$id] + stats::rnorm(42, 0, 0.6)[interaction(d$id, d$a)] +
+    stats::rnorm(14, 0, 0.01)[d$id] * d$time_by_task + stats::rnorm(nrow(d))
+  names(d)[2:3] <- c("Display Type", "P id")
+  m <- suppressMessages(lme4::lmer(
+    y ~ `Display Type` + time_by_task + (1 | `P id`) + (1 | `P id`:`Display Type`) + (0 + scale(time_by_task) | `P id`), d
   ))
-  txt <- grep("^The random effects had", suppressMessages(reportGLMM(m, dv = "y", coefficients = FALSE)), value = TRUE)
-  expect_match(txt, "SD a1 (id) = ", fixed = TRUE)
-  expect_match(txt, "SD a1:b1 (id) = ", fixed = TRUE)
-  expect_false(grepl("re1|by", txt))
+  txt <- suppressMessages(reportGLMM(m, dv = "y", coefficients = FALSE))
+  expect_match(txt, "from 42 levels of \\textit{P id:Display Type} and 14 levels of \\textit{P id}", fixed = TRUE, all = FALSE)
+  expect_match(txt, "SD Intercept (P id:Display Type) = ", fixed = TRUE, all = FALSE)
+  expect_match(txt, "SD scale(time\\_by\\_task) (P id) = ", fixed = TRUE, all = FALSE)
 })
 
 test_that("statistics are formatted in one way", {

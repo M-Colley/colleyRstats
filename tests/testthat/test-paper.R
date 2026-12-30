@@ -598,6 +598,7 @@ test_that("assumption_methods_text states an a priori choice by default (C1)", {
 
 test_that("analyze_and_report and report_all warn about ordinal outcomes and leave routing unchanged (C5)", {
   skip_if_not_installed("ggstatsplot")
+  skip_if_not_installed("rstatix")
   set.seed(5)
   d <- data.frame(
     g = factor(rep(c("A", "B"), each = 25)),

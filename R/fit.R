@@ -1680,7 +1680,7 @@
     return(NULL)
   }
   if (!requireNamespace("emmeans", quietly = TRUE)) {
-    say("Install 'emmeans' to compute post-hoc contrasts.")
+    warning("Post hoc contrasts could not be computed: the 'emmeans' package is not installed.", call. = FALSE)
     return(NULL)
   }
 
@@ -1711,7 +1711,7 @@
         }
       ),
       error = function(e) {
-        say("Post-hoc contrasts for `", key, "` could not be computed: ", conditionMessage(e))
+        warning("Post hoc contrasts for `", key, "` could not be computed: ", conditionMessage(e), call. = FALSE)
         NULL
       }
     )
@@ -1884,7 +1884,7 @@
 # and the table records what was applied.
 .dunn_contrasts <- function(rec, data, adjust, say) {
   if (!requireNamespace("FSA", quietly = TRUE)) {
-    say("Install 'FSA' to follow the Kruskal-Wallis test up with Dunn's test.")
+    warning("Dunn's test could not be computed: the 'FSA' package is not installed.", call. = FALSE)
     return(NULL)
   }
   pred <- rec$predictors[[1]]
@@ -1942,7 +1942,10 @@
     tt <- tryCatch(
       stats::t.test(y[g == pairs[i, 1L]], y[g == pairs[i, 2L]], conf.level = level),
       error = function(e) {
-        say("The comparison ", pairs[i, 1L], " - ", pairs[i, 2L], " could not be computed: ", conditionMessage(e))
+        warning(
+          "The comparison ", pairs[i, 1L], " - ", pairs[i, 2L], " could not be computed: ",
+          conditionMessage(e), call. = FALSE
+        )
         NULL
       }
     )
@@ -2379,14 +2382,21 @@ fit_recommended <- function(data, outcome, predictors = NULL, cluster = NULL,
     }
   }
 
+  # A result that could not be computed is a warning whatever `verbose` says,
+  # and is kept in $warnings.
+  record <- function(w) fit$warnings <<- c(fit$warnings, conditionMessage(w))
+
   # Type III omnibus tests: from the fitted ANOVA table where the engine has
   # one, otherwise computed from the model.
   omni <- fit$anova
   if (is.null(omni) && fit$reporter %in% c("report_glmm", "report_clmm")) {
-    omni <- tryCatch(.omnibus_table(fit$model), error = function(e) {
-      if (isTRUE(verbose)) message("Type III omnibus tests could not be computed: ", conditionMessage(e))
-      NULL
-    })
+    omni <- withCallingHandlers(
+      tryCatch(.omnibus_table(fit$model), error = function(e) {
+        warning("Type III omnibus tests could not be computed: ", conditionMessage(e), call. = FALSE)
+        NULL
+      }),
+      warning = record
+    )
   }
 
   # Likelihood-ratio omnibus tests (opt-in): Wald chi-square tests of GLMMs and
@@ -2431,9 +2441,12 @@ fit_recommended <- function(data, outcome, predictors = NULL, cluster = NULL,
   simple_adjust <- adjust
   posthoc_engine <- fit$engine
   if (isTRUE(contrasts)) {
-    cres <- .fit_contrasts(fit, rec, data,
-      adjust = adjust, omnibus = omni,
-      interaction = interaction, verbose = verbose, alpha = alpha
+    cres <- withCallingHandlers(
+      .fit_contrasts(fit, rec, data,
+        adjust = adjust, omnibus = omni,
+        interaction = interaction, verbose = verbose, alpha = alpha
+      ),
+      warning = record
     )
     if (!is.null(cres)) {
       emm <- cres$emmeans
@@ -2461,7 +2474,7 @@ fit_recommended <- function(data, outcome, predictors = NULL, cluster = NULL,
     # $sentences and sink_to are standalone LaTeX with no \providecommand stubs,
     # so a name macro such as \B{} would be an undefined control sequence.
     op <- options(colleyRstats.name_macros = FALSE, colleyRstats.omnibus_override = if (!is.null(lrt_note)) omni)
-    text <- tryCatch(
+    text <- withCallingHandlers(tryCatch(
       suppressMessages(do.call(fit$reporter, c(
         list(report_object, dv = outcome),
         # Mixed-model reporters: omnibus tests only. The pairwise sentences come
@@ -2470,16 +2483,11 @@ fit_recommended <- function(data, outcome, predictors = NULL, cluster = NULL,
         if (fit$reporter %in% c("report_glmm", "report_clmm")) list(coefficients = FALSE, alpha = alpha)
       ))),
       error = function(e) {
-        if (isTRUE(verbose)) {
-          message(
-            "Fitted, but could not build the report sentence automatically: ",
-            conditionMessage(e)
-          )
-        }
+        warning("The result sentences could not be written: ", conditionMessage(e), call. = FALSE)
         NULL
       },
       finally = options(op)
-    )
+    ), warning = record)
     if (!is.null(text) && identical(fit$engine, "art") && !is.null(fit$art_error)) {
       err_tex <- if (identical(fit$art_error, "strata")) {
         paste0(

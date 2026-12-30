@@ -449,6 +449,7 @@ test_that("a clustered nominal outcome is fitted with a random intercept, not as
 
 test_that("over-dispersed counts are fitted as negative binomial and reported as IRRs", {
   skip_if_not_installed("MASS")
+  skip_if_not_installed("emmeans")
   skip_if_not_installed("parameters")
   set.seed(6)
   oc <- data.frame(g = factor(rep(c("x", "y"), each = 40)))
@@ -504,7 +505,7 @@ test_that("contrast failures are reported instead of silently returning NULL", {
   d <- make_study()
   rec <- recommend_test(d, "score", "cond")
   broken <- list(model = "not a model", engine = "lm")
-  expect_message(
+  expect_warning(
     res <- colleyRstats:::.fit_contrasts(broken, rec, d),
     "could not be computed"
   )
@@ -1360,6 +1361,7 @@ test_that("equivalence_bounds add TOST results next to the contrasts (C10)", {
 
 test_that("mixed designs use a split-plot repeated-measures ANOVA (C3)", {
   skip_if_not_installed("afex")
+  skip_if_not_installed("emmeans")
   skip_if_not_installed("MASS")
   set.seed(42)
   n <- 20
@@ -1420,6 +1422,7 @@ test_that("ART in mixed designs uses Error() strata for the within factors only 
 
 test_that("repeated-measures ANOVA writes simple effects, not flagged marginal contrasts (C3, B5)", {
   skip_if_not_installed("afex")
+  skip_if_not_installed("emmeans")
   set.seed(4)
   d <- expand.grid(id = factor(1:24), a = factor(c("a1", "a2")), b = factor(c("b1", "b2")))
   d$y <- rnorm(nrow(d)) + rnorm(24)[d$id] +

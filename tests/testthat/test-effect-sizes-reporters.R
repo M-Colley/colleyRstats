@@ -110,17 +110,29 @@ test_that("A2: rFromWilcox() and rFromNPAV() are soft-deprecated", {
                abs(stats::qnorm(w$p.value / 2) / sqrt(20)))
 })
 
+test_that("the interval of omega squared comes from the noncentral F distribution", {
+  # Limits of the noncentrality parameter by inversion, without 'effectsize'.
+  limits <- function(f, df1, df2) {
+    ncp <- vapply(c(0.975, 0.025), function(p) {
+      gap <- function(ncp) stats::pf(f, df1, df2, ncp) - p
+      if (gap(0) < 0) 0 else stats::uniroot(gap, c(0, 500), tol = 1e-9)$root
+    }, numeric(1))
+    ncp / (ncp + df1 + df2 + 1)
+  }
+  for (x in list(c(0.26, 2, 37.91), c(6.39, 2, 37.91), c(12.4, 3, 90.2))) {
+    expect_equal(colleyRstats:::.omega2_ci(x[[1]], x[[2]], x[[3]]), limits(x[[1]], x[[2]], x[[3]]), tolerance = 1e-3)
+  }
+  # effectsize::F_to_omega2() gives [0, 0] for the first one.
+  expect_gt(colleyRstats:::.omega2_ci(0.26, 2, 37.91)[[2]], 0.1)
+})
+
 test_that("B2: one-sided statsExpressions intervals are never printed as two-sided", {
   ci <- colleyRstats:::.effect_ci_text
   # F-based omega squared with a one-sided interval: recomputed two-sided
-  ref <- as.data.frame(effectsize::F_to_omega2(6.385166, 2, 37.90503, alternative = "two.sided"))
-  txt <- ci("Omega2", ref$Omega2_partial, 0.031, 1, 0.95, f = 6.385166, df = 2, df_error = 37.90503)
-  expect_equal(
-    txt,
-    paste0(", 95\\% CI: [", colleyRstats:::.fmt_bounded(ref$CI_low), ", ",
-           colleyRstats:::.fmt_bounded(ref$CI_high), "]"),
-    ignore_attr = TRUE
-  )
+  est <- effectsize::F_to_omega2(6.385166, 2, 37.90503)$Omega2_partial
+  txt <- ci("Omega2", est, 0.031, 1, 0.95, f = 6.385166, df = 2, df_error = 37.90503)
+  ref <- colleyRstats:::.fmt_bounded(colleyRstats:::.omega2_ci(6.385166, 2, 37.90503))
+  expect_equal(txt, paste0(", 95\\% CI: [", ref[[1]], ", ", ref[[2]], "]"), ignore_attr = TRUE)
   # estimate not reproducible (afex GG-corrected): the one-sided bound is named
   txt <- ci("Omega2 (partial)", 0.147, 0.0007, 1, 0.95, f = 5.86, df = 1.78, df_error = 33.9)
   expect_match(txt, "lower bound of the one-sided 95\\% CI", fixed = TRUE)

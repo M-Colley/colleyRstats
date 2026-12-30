@@ -1128,40 +1128,31 @@ test_that("two-item scales report the Spearman-Brown coefficient", {
 })
 
 
-test_that("omega does not depend on GPArotation or psych::omega()", {
-  skip_if_not_installed("psych")
-  d <- sus_reliability_data()
+# Six items on a 0-100 scale. The two weakest items have the smallest variance.
+unequal_items <- function() {
+  set.seed(2)
+  trait <- stats::rnorm(100)
+  loading <- c(0.75, 0.2, 0.7, 0.3, 0.8, 0.6)
+  x <- vapply(1:6, function(i) {
+    c(55, 12, 45, 20, 55, 35)[i] + c(26, 8, 24, 12, 25, 22)[i] *
+      (loading[i] * trait + sqrt(1 - loading[i]^2) * stats::rnorm(100))
+  }, numeric(100))
+  stats::setNames(as.data.frame(pmin(pmax(5 * round(x / 5), 0), 100)), paste0("tlx_", 1:6))
+}
 
-  # psych::omega() routes through schmid(), which stops without GPArotation;
-  # the error used to be swallowed and omega came back NA without a reason.
-  local_mocked_bindings(
-    omega = function(...) stop("you need to have the GPArotation package installed"),
-    schmid = function(...) stop("you need to have the GPArotation package installed"),
-    .package = "psych"
+test_that("omega is the reliability of the unstandardized item sum", {
+  skip_if_not_installed("psych")
+  skip_if_not_installed("lavaan")
+  rel <- score_reliability(unequal_items(), "nasa_tlx", prefix = "tlx_", verbose = FALSE)
+  tlx <- rel[rel$n_items == 6, ]
+  # MBESS 5.0.1: ci.reliability(items, type = "omega", interval.type = "mlr")
+  # 0.3.2 gave .810 (standardized items), which is outside this interval.
+  expect_equal(unlist(tlx[c("omega", "omega_ci_low", "omega_ci_high")]), c(0.870549, 0.835208, 0.905890),
+    tolerance = 1e-4, ignore_attr = TRUE
   )
-  rel <- score_reliability(d, "sus", prefix = "sus_")
-
-  expect_true(all(is.finite(rel$omega[rel$n_items >= 3])))
-  expect_true(all(rel$omega[rel$n_items >= 3] > 0.8))
 })
-
-
-test_that("omega total agrees with psych::omega() on the same items", {
-  skip_if_not_installed("psych")
-  skip_if_not_installed("GPArotation")
-  d <- sus_reliability_data()
-  rel <- score_reliability(d, "sus", prefix = "sus_")
-
-  x <- colleyRstats:::.q_prepare(d, colleyRstats:::.q_get("sus"), paste0("sus_", 1:10))
-  usability <- x[, c(1, 2, 3, 5, 6, 7, 8, 9)]
-  ref <- suppressWarnings(suppressMessages(psych::omega(usability, nfactors = 1, plot = FALSE)))$omega.tot
-
-  expect_equal(rel$omega[rel$subscale == "Usability"], ref, tolerance = 1e-6)
-})
-
 
 test_that("omega is not rescued by flipping items, so a forgotten reversal still shows", {
-  skip_if_not_installed("psych")
   set.seed(12)
   trait <- rnorm(60)
   d <- as.data.frame(lapply(1:10, function(i) round(pmin(pmax(3 + trait + rnorm(60, sd = 0.3), 1), 5))))
@@ -1401,6 +1392,13 @@ test_that("an improper one-factor solution gives a note instead of an interval",
   res <- colleyRstats:::.q_omega_ci(noise, 0.95)
   expect_identical(res$low, NA_real_)
   expect_match(res$note, "did not converge", fixed = TRUE)
+  # The third item is the factor, almost without error.
+  set.seed(1)
+  trait <- stats::rnorm(15)
+  heywood <- cbind(trait + stats::rnorm(15), trait + stats::rnorm(15), trait + stats::rnorm(15, 0, 0.01))
+  res <- colleyRstats:::.q_omega_ci(heywood, 0.95)
+  expect_identical(res$low, NA_real_)
+  expect_match(res$note, "negative error variance", fixed = TRUE)
 })
 
 test_that("the notes of a two-item scale are all kept", {

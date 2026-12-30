@@ -509,6 +509,19 @@ expand_latex_macros <- function(x) {
   paste0(base, .effect_ci_text(name, value, low, high, conf_level, f, df, df_error, digits))
 }
 
+# Internal: two-sided confidence limits of omega squared from an F statistic. The
+# limits of the noncentrality parameter are those behind effectsize::F_to_eta2(),
+# and the population value of omega squared is ncp / (ncp + N), with
+# N = df1 + df2 + 1. effectsize::F_to_omega2() (1.0.3) applies the bias correction
+# of the estimate to the limits as well, so its interval is too narrow and can be
+# [0, 0].
+.omega2_ci <- function(f, df1, df2, conf_level = 0.95) {
+  eta <- effectsize::F_to_eta2(f, df1, df2, ci = conf_level, alternative = "two.sided")
+  eta <- c(eta$CI_low, eta$CI_high)
+  ncp <- df2 * eta / (1 - eta)
+  ncp / (ncp + df1 + df2 + 1)
+}
+
 # Internal: the confidence interval that follows an effect size, always
 # two-sided or explicitly labelled.
 #
@@ -516,10 +529,11 @@ expand_latex_macros <- function(x) {
 # eta, omega and epsilon squared and Kendall's W of its ANOVA-type and rank
 # tests (effectsize's default `alternative = "greater"`); printing such a
 # bound as "95% CI: [low, 1.00]" misstates it. For an F-based eta or omega
-# squared the two-sided interval is recomputed with effectsize::F_to_*(...,
-# alternative = "two.sided") from the test's F and df, provided that reproduces
-# the reported point estimate; otherwise (and for the rank-based coefficients)
-# the one-sided lower bound is printed and named as such.
+# squared the two-sided interval is recomputed from the test's F and df
+# (effectsize::F_to_eta2(..., alternative = "two.sided"), .omega2_ci()), provided
+# that effectsize::F_to_*() reproduces the reported point estimate; otherwise (and
+# for the rank-based coefficients) the one-sided lower bound is printed and named
+# as such.
 .effect_ci_text <- function(name, value, low, high, conf_level = 0.95,
                             f = NULL, df = NULL, df_error = NULL, digits = 2) {
   num <- function(x) if (is.null(x) || length(x) == 0L) NA_real_ else suppressWarnings(as.numeric(x)[1])
@@ -556,8 +570,8 @@ expand_latex_macros <- function(x) {
       )
       if (!is.null(two) && all(c("CI_low", "CI_high") %in% names(two)) &&
           is.finite(est) && abs(two[[1]][1] - est) < 0.005) {
-        return(paste0(", ", pct, " CI: [", fmt(two$CI_low[1], digits), ", ",
-                      fmt(two$CI_high[1], digits), "]"))
+        lim <- if (grepl("omega2", key)) .omega2_ci(fv, d1, d2, cl) else c(two$CI_low[1], two$CI_high[1])
+        return(paste0(", ", pct, " CI: [", fmt(lim[[1]], digits), ", ", fmt(lim[[2]], digits), "]"))
       }
     }
     return(paste0(", lower bound of the one-sided ", pct, " CI: ", fmt(lo, digits)))

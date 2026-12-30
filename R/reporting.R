@@ -954,10 +954,13 @@ reportMeanAndSD <- function(data, iv = "testiv", dv = "testdv", sink_to = NULL, 
 #' The effect size is followed by its confidence interval. statsExpressions
 #' returns one-sided intervals (upper bound 1) for eta, omega and epsilon
 #' squared and Kendall's W; these are never printed as two-sided intervals. For
-#' an F-based eta or omega squared the two-sided interval is recomputed with
-#' [effectsize::F_to_omega2()] / [effectsize::F_to_eta2()] when that reproduces
-#' the reported estimate; otherwise the one-sided lower bound is printed and
-#' labelled as such. Bootstrap intervals (rank-based tests) are not seeded:
+#' an F-based eta or omega squared the two-sided interval is recomputed from the
+#' noncentral F distribution when [effectsize::F_to_eta2()] or
+#' [effectsize::F_to_omega2()] reproduces the reported estimate; otherwise the
+#' one-sided lower bound is printed and labelled as such. The interval of omega
+#' squared is wider than the one of [effectsize::F_to_omega2()], which covers the
+#' true value less often than its confidence level says. Bootstrap intervals
+#' (rank-based tests) are not seeded:
 #' call `set.seed()` (or fix the seed when making the plot) for reproducibility.
 #'
 #' @param p the object returned by ggwithinstats or ggbetweenstats

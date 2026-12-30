@@ -950,9 +950,9 @@ test_that("effect sizes with two-sided CIs are reported for omnibus and classica
 
   w <- stats::oneway.test(v ~ g, d)
   tw <- colleyRstats:::.htest_sentence(w, "v", "g", d)
-  om <- as.data.frame(effectsize::F_to_omega2(w$statistic, w$parameter[[1]], w$parameter[[2]],
-    alternative = "two.sided"))
-  expect_match(tw, sprintf("approximate $\\omega_{p}^{2}$ = %s, 95\\%% CI: [%s, %s]", apa2(om$Omega2_partial), apa2(om$CI_low), apa2(om$CI_high)), fixed = TRUE)
+  om <- effectsize::F_to_omega2(w$statistic, w$parameter[[1]], w$parameter[[2]])$Omega2_partial
+  lim <- colleyRstats:::.omega2_ci(w$statistic, w$parameter[[1]], w$parameter[[2]])
+  expect_match(tw, sprintf("approximate $\\omega_{p}^{2}$ = %s, 95\\%% CI: [%s, %s]", apa2(om), apa2(lim[[1]]), apa2(lim[[2]])), fixed = TRUE)
 
   # Classical one-way ANOVA via fit_recommended: partial eta^2 from F, two-sided CI.
   skip_if_not_installed("lme4")

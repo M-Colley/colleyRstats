@@ -143,7 +143,8 @@ n_fun <- function(x) {
 #'
 #' @param fun function
 #' @param geom geom to be shown
-#' @param ... Additional arguments passed to stat_summary
+#' @param ... Additional arguments passed to stat_summary. \code{colour}
+#'   (default red) and \code{width} (default 0.2) can be set here as well.
 #'
 #' @return A \code{ggplot2} layer that can be added to a ggplot object.
 #' @export
@@ -159,7 +160,10 @@ n_fun <- function(x) {
 #'     stat_sum_df(mean_fun)
 #' }
 stat_sum_df <- function(fun, geom = "crossbar", ...) {
-  ggplot2::stat_summary(fun.data = fun, colour = "red", geom = geom, width = 0.2, ...)
+  args <- list(...)
+  if (length(args)) names(args) <- ggplot2::standardise_aes_names(names(args))
+  args <- utils::modifyList(list(colour = "red", width = 0.2), args)
+  do.call(ggplot2::stat_summary, c(list(fun.data = fun, geom = geom), args))
 }
 
 #' This function normalizes the values in a vector to the range \[new_min, new_max\]
@@ -200,6 +204,15 @@ normalize <- function(x_vector, old_min, old_max, new_min, new_max) {
   writeLines(body, con = path)
   message("Wrote results to '", path, "'.")
   invisible(path)
+}
+
+
+# Internal: say that an earlier file stays as it is, because a manuscript that
+# \input{}s it would silently keep the old numbers.
+.warn_not_written <- function(sink_to) {
+  if (!is.null(sink_to)) {
+    warning("Nothing to report, so '", sink_to, "' was not written.", call. = FALSE)
+  }
 }
 
 
@@ -735,11 +748,20 @@ check_normality_by_group <- function(data, x, y, subject = NULL, p_adjust = "hol
   if (!is.numeric(data[[y]])) {
     val <- data[[y]]
     if (is.factor(val)) val <- as.character(val)
-    val <- suppressWarnings(as.numeric(val))
-    if (all(is.na(val))) {
+    num <- suppressWarnings(as.numeric(val))
+    text <- unique(val[is.na(num) & !is.na(val)])
+    if (length(text)) {
+      warning(
+        "`", y, "` holds text that is not a number (", paste0("'", utils::head(text, 3), "'", collapse = ", "),
+        if (length(text) > 3) ", ..." else "", "); ",
+        if (all(is.na(num))) "normality cannot be tested." else "these values are left out of the normality check.",
+        call. = FALSE
+      )
+    }
+    if (all(is.na(num))) {
       return(FALSE)
-    } # Non-numeric data
-    data[[y]] <- val
+    }
+    data[[y]] <- num
   }
 
   if (is.null(subject)) {
@@ -1675,8 +1697,17 @@ replace_values <- function(data, to_replace, replace_with) {
     stop("Length of 'to_replace' and 'replace_with' must be the same.")
   }
 
-  # Create a named vector for replacements
-  replace_map <- setNames(replace_with, to_replace)
+  # Values as text, without the scientific notation of as.character(100000).
+  as_text <- function(v) {
+    if (!is.numeric(v)) {
+      return(as.character(v))
+    }
+    out <- vapply(v, format, character(1), digits = 15, scientific = FALSE, trim = TRUE)
+    out[is.na(v)] <- NA_character_
+    out
+  }
+  replace_with <- as_text(replace_with)
+  replace_map <- setNames(replace_with, as_text(to_replace))
 
   # Apply replacements column-wise. Only the matching entries are touched:
   # round-tripping a whole numeric column through as.character()/as.numeric()
@@ -1707,12 +1738,19 @@ replace_values <- function(data, to_replace, replace_with) {
     # Logical/numeric columns: match on the character representation, replace
     # in place, and only if the replacements are type-compatible
     if (is.logical(column) || is.numeric(column)) {
-      column_chr <- as.character(column)
-      hits <- !is.na(column_chr) & column_chr %in% names(replace_map)
+      map <- replace_map
+      if (is.numeric(column)) {
+        # Both sides in one notation: 100000L is "100000", 100000 is "1e+05".
+        names(map) <- as.character(suppressWarnings(as.numeric(names(map))))
+        column_chr <- as.character(as.numeric(column))
+      } else {
+        column_chr <- as.character(column)
+      }
+      hits <- !is.na(column_chr) & column_chr %in% names(map)
       if (!any(hits)) {
         return(column)
       }
-      replacement_chr <- unname(replace_map[column_chr[hits]])
+      replacement_chr <- unname(map[column_chr[hits]])
 
       if (is.logical(column)) {
         coerced <- as.logical(replacement_chr)
@@ -1765,11 +1803,14 @@ replace_values <- function(data, to_replace, replace_with) {
 #'
 #' @param input_filepath String, the file path of the input Excel file.
 #' @param sheetName String, the name of the sheet to read from the Excel file. Default is "Results".
+#'   When the file has no such sheet, the first one is read and a message says so.
 #' @param marker String, the string that identifies the start of a new section of columns. Default is "videoinfo".
 #' @param id_col String, the name of the column to use as the ID column. Default is "ID".
-#' @param output_filepath String, the file path for the output Excel file.
+#' @param output_filepath String, the file path for the output Excel file. An
+#'   existing file is kept: the data are then written to \code{<name>_1.xlsx}
+#'   (or the next free number) and a message names the file.
 #'
-#' @return None, writes the reshaped data to an Excel file specified by output_filepath.
+#' @return Invisibly, the path of the Excel file that was written.
 #' @export
 #'
 #' @examples
@@ -1808,11 +1849,11 @@ reshape_data <- function(input_filepath, sheetName = "Results", marker = "videoi
     stop("Packages 'readxl' and 'writexl' are required for reshape_data(). Please install them.")
   }
 
-  # Read the Excel file into a data frame. If the requested sheet is missing,
-  # fall back to the first available sheet to keep the helper robust for
-  # single-sheet workbooks created on the fly (e.g., in tests).
   available_sheets <- readxl::excel_sheets(input_filepath)
   sheet_to_read <- if (sheetName %in% available_sheets) sheetName else available_sheets[[1]]
+  if (!identical(sheet_to_read, sheetName)) {
+    message("No sheet '", sheetName, "' in the file; reading the first sheet, '", sheet_to_read, "'.")
+  }
   df <- readxl::read_excel(input_filepath, sheet = sheet_to_read)
 
   .check_columns(df, id_col, data_arg = "the sheet")
@@ -1870,8 +1911,13 @@ reshape_data <- function(input_filepath, sheetName = "Results", marker = "videoi
     counter <- counter + 1
   }
 
+  if (!identical(new_output_filepath, output_filepath)) {
+    message("'", output_filepath, "' exists already; writing to '", new_output_filepath, "'.")
+  }
+
   # Write the long-form data frame to a new Excel file
   writexl::write_xlsx(long_df, new_output_filepath)
+  invisible(new_output_filepath)
 }
 
 
@@ -2306,13 +2352,15 @@ remove_outliers_REI <- function(df, header = FALSE, variables = "", range = c(1,
       "row is flagged.",
       call. = FALSE
     )
-    testDF$Percentile <- NA_real_
+    percentile <- rep(NA_real_, length(rei))
   } else {
-    testDF$Percentile <- round(stats::pnorm(rei, mean = mean(rei, na.rm = TRUE), sd = rei_sd), digits = 2) * 100
+    percentile <- 100 * stats::pnorm(rei, mean = mean(rei, na.rm = TRUE), sd = rei_sd)
   }
+  # Flags use the exact percentile; rounding first would flag the outer 5.5%.
+  testDF$Percentile <- round(percentile)
   testDF$Suspicious <- "No"
-  testDF$Suspicious[which(testDF$Percentile <= 10 | testDF$Percentile >= 90)] <- "Maybe"
-  testDF$Suspicious[which(testDF$Percentile <= 5 | testDF$Percentile >= 95)] <- "Yes"
+  testDF$Suspicious[which(percentile <= 10 | percentile >= 90)] <- "Maybe"
+  testDF$Suspicious[which(percentile <= 5 | percentile >= 95)] <- "Yes"
   testDF$Suspicious[is.na(rei)] <- NA_character_
 
   return(testDF)

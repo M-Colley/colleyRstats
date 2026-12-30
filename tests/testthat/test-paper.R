@@ -617,3 +617,11 @@ test_that("analyze_and_report and report_all warn about ordinal outcomes and lea
     "`item` looks like an ordinal rating"
   )
 })
+
+
+test_that("report_all() writes one file per dependent variable whatever its name", {
+  d <- stats::setNames(mtcars[c("mpg", "hp", "cyl")], c("Speed (km/h)", "speed (km:h)", "cyl"))
+  dir <- withr::local_tempdir()
+  suppressWarnings(suppressMessages(report_all(d, dvs = names(d)[1:2], iv = "cyl", sink_dir = dir)))
+  expect_setequal(list.files(dir), c("Speed (km-h).tex", "speed (km-h)-2.tex"))
+})

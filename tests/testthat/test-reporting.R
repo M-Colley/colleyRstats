@@ -1243,13 +1243,6 @@ test_that("reportNPAV labels terms by ':' and escapes the dv", {
   expect_match(result[1], "main effect of \\UX{} on tlx\\_mental", fixed = TRUE)
   expect_match(result[2], "interaction effect of Video\\_Type $\\times$ trial2", fixed = TRUE)
   expect_compiles(result)
-
-  none <- data.frame(Df = c(1, 10), `F value` = c(0.1, NA), `Pr(>F)` = c(0.8, NA), check.names = FALSE)
-  rownames(none) <- c("UX", "Residuals")
-  expect_message(
-    suppressWarnings(reportNPAV(none, dv = "tlx_mental")),
-    "no significant effects on tlx\\\\_mental"
-  )
 })
 
 test_that("reportART and reportNPAV give a two-sided 95% CI for partial eta squared", {
@@ -1562,4 +1555,38 @@ test_that("reportggstatsplotPostHoc warns on a within plot without subject, even
   expect_no_warning(
     suppressMessages(reportggstatsplotPostHoc(d, p, iv = "cond", dv = "y", subject = "id"))
   )
+})
+
+
+# ---- Regression tests for 0.4.0 ----------------------------------------------
+
+test_that("reportMeanAndSD() orders numeric conditions as numbers", {
+  d <- data.frame(level = rep(c(10, 2, 1), each = 4), y = 1:12)
+  for (kind in c("mean", "median", "trimmed")) {
+    out <- suppressMessages(reportMeanAndSD(d, iv = "level", dv = "y", descriptives = kind))
+    expect_identical(sub(":.*", "", out), c("1", "2", "10"))
+  }
+})
+
+test_that("reportNPAV() covers a table without significant effects", {
+  none <- data.frame(Df = c(1, 10), `F value` = c(0.1, NA), `Pr(>F)` = c(0.8, NA), check.names = FALSE)
+  rownames(none) <- c("UX", "Residuals")
+  expect_message(
+    suppressWarnings(reportNPAV(none, dv = "tlx_mental")),
+    "found no significant main effect of \\UX{} on tlx\\_mental", fixed = TRUE
+  )
+  expect_message(
+    suppressWarnings(reportNPAV(none, dv = "tlx_mental", only_significant = TRUE)),
+    "found no significant effects on tlx\\_mental", fixed = TRUE
+  )
+})
+
+test_that("a table without p-values says that the file was not written", {
+  sink <- withr::local_tempfile(fileext = ".tex", lines = "old numbers")
+  bad <- data.frame(Df = 1, F = 2)
+  expect_warning(suppressMessages(reportART(bad, dv = "y", sink_to = sink)), "was not written", fixed = TRUE)
+  suppressMessages(expect_warning(
+    expect_warning(reportNPAV(bad, dv = "y", sink_to = sink), "deprecated"), "was not written", fixed = TRUE
+  ))
+  expect_identical(readLines(sink), "old numbers")
 })

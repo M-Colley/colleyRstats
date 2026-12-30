@@ -1,6 +1,3 @@
-# The soft deprecations of rFromWilcox()/rFromNPAV() would warn in every call below.
-withr::local_options(lifecycle_verbosity = "quiet")
-
 test_that("normalize scales values correctly", {
   # Test standard scaling 1-5 to 0-1
   input <- c(1, 2, 3, 4, 5)
@@ -267,6 +264,7 @@ test_that("check_homogeneity_by_group handles missing rstatix", {
 })
 
 test_that("rFromWilcox produces effect size output", {
+  withr::local_options(lifecycle_verbosity = "quiet") # soft-deprecated
   set.seed(1)
   df <- data.frame(group = rep(c("A", "B"), each = 10), value = rnorm(20))
   w <- stats::wilcox.test(value ~ group, data = df, exact = FALSE)
@@ -286,6 +284,7 @@ test_that("rFromWilcoxAdjusted produces adjusted effect size output", {
 })
 
 test_that("rFromNPAV produces latex-friendly effect size output", {
+  withr::local_options(lifecycle_verbosity = "quiet") # soft-deprecated
   expect_message(result <- rFromNPAV(0.02, N = 180), "\\\\effectsize")
   expect_true(all(c("r", "z", "text") %in% names(result)))
 })
@@ -1186,6 +1185,7 @@ test_that("remove_outliers_REI warns about non-response columns with header = FA
 # -------------------------------------------------------------------------
 
 test_that("rFromWilcoxAdjusted is deprecated but keeps its old value", {
+  withr::local_options(lifecycle_verbosity = "quiet") # soft-deprecated
   set.seed(1)
   d <- data.frame(group = rep(c("A", "B"), each = 15), value = c(rnorm(15, 0.6), rnorm(15)))
   w <- stats::wilcox.test(value ~ group, data = d, exact = FALSE)
@@ -1199,6 +1199,7 @@ test_that("rFromWilcoxAdjusted is deprecated but keeps its old value", {
 })
 
 test_that("rFromWilcox does not halve a one-sided p-value", {
+  withr::local_options(lifecycle_verbosity = "quiet")
   set.seed(1)
   x <- rnorm(15, 0.6)
   y <- rnorm(15)
@@ -1212,12 +1213,12 @@ test_that("rFromWilcox does not halve a one-sided p-value", {
   # both p-values describe the same |z|, so r must not change
   expect_equal(r_one$r, r_two$r)
 
-  withr::local_options(lifecycle_verbosity = "quiet")
   r_adj <- suppressMessages(rFromWilcoxAdjusted(w_one, N = 30, adjustFactor = 1))
   expect_equal(r_adj$r, r_two$r)
 })
 
 test_that("rFromNPAV honours a one-sided alternative and warns for omnibus F tests", {
+  withr::local_options(lifecycle_verbosity = "quiet") # soft-deprecated
   r_two <- suppressMessages(rFromNPAV(0.04, N = 100))
   r_one <- suppressMessages(rFromNPAV(0.02, N = 100, alternative = "greater"))
   expect_equal(r_one$r, r_two$r)
@@ -1324,4 +1325,78 @@ test_that("a two-level within factor is checked on the differences, not mirrored
   # the same test as check_normality_by_group()
   norm <- check_normality_by_group(d, "cond", "y", subject = "id")
   expect_equal(attr(norm, "tests")$W, attr(advice, "residuals")$W)
+})
+
+
+# ---- Regression tests for 0.4.0 ----------------------------------------------
+
+test_that("replace_values() matches large round numbers in every column type", {
+  d <- data.frame(int = c(100000L, 1L), dbl = c(100000, 1), chr = c("100000", "1"), lgl = c(TRUE, FALSE))
+  for (from in list(100000, 100000L, "100000")) {
+    out <- replace_values(d, to_replace = from, replace_with = 200000)
+    expect_identical(out$int, c(200000L, 1L))
+    expect_identical(out$dbl, c(200000, 1))
+    expect_identical(out$chr, c("200000", "1"))
+    expect_identical(out$lgl, d$lgl)
+  }
+  # TRUE is not the number 1, and a missing replacement stays missing
+  expect_identical(replace_values(d, TRUE, FALSE)$int, d$int)
+  expect_identical(replace_values(d, 1, NA_real_)$dbl, c(100000, NA))
+})
+
+test_that("check_normality_by_group() says when values are text", {
+  d <- data.frame(g = rep(c("A", "B"), each = 6), y = c("1", "3", "2", "5", "4", "x", 1:6))
+  expect_warning(res <- check_normality_by_group(d, "g", "y"), "not a number ('x'); these values are left out", fixed = TRUE)
+  expect_equal(attr(res, "tests")$n, c(5, 6))
+  d$y <- "text"
+  expect_warning(res <- check_normality_by_group(d, "g", "y"), "normality cannot be tested", fixed = TRUE)
+  expect_false(res)
+})
+
+test_that("stat_sum_df() lets the caller set colour and width", {
+  f <- function(x) data.frame(y = mean(x), ymin = mean(x), ymax = mean(x))
+  p <- ggplot2::ggplot(mtcars, ggplot2::aes(factor(cyl), mpg))
+  expect_no_warning(b <- ggplot2::layer_data(p + stat_sum_df(f, color = "blue", width = 0.5)))
+  expect_identical(unique(b$colour), "blue")
+  expect_equal(b$xmax - b$xmin, rep(0.5, nrow(b)))
+  d <- ggplot2::layer_data(p + stat_sum_df(f))
+  expect_identical(unique(d$colour), "red")
+  expect_equal(d$xmax - d$xmin, rep(0.2, nrow(d)))
+})
+
+test_that("reshape_data() names the sheet and the file it used", {
+  skip_if_not_installed("readxl")
+  skip_if_not_installed("writexl")
+  dir <- withr::local_tempdir()
+  input <- file.path(dir, "in.xlsx")
+  writexl::write_xlsx(list(Answers = data.frame(ID = 1:2, m1 = "x", a = 1:2, m2 = "x", b = 3:4)), input)
+  output <- file.path(dir, "out.xlsx")
+  expect_message(first <- reshape_data(input, marker = "m", output_filepath = output), "reading the first sheet, 'Answers'", fixed = TRUE)
+  expect_identical(first, output)
+  expect_message(
+    second <- reshape_data(input, sheetName = "Answers", marker = "m", output_filepath = output),
+    "exists already; writing to", fixed = TRUE
+  )
+  expect_identical(basename(second), "out_1.xlsx")
+  expect_equal(readxl::read_excel(second)$a, 1:4)
+})
+
+test_that("remove_outliers_REI() flags by the exact percentile", {
+  set.seed(28)
+  d <- as.data.frame(matrix(sample(1:5, 60 * 7, TRUE), 60))
+  res <- remove_outliers_REI(d, header = FALSE)
+  p <- 100 * stats::pnorm(res$REI, mean(res$REI), stats::sd(res$REI))
+  expected <- ifelse(p <= 5 | p >= 95, "Yes", ifelse(p <= 10 | p >= 90, "Maybe", "No"))
+  # six respondents are at 5.32%, which rounding would move into the outer 5%
+  expect_equal(sum(p > 5 & round(p) == 5), 6)
+  expect_identical(res$Suspicious, expected)
+  expect_equal(res$Percentile, round(p))
+})
+
+test_that("rFromWilcox() follows the leading-zero option", {
+  withr::local_options(lifecycle_verbosity = "quiet") # soft-deprecated
+  w <- suppressWarnings(stats::wilcox.test(mpg ~ am, data = mtcars))
+  expect_match(suppressMessages(suppressWarnings(rFromWilcox(w, N = 32)))$text, "r = .", fixed = TRUE)
+  withr::local_options(colleyRstats.leading_zero = TRUE)
+  expect_match(suppressMessages(suppressWarnings(rFromWilcox(w, N = 32)))$text, "r = 0.", fixed = TRUE)
 })

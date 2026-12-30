@@ -114,9 +114,12 @@ use_study_project <- function(path, name = NULL,
   # Fail before writing anything if an instrument is misspelled: a scaffold that
   # half-writes a project is worse than one that refuses.
   for (q in questionnaires) .q_get(q)
+  questionnaires <- unique(questionnaires)
 
   values <- list(
     name = name,
+    # inside a double-quoted YAML string
+    name_yaml = gsub("([\\\\\"])", "\\\\\\1", name),
     date = format(Sys.Date()),
     scoring = paste(.scaffold_scoring(questionnaires), collapse = "\n"),
     outcomes = paste(.scaffold_outcomes(questionnaires), collapse = "\n"),

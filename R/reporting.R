@@ -124,6 +124,7 @@ reportNPAV <- function(model, dv = "Testdependentvariable", write_to_clipboard =
 
   if ("Pr(>F)" %!in% colnames(model)) {
     message(paste0("No column ``Pr(>F)'' was found. reportNPAV() expects the ANOVA table produced by np.anova(); consider reportART() with ARTool instead."))
+    .warn_not_written(sink_to)
   } else {
     if (only_significant && !any(model$`Pr(>F)` < 0.05, na.rm = TRUE)) {
       no_effect_msg <- paste0("The NPAV found no significant effects on ", dv_tex, ". ")
@@ -266,6 +267,7 @@ reportART <- function(model, dv = "Testdependentvariable", write_to_clipboard = 
   # Check if the model has a "Pr(>F)" column
   if ("Pr(>F)" %!in% colnames(model)) {
     message(paste0("No column ``Pr(>F)'' was found."))
+    .warn_not_written(sink_to)
   } else {
     # Check if any p-values are significant
     if (only_significant && !any(model$`Pr(>F)` < 0.05, na.rm = TRUE)) {
@@ -1092,14 +1094,10 @@ reportggstatsplot <- function(p, iv = "independent", dv = "Testdependentvariable
 # ---- post-hoc helpers -------------------------------------------------------
 
 # Internal: the levels of `iv` present in `data`, as character: factor levels
-# in their declared order (unused ones dropped), otherwise the sorted values.
+# in their declared order (unused ones dropped), otherwise the sorted values
+# (numbers in numeric order: 1, 2, 10).
 .iv_levels <- function(data, iv) {
-  x <- data[[iv]]
-  if (is.factor(x)) {
-    levels(droplevels(x))
-  } else {
-    sort(unique(as.character(x[!is.na(x)])))
-  }
+  levels(droplevels(as.factor(data[[iv]])))
 }
 
 # Internal: index every spelling of a pairwise-contrast label to the two

@@ -198,7 +198,9 @@ analyze_and_report <- function(data, dv, iv, design = c("between", "within"), yl
 #' @param xlabels optional labels for the x-axis, passed to every plot
 #' @param plotType either "box", "violin", or "boxviolin" (default)
 #' @param sink_dir optional directory; each dv's sentences are written to
-#'   \code{<sink_dir>/<dv>.tex} so a manuscript can \code{\\input{}} them
+#'   \code{<sink_dir>/<dv>.tex} so a manuscript can \code{\\input{}} them.
+#'   Characters that a file name cannot hold (such as \code{/}, \code{:} or
+#'   \code{?}) become \code{-}.
 #' @param subject the participant-ID column (a string); required for
 #'   \code{design = "within"}. See [analyze_and_report()].
 #' @param selection \code{"prespecified"} (default): the test follows the
@@ -242,9 +244,11 @@ report_all <- function(data, dvs, iv, design = c("between", "within"), labels = 
   }
   .check_columns(data, c(dvs, iv, subject))
 
-  results <- lapply(dvs, function(dv) {
+  files <- .make_unique_nocase(gsub("[/\\\\:*?\"<>|]+", "-", dvs))
+  results <- lapply(seq_along(dvs), function(i) {
+    dv <- dvs[[i]]
     ylab <- if (!is.null(labels) && dv %in% names(labels)) labels[[dv]] else dv
-    sink_to <- if (!is.null(sink_dir)) file.path(sink_dir, paste0(dv, ".tex")) else NULL
+    sink_to <- if (!is.null(sink_dir)) file.path(sink_dir, paste0(files[[i]], ".tex")) else NULL
     analyze_and_report(
       data,
       dv = dv, iv = iv, design = design, ylab = ylab,

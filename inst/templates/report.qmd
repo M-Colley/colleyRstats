@@ -1,5 +1,5 @@
 ---
-title: "{{name}}"
+title: "{{name_yaml}}"
 subtitle: "Analysis report"
 date: today
 format:

@@ -362,3 +362,20 @@ test_that("the example data carries signal through reverse-coded instruments", {
   expect_gt(diff(range(by_condition)), 5)
   expect_gt(stats::sd(by_participant), 1)
 })
+
+
+test_that("a project name with quotes and backslashes gives a valid report title", {
+  skip_if_not_installed("rmarkdown")
+  name <- "The \"look\\feel\" study"
+  path <- scaffold(name = name)
+  expect_identical(rmarkdown::yaml_front_matter(file.path(path, "report", "report.qmd"))$title, name)
+  expect_identical(readLines(file.path(path, "README.md"))[[1]], paste("#", name))
+})
+
+test_that("a questionnaire named twice is scored once", {
+  once <- scaffold(questionnaires = "sus")
+  twice <- scaffold(questionnaires = c("sus", "sus"))
+  for (file in c("R/prepare.R", "R/analysis.R", "data-raw/example-study.csv")) {
+    expect_identical(readLines(file.path(twice, file)), readLines(file.path(once, file)))
+  }
+})

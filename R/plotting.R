@@ -1159,24 +1159,25 @@ animate_mobo2 <- function(data, x = "Iteration", y, filename, ..., fps = 5, end_
 }
 
 
-#' Check the data's distribution. If non-normal, take the non-parametric variant of *ggwithinstats*.
-#' x and y have to be in parentheses, e.g., "ConditionID".
+#' Compare within-subjects conditions with *ggwithinstats*
+#'
+#' By default (`selection = "prespecified"`) the figure shows a paired t-test
+#' (two conditions) or a repeated-measures ANOVA with paired Student's t
+#' post-hoc tests, and labels the means. With `selection = "pretest"` a
+#' normality check decides: if it passes, the same tests are used, otherwise a
+#' Wilcoxon signed-rank or Friedman test with Durbin-Conover post-hoc tests, and
+#' the medians are labelled. Post-hoc p-values are Holm-adjusted. `x` and `y`
+#' are column names given as strings, e.g. `"ConditionID"`.
 #'
 #' Observations are paired by the participant ID in `subject`, never by row
 #' order. Before anything is computed, rows without a condition, outcome or ID
 #' are dropped, participants lacking any condition are left out (with a message
 #' saying how many and which), and more than one row per participant and
-#' condition is an error -- aggregate repeated trials first. The normality
-#' check ([check_normality_by_group()] with `subject`, i.e. on the paired
-#' differences or on the residuals of the repeated-measures model), the figure
-#' and the pairwise tests all use this same data. The condition column is
+#' condition is an error -- aggregate repeated trials first. The figure, the
+#' pairwise tests and the normality check ([check_normality_by_group()] with
+#' `subject`, i.e. on the paired differences or on the residuals of the
+#' repeated-measures model) all use this same data. The condition column is
 #' treated as a factor, so numeric condition codes are categories.
-#'
-#' With \code{selection = "pretest"} and if the check passes, ggstatsplot runs a paired t-test (two conditions) or a
-#' repeated-measures ANOVA with paired Student's t post-hoc tests, and labels
-#' the means; otherwise a Wilcoxon signed-rank or Friedman test with
-#' Durbin-Conover post-hoc tests, and labels the medians. Post-hoc p-values are
-#' Holm-adjusted.
 #'
 #' @param data the data frame, in long format (one row per participant and
 #'   condition)
@@ -1262,19 +1263,20 @@ ggwithinstatsWithPriorNormalityCheck <- function(data, x, y, ylab, xlabels = NUL
 }
 
 
-#' Check the data's distribution. If non-normal, take the non-parametric variant of *ggbetweenstats*.
-#' x and y have to be in parentheses, e.g., "ConditionID".
+#' Compare independent groups with *ggbetweenstats*
 #'
-#' For independent groups: one row per participant. With
-#' \code{selection = "pretest"} and if the group-wise
-#' normality check ([check_normality_by_group()]) passes, ggstatsplot runs
-#' Welch's t-test (two groups) or Welch's one-way ANOVA with Games-Howell
-#' post-hoc tests and labels the means; none of these assume equal variances,
-#' which is why no Levene test is run. Otherwise it runs a Wilcoxon rank-sum
-#' (Mann-Whitney) or Kruskal-Wallis test with Dunn post-hoc tests and labels
-#' the medians. Post-hoc p-values are Holm-adjusted. Rows without a group or an
-#' outcome are dropped, and the grouping column is treated as a factor, so
-#' numeric condition codes are categories.
+#' For independent groups: one row per participant. By default
+#' (`selection = "prespecified"`) the figure shows Welch's t-test (two groups)
+#' or Welch's one-way ANOVA with Games-Howell post-hoc tests, and labels the
+#' means; none of these assume equal variances, which is why no Levene test is
+#' run. With `selection = "pretest"` a group-wise normality check
+#' ([check_normality_by_group()]) decides: if it passes, the same tests are
+#' used, otherwise a Wilcoxon rank-sum (Mann-Whitney) or Kruskal-Wallis test
+#' with Dunn post-hoc tests, and the medians are labelled. Post-hoc p-values
+#' are Holm-adjusted. `x` and `y` are column names given as strings, e.g.
+#' `"ConditionID"`. Rows without a group or an outcome are dropped, and the
+#' grouping column is treated as a factor, so numeric condition codes are
+#' categories.
 #'
 #' @param data the data frame
 #' @param x the independent variable, most likely "ConditionID"
@@ -1351,8 +1353,7 @@ ggbetweenstatsWithPriorNormalityCheck <- function(data, x, y, ylab, xlabels = NU
 }
 
 
-#' Check the data's distribution. If non-normal, take the non-parametric variant of *ggbetweenstats*.
-#' x and y have to be in parentheses, e.g., "ConditionID".
+#' Compare independent groups with *ggbetweenstats* and asterisks
 #'
 #' As [ggbetweenstatsWithPriorNormalityCheck()], but the significant
 #' comparisons are drawn as asterisk brackets (*** p < .001, ** p < .01,
@@ -1426,8 +1427,7 @@ ggbetweenstatsWithPriorNormalityCheckAsterisk <- function(data, x, y, ylab, xlab
   .add_asterisk_brackets(p, df, data[[y]])
 }
 
-#' Check the data's distribution. If non-normal, take the non-parametric variant of *ggwithinstats*.
-#' x and y have to be in parentheses, e.g., "ConditionID". Add Asterisks instead of p-values.
+#' Compare within-subjects conditions with *ggwithinstats* and asterisks
 #'
 #' As [ggwithinstatsWithPriorNormalityCheck()] -- including pairing by
 #' `subject` and dropping participants who lack a condition -- but the

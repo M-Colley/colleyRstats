@@ -34,7 +34,9 @@ axis label, e.g. \code{c(tlx_mental = "Mental Demand")}}
 \item{plotType}{either "box", "violin", or "boxviolin" (default)}
 
 \item{sink_dir}{optional directory; each dv's sentences are written to
-\code{<sink_dir>/<dv>.tex} so a manuscript can \code{\\input{}} them}
+\code{<sink_dir>/<dv>.tex} so a manuscript can \code{\\input{}} them.
+Characters that a file name cannot hold (such as \code{/}, \code{:} or
+\code{?}) become \code{-}.}
 
 \item{subject}{the participant-ID column (a string); required for
 \code{design = "within"}. See \code{\link[=analyze_and_report]{analyze_and_report()}}.}

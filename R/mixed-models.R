@@ -664,22 +664,27 @@ classify_outcome <- function(y, ordinal_max_levels = 11L) {
 #'     cluster, or a numeric covariate with enough repeated observations,
 #'     by-cluster random slopes are added (Barr et al., 2013);
 #'     [fit_recommended()] simplifies the structure when the fit is singular.
-#'   \item \strong{For a continuous outcome, do the parametric assumptions
-#'     hold?} A Shapiro--Wilk test on the residuals of the model that would be
-#'     fitted (all predictors, their interactions and the random effects) and,
-#'     for between-subjects designs, a Brown--Forsythe test (Levene's test
-#'     centred on the median) across all design cells decide between a
-#'     parametric model and a rank-based alternative.
+#'   \item \strong{For a continuous outcome, which test does the design call
+#'     for?} By default (\code{selection = "prespecified"}) the design alone
+#'     decides: Welch's test for independent groups, Type III HC3 tests for a
+#'     between-subjects factorial, and a repeated-measures ANOVA or a linear
+#'     mixed model for clustered data. A Shapiro--Wilk test on the residuals of
+#'     the model that would be fitted (all predictors, their interactions and
+#'     the random effects) and, for between-subjects designs, a Brown--Forsythe
+#'     test (Levene's test centred on the median) across all design cells are
+#'     stored as diagnostics. With \code{selection = "pretest"} these two tests
+#'     decide between a parametric model and a rank-based alternative.
 #' }
 #'
-#' The recommendation ranges over ordinary ANOVA (Type III sums of squares for
-#' factorial designs, via \pkg{afex}), heteroscedasticity-robust (HC3) ANOVA,
-#' Welch tests, rank-based methods (Kruskal--Wallis + Dunn, Wilcoxon, the
-#' Aligned Rank Transform, nparLD), generalized linear models, cumulative link
-#' models, multinomial models, and their mixed-model counterparts -- linear
-#' mixed models (LMM), generalized linear mixed models (GLMM,
-#' \code{lme4}/\code{glmmTMB}), cumulative link mixed models (CLMM,
+#' The recommendation ranges over Welch tests, heteroscedasticity-robust (HC3)
+#' ANOVA, repeated-measures ANOVA (\pkg{afex}), linear and generalized linear
+#' models, cumulative link models, multinomial models, and their mixed-model
+#' counterparts: linear mixed models (LMM), generalized linear mixed models
+#' (GLMM, \code{lme4}/\code{glmmTMB}), cumulative link mixed models (CLMM,
 #' \code{ordinal}) and multinomial mixed models (\code{mclogit::mblogit}).
+#' \code{selection = "pretest"} adds ordinary ANOVA (Type III sums of squares
+#' for factorial designs) and the rank-based methods (Kruskal--Wallis with
+#' Dunn's test, Wilcoxon, the Aligned Rank Transform, nparLD).
 #' Only models that can actually be fitted to the design are recommended:
 #' continuous covariates take the (mixed) regression route, because ART and
 #' nparLD accept only categorical predictors; ART is used only for all-factor
@@ -795,7 +800,7 @@ classify_outcome <- function(y, ordinal_max_levels = 11L) {
 #' )
 #' # Ordinal outcome measured repeatedly within subject -> CLMM
 #' recommend_test(d, outcome = "rating", predictors = "cond", cluster = "id")
-#' # Continuous, between-subjects -> ANOVA or its rank-based fallback
+#' # Continuous, between-subjects -> Welch's ANOVA
 #' recommend_test(d, outcome = "score", predictors = "cond")
 recommend_test <- function(data, outcome, predictors = NULL, cluster = NULL,
                            design = c("auto", "between", "within"),

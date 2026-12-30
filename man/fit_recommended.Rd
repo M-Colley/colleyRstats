@@ -121,7 +121,9 @@ non-convergence try the optimizers of \code{lme4::allFit()} and keep the
 first converged, non-singular fit; if the fit is singular, fit the
 uncorrelated model (\code{afex::lmer_alt(..., expand_re = TRUE)} for linear
 models, \code{afex::mixed(..., expand_re = TRUE, method = "LRT")} for
-generalized linear models); if that is singular too, remove the random
+generalized linear models, both with sum-to-zero contrasts; for a factor
+with three or more levels an uncorrelated model still depends on the order
+of the levels); if that is singular too, remove the random
 slope term with the smallest variance (terms contained in a retained
 interaction slope are kept) and repeat, one term at a time. The random
 intercept is never removed. Every step is recorded in
@@ -150,12 +152,12 @@ equivalence with two one-sided tests (TOST), stored in \code{$equivalence}
 and written as a sentence for every non-significant contrast. Contrasts
 from \pkg{emmeans} use \code{emmeans::test(side = "equivalence")} with the
 same \code{adjust}; this accepts one symmetric \code{delta} only, so
-asymmetric bounds there are an error. A two-group Welch or Wilcoxon route
-(no \pkg{emmeans} contrasts) uses \code{TOSTER::t_TOST()} or
-\code{TOSTER::wilcox_TOST()}, which also take asymmetric bounds. Only
-outcomes analysed on the raw scale (linear and rank-free continuous
+asymmetric bounds there are an error. The Welch and Wilcoxon routes (no
+\pkg{emmeans} contrasts) use \code{TOSTER::t_TOST()} for each pair of
+groups or \code{TOSTER::wilcox_TOST()}, which also take asymmetric bounds.
+Only outcomes analysed on the raw scale (linear and rank-free continuous
 routes) are supported; the package \pkg{TOSTER} is needed for the
-two-group routes. Bayes factors are not provided.}
+Welch and Wilcoxon routes. Bayes factors are not provided.}
 }
 \value{
 An object of class \code{"colley_fit"}: a list with
@@ -172,11 +174,12 @@ other routes), \code{singular} and
 \code{converged} (flags), \code{anova} (the omnibus table: term, df1, df2,
 statistic, stat_name, p), \code{emmeans} (a named list of the estimated
 marginal means grids) and \code{contrasts} (a data frame with one row per
-comparison: \code{term}, \code{by}, \code{contrast}, \code{estimate},
-\code{scale}, \code{SE}, \code{df}, confidence limits, \code{statistic},
-\code{p.value}, \code{adjust}, \code{ci_adjust} for \pkg{emmeans}
-contrasts, \code{r_rb}, \code{r_rb_low}, \code{r_rb_high} for ART-C
-contrasts; or \code{NULL}), \code{methods} (plain
+comparison: \code{term}, \code{by}, \code{contrast}, \code{level1} and
+\code{level2} (the two levels compared, named as in the data),
+\code{estimate}, \code{scale}, \code{SE}, \code{df}, confidence limits,
+\code{statistic}, \code{p.value}, \code{adjust}, \code{ci_adjust} for
+\pkg{emmeans} contrasts and Welch t-tests, \code{r_rb}, \code{r_rb_low},
+\code{r_rb_high} for ART-C contrasts; or \code{NULL}), \code{methods} (plain
 text), \code{methods_tex} (LaTeX-escaped), \code{text} (result sentences,
 LaTeX), and \code{sentences} (\code{methods_tex} and \code{text}, in
 manuscript order -- what \code{sink_to} writes). A \code{print} method
@@ -231,9 +234,16 @@ its marginal means (averaged over the other factors), adjusted with
 within each level of the others -- are added only for interactions that
 are in the model and significant in the Type III omnibus test.
 
+Welch's ANOVA is followed up with pairwise Welch t-tests
+(\code{stats::t.test()}), which do not assume equal variances either, and
+the Kruskal-Wallis test with Dunn's test (\code{FSA::dunnTest()}). Both take
+the corrections of \code{\link[stats:p.adjust]{stats::p.adjust()}} and use Holm for any other. A test of
+two groups is the comparison itself, so it has no \code{$contrasts}.
+
 Every contrast is written out as a result sentence for the mixed models,
-the ANOVA routes (\code{aov}, \code{afex}, HC3 and repeated-measures
-ANOVA) and the aligned rank transform. The sentences name the adjustment of
+the ANOVA routes (\code{aov}, \code{afex}, HC3, Welch and repeated-measures
+ANOVA), the Kruskal-Wallis test and the aligned rank transform. The
+sentences name the adjustment of
 the p-value and of the confidence interval; \pkg{emmeans} cannot invert
 step-down adjustments such as Holm into intervals and Bonferroni-adjusts
 those intervals. ART-C contrasts are differences in aligned ranks, so their

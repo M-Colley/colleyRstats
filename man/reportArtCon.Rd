@@ -3,7 +3,7 @@
 \name{reportArtCon}
 \alias{reportArtCon}
 \alias{report_art_con}
-\title{Report significant ART contrasts (art.con) as LaTeX text}
+\title{Report ART contrasts (art.con) as LaTeX text}
 \usage{
 reportArtCon(
   ac,

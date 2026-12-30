@@ -1,10 +1,17 @@
+# `meta` holds the DESCRIPTION fields when citation() reads this file.
+if (!exists("meta") || is.null(meta)) meta <- packageDescription("colleyRstats")
+
 bibentry(
   bibtype = "Misc",
   author = "Mark Colley",
   title = "colleyRstats: Functions to Streamline Statistical Analysis and Reporting",
-  year = "2025",
+  # The year the installed version was built.
+  year = format(as.Date(if (is.null(meta$Packaged)) Sys.Date() else meta$Packaged), "%Y"),
   howpublished = "https://github.com/M-Colley/colleyRstats",
-  note = "A collection of custom R functions for streamlining statistical analysis, visualizations, and APA-compliant reporting.",
-  doi = "10.5281/zenodo.18046754",
-  url = "https://doi.org/10.5281/zenodo.18046754"
+  note = paste0(
+    "R package version ", meta$Version,
+    ". A collection of custom R functions for streamlining statistical analysis, visualizations, and APA-compliant reporting."
+  ),
+  # The DOI of all versions; Zenodo resolves it to the newest one.
+  doi = "10.5281/zenodo.16875754"
 )

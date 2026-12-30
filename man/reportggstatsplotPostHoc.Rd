@@ -3,7 +3,7 @@
 \name{reportggstatsplotPostHoc}
 \alias{reportggstatsplotPostHoc}
 \alias{report_ggstatsplot_posthoc}
-\title{Report significant post-hoc pairwise comparisons}
+\title{Report post-hoc pairwise comparisons of a ggstatsplot object}
 \usage{
 reportggstatsplotPostHoc(
   data,
@@ -65,9 +65,10 @@ Invisibly returns the reported sentence(s) as a character vector;
 the text is also emitted via \code{message()}.
 }
 \description{
-This function extracts significant pairwise comparisons from a \code{ggstatsplot} object,
+This function extracts the pairwise comparisons from a \code{ggstatsplot} object,
 describes the groups involved from the raw data, and prints LaTeX-formatted
-sentences reporting the results.
+sentences reporting the results. Non-significant comparisons are included
+unless \code{only_significant = TRUE}.
 }
 \details{
 Each sentence names the post-hoc test that produced the comparison and the

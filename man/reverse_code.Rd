@@ -7,7 +7,8 @@
 reverse_code(x, min, max)
 }
 \arguments{
-\item{x}{Numeric responses.}
+\item{x}{Numeric responses. A factor or character vector is read by its
+labels (\code{"3"} is 3); text that is not a number is an error.}
 
 \item{min, max}{The endpoints of the response scale the item was answered on
 -- the \emph{possible} range, not the observed one. Taking them from the

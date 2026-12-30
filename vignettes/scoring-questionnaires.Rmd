@@ -334,17 +334,18 @@ Note that MISC is *ordinal* and unevenly spaced: the step from 6 (nausea) to 10
 (vomiting) is not four times the step from 0 to 1. Analyse it with an ordinal
 model rather than by taking means.
 
-You have to say so, though. A 0--10 MISC column has more distinct values than
-`classify_outcome()`'s `ordinal_max_levels` of 7, so left to itself it is taken
-for a count and `recommend_test()` proposes a Poisson GLMM:
+`classify_outcome()` takes whole numbers with at most 11 distinct values for an
+ordinal rating, which covers the 0--10 MISC scale:
 
 ```{r}
 misc <- data.frame(misc = c(0, 1, 3, 6, 10, 2, 4, 8))
 classify_outcome(score_questionnaire(misc, "misc")$MISC)
 ```
 
-Pass `outcome_type = "ordinal"` to `fit_recommended()`, or raise
-`ordinal_max_levels` to 11.
+Pass `outcome_type = "ordinal"` to `fit_recommended()` to state the scale in the
+analysis script. FMS has 21 possible values and is conventionally analysed as
+continuous. Pass `outcome_type = "continuous"` for it, because a column that
+includes zeros and has more than 11 distinct values can be taken for a count.
 
 ## Onward
 
@@ -386,10 +387,10 @@ want to read it here rather than paste it into a manuscript.
 
 Watch the classification when an outcome stays whole-numbered. A raw NASA-TLX
 subscale scored onto 0--100 moves in steps of 5 and is recognised as a bounded
-score (continuous), but a MISC rating or another whole-numbered rating is taken
-for a count -- with a message saying so -- unless you pass
-`outcome_type = "continuous"` or `"ordinal"`. SUS and RTLX are fractional, so
-they classify as continuous on their own.
+score (continuous). A sum score that includes zeros can be taken for a count,
+and a sum score with at most 11 distinct values is taken for an ordinal rating.
+Pass `outcome_type = "continuous"` in these cases. SUS and RTLX are fractional,
+so they classify as continuous on their own.
 
 `use_study_project()` scaffolds a whole analysis around this -- scoring, models,
 figures, and the generated LaTeX a manuscript reads -- as a `targets` pipeline,

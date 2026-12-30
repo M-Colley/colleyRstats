@@ -3,8 +3,7 @@
 \name{ggwithinstatsWithPriorNormalityCheck}
 \alias{ggwithinstatsWithPriorNormalityCheck}
 \alias{plot_within_stats}
-\title{Check the data's distribution. If non-normal, take the non-parametric variant of \emph{ggwithinstats}.
-x and y have to be in parentheses, e.g., "ConditionID".}
+\title{Compare within-subjects conditions with \emph{ggwithinstats}}
 \usage{
 ggwithinstatsWithPriorNormalityCheck(
   data,
@@ -67,22 +66,24 @@ normality).}
 A \code{ggplot} object produced by \code{ggstatsplot::ggwithinstats} with additional significance annotations, which can be printed or modified.
 }
 \description{
+By default (\code{selection = "prespecified"}) the figure shows a paired t-test
+(two conditions) or a repeated-measures ANOVA with paired Student's t
+post-hoc tests, and labels the means. With \code{selection = "pretest"} a
+normality check decides: if it passes, the same tests are used, otherwise a
+Wilcoxon signed-rank or Friedman test with Durbin-Conover post-hoc tests, and
+the medians are labelled. Post-hoc p-values are Holm-adjusted. \code{x} and \code{y}
+are column names given as strings, e.g. \code{"ConditionID"}.
+}
+\details{
 Observations are paired by the participant ID in \code{subject}, never by row
 order. Before anything is computed, rows without a condition, outcome or ID
 are dropped, participants lacking any condition are left out (with a message
 saying how many and which), and more than one row per participant and
-condition is an error -- aggregate repeated trials first. The normality
-check (\code{\link[=check_normality_by_group]{check_normality_by_group()}} with \code{subject}, i.e. on the paired
-differences or on the residuals of the repeated-measures model), the figure
-and the pairwise tests all use this same data. The condition column is
+condition is an error -- aggregate repeated trials first. The figure, the
+pairwise tests and the normality check (\code{\link[=check_normality_by_group]{check_normality_by_group()}} with
+\code{subject}, i.e. on the paired differences or on the residuals of the
+repeated-measures model) all use this same data. The condition column is
 treated as a factor, so numeric condition codes are categories.
-}
-\details{
-With \code{selection = "pretest"} and if the check passes, ggstatsplot runs a paired t-test (two conditions) or a
-repeated-measures ANOVA with paired Student's t post-hoc tests, and labels
-the means; otherwise a Wilcoxon signed-rank or Friedman test with
-Durbin-Conover post-hoc tests, and labels the medians. Post-hoc p-values are
-Holm-adjusted.
 }
 \section{Naming}{
 

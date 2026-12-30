@@ -2155,6 +2155,22 @@ print.colley_recommendation <- function(x, ...) {
 }
 
 
+# Internal: the number of levels of each grouping factor of a mixed model. insight
+# also counts the levels of `a` for the grouping factor of (1 | id:a).
+.re_group_sizes <- function(model) {
+  if (inherits(model, "merMod")) {
+    lme4::ngrps(model)
+  } else if (inherits(model, "clmm")) {
+    model$dims$nlev.gf
+  } else if (inherits(model, "glmmTMB")) {
+    vapply(model$modelInfo$reTrms$cond$flist, nlevels, integer(1))
+  } else {
+    n <- insight::n_grouplevels(model)
+    stats::setNames(n$N_levels, n$Group)
+  }
+}
+
+
 # Internal: model-level reporting for mixed models: Nakagawa's marginal and
 # conditional R squared (performance::r2_nakagawa), the ICC
 # (performance::icc), random-effect SDs and correlations with Wald intervals
@@ -2168,21 +2184,10 @@ print.colley_recommendation <- function(x, ...) {
   out <- character(0)
   plain <- function(x) latex_escape(gsub("`", "", x, fixed = TRUE))
   nobs <- tryCatch(insight::n_obs(model), error = function(e) NA)
-  # insight also counts the levels of `a` for the grouping factor of (1 | id:a).
-  merMod <- inherits(model, "merMod")
-  ng <- tryCatch(
-    if (merMod) {
-      utils::stack(lme4::ngrps(model))
-    } else {
-      stats::setNames(as.data.frame(insight::n_grouplevels(model))[c("N_levels", "Group")], c("values", "ind"))
-    },
-    error = function(e) NULL
-  )
+  ng <- tryCatch(.re_group_sizes(model), error = function(e) NULL)
   if (!is.na(nobs)) {
-    grp <- if (!is.null(ng) && nrow(ng) > 0L) {
-      paste0(
-        " from ", paste0(ng$values, " levels of \\textit{", plain(ng$ind), "}", collapse = " and ")
-      )
+    grp <- if (length(ng)) {
+      paste0(" from ", .and_list(paste0(ng, " levels of \\textit{", plain(names(ng)), "}")))
     } else {
       ""
     }
@@ -2217,7 +2222,7 @@ print.colley_recommendation <- function(x, ...) {
   rp <- quiet(parameters::model_parameters(model, effects = "random"))
   if (!is.null(rp) && nrow(rp) > 0L && "Coefficient" %in% names(rp)) {
     group <- if ("Group" %in% names(rp)) as.character(rp$Group) else rep("", nrow(rp))
-    if (merMod) {
+    if (inherits(model, "merMod")) {
       # parameters writes the grouping factor `id:a` as "id.a".
       lme4_names <- names(lme4::getME(model, "cnms"))
       k <- match(group, make.names(make.unique(lme4_names)))

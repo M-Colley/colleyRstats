@@ -49,20 +49,22 @@ existing scripts. To reproduce the tests and numbers of 0.3.2 with
   otherwise. A message names the rule that was applied. MISC ratings, 1-10
   ratings and summed Likert scores used to get a Poisson or negative-binomial
   model and now get an ordinal or linear one: re-run those analyses.
-- `fit_recommended()` reduces the random effects of `lmer` and `glmer` fits step
-  by step. It fits the full structure with correlated random slopes first. If this
-  fit is singular or does not converge, the optimizers `bobyqa` and `nlminbwrap`
-  compete with the default one. If it is still singular, uncorrelated variance
-  components replace the slopes: `(1 | id) + (1 | id:a)` for a factor (complex
-  random intercepts, Scandola & Tidoni, 2024, <doi:10.1177/25152459231214454>) and
-  `(0 + scale(x) | id)` for a numeric predictor. Components that are practically
-  zero are then removed one at a time, the smallest first. The random intercept
-  always stays. `$methods` and the new `$random_effects_steps` record every step.
-  The old rule dropped all slopes when one component was degenerate. In a
-  simulation (12 participants, 2 x 3 within, 3 trials per cell, a true slope for B)
-  it ended at `(1 | id)` in 53% of runs, and the type I error for B was .20,
-  against .06 for the correct model. `re_reduction = "legacy"` restores it.
-  Cumulative link and negative-binomial mixed models keep the old rule.
+- `fit_recommended()` reduces the random effects of mixed models step by step.
+  It fits the full structure with correlated random slopes first. If this fit of
+  an 'lme4' model is singular or does not converge, the optimizers `bobyqa` and
+  `nlminbwrap` compete with the default one. If the full structure still fails,
+  uncorrelated variance components replace the slopes: `(1 | id) + (1 | id:a)`
+  for a factor (complex random intercepts, Scandola & Tidoni, 2024,
+  <doi:10.1177/25152459231214454>) and `(0 + scale(x) | id)` for a numeric
+  predictor. Components that are practically zero are then removed one at a
+  time, the smallest first. The random intercept always stays. `$methods` and
+  the new `$random_effects_steps` record every step. The old rule dropped all
+  slopes when one component was degenerate, and the test then had too small an
+  error term. In simulated data without an effect, tests at the .05 level were
+  significant in 16.8% (linear, 20 participants, 6 levels) and 19.5% (negative
+  binomial, 16 participants, 4 levels) of 400 data sets. The new rule gives 7.7%
+  and 10.7%. **Re-run mixed models whose random slopes were dropped.**
+  `re_reduction = "legacy"` restores the old rule.
 - Random slopes of numeric predictors are fitted as `scale(x)` in the random part.
   The unit of the predictor no longer decides whether the model converges. The
   fixed effects keep the unit of the data.

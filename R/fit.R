@@ -187,6 +187,13 @@
 }
 
 
+# Internal: ordinal::clmm() can return a fit whose Hessian is not positive definite
+# without a warning. No term of such a model can be tested.
+.has_standard_errors <- function(model) {
+  !inherits(model, "clmm") || !inherits(try(stats::vcov(model), silent = TRUE), "try-error")
+}
+
+
 # Internal: is a mixed model's random-effects structure singular (a variance
 # estimated at zero, or a correlation at +/-1)?
 .is_singular_fit <- function(m, tol = 1e-4) {
@@ -218,14 +225,39 @@
 # or the unit of a numeric predictor, whereas lme4::isSingular() compares single
 # elements of theta, so that the order of the factor levels could decide which model
 # was reported.
+# A model for ratings, counts or yes/no answers has no residual variance: its
+# standard deviations are in the unit of the linear predictor.
 .re_singular_tol <- 0.01
-.re_smallest_sd <- function(m) {
-  theta <- lme4::getME(m, "theta")
-  if (length(theta) == length(lme4::getME(m, "cnms"))) {
-    return(min(theta))
+.re_smallest_sd <- function(m, terms, data) {
+  v <- .re_covariances(m)
+  if (length(v) > 1L || length(v[[1L]]) == 1L) {
+    return(min(sqrt(vapply(v, `[[`, numeric(1), 1L))))
   }
-  x <- lme4::getME(m, "mmList")[[1L]]
-  min(svd(x %*% lme4::getME(m, "Tlist")[[1L]], 0L, 0L)$d) / sqrt(nrow(x))
+  x <- stats::model.matrix(stats::as.formula(paste("~", .re_lhs(terms))), droplevels(data))
+  e <- eigen(v[[1L]], symmetric = TRUE)
+  root <- e$vectors %*% diag(sqrt(pmax(e$values, 0)))
+  min(svd(x[, rownames(v[[1L]]), drop = FALSE] %*% root, 0L, 0L)$d) / sqrt(nrow(x))
+}
+
+
+# Internal: the coefficients of a random-effects term: "1 + a" for "(1 + a | id)".
+.re_lhs <- function(term) sub("^\\((.*) \\| .*$", "\\1", term)
+
+
+# Internal: the covariance matrix of each random-effects term relative to the
+# residual variance, named by grouping factor.
+.re_covariances <- function(m) {
+  if (inherits(m, "clmm")) {
+    return(lapply(ordinal::VarCorr(m), as.matrix))
+  }
+  if (inherits(m, "glmmTMB")) {
+    v <- glmmTMB::VarCorr(m)$cond
+    names(v) <- names(m$modelInfo$reTrms$cond$cnms)
+    return(lapply(v, as.matrix))
+  }
+  v <- lme4::VarCorr(m)
+  names(v) <- names(lme4::getME(m, "cnms"))
+  lapply(v, function(x) as.matrix(x) / stats::sigma(m)^2)
 }
 
 
@@ -308,15 +340,16 @@
 
 
 # Internal: the standard deviations of uncorrelated components, relative to the
-# residual one, in the order of `components`. lme4 sorts the terms itself, so they
-# are matched by grouping factor and coefficient.
+# residual one, in the order of `components`. The fitting functions sort the terms
+# themselves, so they are matched by grouping factor and coefficient.
 .re_component_sds <- function(m, components) {
   plain <- function(x) gsub("`", "", x, fixed = TRUE)
-  cn <- lme4::getME(m, "cnms")
-  fitted <- paste(plain(vapply(cn, `[[`, character(1), 1L)), plain(names(cn)))
-  lhs <- sub("^0 \\+ ", "", sub("^\\((.*) \\| .*$", "\\1", components))
+  v <- .re_covariances(m)
+  fitted <- paste(plain(vapply(v, function(x) rownames(x)[[1L]], character(1))), plain(names(v)))
+  lhs <- sub("^0 \\+ ", "", .re_lhs(components))
   wanted <- paste(plain(ifelse(lhs == "1", "(Intercept)", lhs)), plain(sub("^.* \\| (.*)\\)$", "\\1", components)))
-  stats::setNames(unname(lme4::getME(m, "theta"))[match(wanted, fitted)], names(components))
+  sds <- sqrt(vapply(v, `[[`, numeric(1), 1L))
+  stats::setNames(unname(sds)[match(wanted, fitted)], names(components))
 }
 
 
@@ -330,9 +363,8 @@
 }
 
 
-# Internal: fit a (generalized) linear mixed model with a stepwise random-effects
-# reduction instead of the all-or-nothing candidate list. The full structure is
-# fitted first. When it is singular or does not converge, uncorrelated components
+# Internal: fit a mixed model with a stepwise random-effects reduction instead of
+# the all-or-nothing candidate list. The full structure is fitted first. When it is singular or does not converge, uncorrelated components
 # replace it, and components that are practically zero are removed one at a time,
 # the smallest first. A component with a positive variance stays: without it, the
 # test of its fixed effect has too small an error term. The random intercept of the
@@ -363,8 +395,9 @@
       return(res)
     }
     res$control <- control
-    res$converged <- !any(grepl(.conv_pattern, res$warnings, ignore.case = TRUE))
-    res$singular <- .re_smallest_sd(res$model) < .re_singular_tol
+    res$converged <- !any(grepl(.conv_pattern, res$warnings, ignore.case = TRUE)) &&
+      .has_standard_errors(res$model)
+    res$singular <- .re_smallest_sd(res$model, re$full, data) < .re_singular_tol
     res$loglik <- as.numeric(stats::logLik(res$model))
     res
   }
@@ -415,7 +448,7 @@
     drop <- length(keep)
     if (!is.null(sds)) drop <- max(which(sds == min(sds)))
     step <- paste0("removed ", names(keep)[[drop]],
-      if (!is.null(sds)) paste0(" (SD ", .fmt_num(sds[[drop]] * stats::sigma(fit$model), 3), ")")
+      if (!is.null(sds)) paste0(" (SD ", .fmt_num(sds[[drop]] * if (inherits(fit$model, "merMod")) stats::sigma(fit$model) else 1, 3), ")")
     )
     keep <- keep[-drop]
   }
@@ -647,8 +680,8 @@
 
 
 # Internal: the methods sentence for the steps of a stepwise random-effects
-# reduction.
-.re_steps_text <- function(steps) {
+# reduction. `residual`: does the model have a residual standard deviation?
+.re_steps_text <- function(steps, residual = TRUE) {
   status <- ifelse(is.na(steps$converged), "could not be estimated",
     ifelse(!steps$converged, "did not converge",
       ifelse(steps$singular, "was singular", "converged without a singular fit")
@@ -656,8 +689,13 @@
   )
   paste0(
     "The random-effects structure was reduced stepwise (Bates et al., 2015; Scandola & Tidoni, 2024; ",
-    "singular: a component with a standard deviation below ", 100 * .re_singular_tol,
-    "% of the residual one): ",
+    "singular: a component with a standard deviation below ",
+    if (residual) {
+      paste0(100 * .re_singular_tol, "% of the residual one")
+    } else {
+      paste0(.fmt_num(.re_singular_tol), " on the scale of the linear predictor")
+    },
+    "): ",
     paste0(gsub("`", "", steps$step), ", `", gsub("`", "", steps$random), "` ", status, collapse = "; "), "."
   )
 }
@@ -978,7 +1016,7 @@
   }
   mixed <- function(fun_chr, fun, extra = list(), extra_str = NULL, engine, reporter,
                     controls = list()) {
-    if (identical(re_reduction, "stepwise") && engine %in% c("lmer", "glmer")) {
+    if (identical(re_reduction, "stepwise")) {
       r <- .fit_mixed_stepwise(fun, fun_chr, outcome, predictors, cluster, data,
         slopes = rec$random$slopes, slope_interaction = isTRUE(rec$random$slope_interaction),
         interaction = interaction, extra = extra, extra_str = extra_str,
@@ -2130,28 +2168,30 @@
 #'   0.3.2 random intercept \code{(1 | id)}). The result sentences name the
 #'   error term.
 #'
-#' @param re_reduction How the random-effects structure of a linear or
-#'   generalized linear mixed model (\pkg{lme4}) is reduced when the full
-#'   structure fails. \code{"stepwise"} (default) fits the full structure with
-#'   correlated random slopes first. If this fit is singular or does not converge,
-#'   it is repeated with the optimizers \code{bobyqa} and \code{nlminbwrap}, and the
-#'   converged fit with the highest likelihood is used. If that is still singular,
-#'   uncorrelated variance components replace the random slopes. For a factor this
-#'   is a random intercept per combination of cluster and level, e.g.
+#' @param re_reduction How the random-effects structure of a mixed model is reduced
+#'   when the full structure fails. \code{"stepwise"} (default) fits the full
+#'   structure with correlated random slopes first. If this fit of an \pkg{lme4}
+#'   model is singular or does not converge, it is repeated with the optimizers
+#'   \code{bobyqa} and \code{nlminbwrap}, and the converged fit with the highest
+#'   likelihood is used. If the full structure is still singular or does not
+#'   converge, uncorrelated variance components replace the random slopes. For a
+#'   factor this is a random intercept per combination of cluster and level, e.g.
 #'   \code{(1 | id) + (1 | id:a)} (complex random intercepts; Scandola & Tidoni,
-#'   2024). For a numeric predictor it is \code{(0 + scale(x) | id)}. Components
+#'   2024). For a numeric predictor it is \code{(0 + scale(x) | id)}. With more than
+#'   two levels, \code{(1 | id:a)} assumes that all differences between levels vary
+#'   equally between participants (sphericity). Components
 #'   that are practically zero are then removed one at a time, the smallest first.
 #'   The random intercept of the cluster always stays. Every step is recorded in
 #'   \code{$random_effects_steps} and \code{$methods}. A fit counts as singular when
 #'   a component of the random effects has a standard deviation below 1% of the
-#'   residual one. For correlated slopes this is the smallest principal component
-#'   of their contribution to the fitted values, which depends neither on the order
-#'   of the factor levels nor on the unit of a numeric predictor.
-#'   \code{"legacy"} is the 0.3.2 rule: full structure, main-effect slopes only,
-#'   then intercepts only. It drops every slope when one variance component is
-#'   degenerate, which inflates the type I error of the corresponding fixed effects
-#'   (Barr et al., 2013). Cumulative link mixed models and negative-binomial models
-#'   always use the legacy list.
+#'   residual one, or below 0.01 on the scale of the linear predictor in a
+#'   generalized or cumulative link model. For correlated slopes this is the
+#'   smallest principal component of their contribution to the linear predictor,
+#'   which depends neither on the order of the factor levels nor on the unit of a
+#'   numeric predictor. \code{"legacy"} is the 0.3.2 rule: full structure,
+#'   main-effect slopes only, then intercepts only. It drops every slope when one
+#'   variance component is degenerate, which inflates the type I error of the
+#'   corresponding fixed effects (Barr et al., 2013).
 #'
 #' @param omnibus_test \code{"Wald"} (default) or \code{"LRT"}. For generalized
 #'   linear mixed models (\code{glmer}) \code{"LRT"} gives Type III
@@ -2609,7 +2649,7 @@ fit_recommended <- function(data, outcome, predictors = NULL, cluster = NULL,
     }, "."
   ))
   if (!is.null(fit$re_steps) && nrow(fit$re_steps) > 1L) {
-    notes <- c(notes, .re_steps_text(fit$re_steps))
+    notes <- c(notes, .re_steps_text(fit$re_steps, residual = identical(fit$engine, "lmer")))
   }
   po <- NULL
   if (fit$engine %in% c("clmm", "clm")) {

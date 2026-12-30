@@ -114,28 +114,30 @@ factors) or \code{"mixed"} (the
 0.3.2 random intercept \code{(1 | id)}). The result sentences name the
 error term.}
 
-\item{re_reduction}{How the random-effects structure of a linear or
-generalized linear mixed model (\pkg{lme4}) is reduced when the full
-structure fails. \code{"stepwise"} (default) fits the full structure with
-correlated random slopes first. If this fit is singular or does not converge,
-it is repeated with the optimizers \code{bobyqa} and \code{nlminbwrap}, and the
-converged fit with the highest likelihood is used. If that is still singular,
-uncorrelated variance components replace the random slopes. For a factor this
-is a random intercept per combination of cluster and level, e.g.
+\item{re_reduction}{How the random-effects structure of a mixed model is reduced
+when the full structure fails. \code{"stepwise"} (default) fits the full
+structure with correlated random slopes first. If this fit of an \pkg{lme4}
+model is singular or does not converge, it is repeated with the optimizers
+\code{bobyqa} and \code{nlminbwrap}, and the converged fit with the highest
+likelihood is used. If the full structure is still singular or does not
+converge, uncorrelated variance components replace the random slopes. For a
+factor this is a random intercept per combination of cluster and level, e.g.
 \code{(1 | id) + (1 | id:a)} (complex random intercepts; Scandola & Tidoni,
-2024). For a numeric predictor it is \code{(0 + scale(x) | id)}. Components
+2024). For a numeric predictor it is \code{(0 + scale(x) | id)}. With more than
+two levels, \code{(1 | id:a)} assumes that all differences between levels vary
+equally between participants (sphericity). Components
 that are practically zero are then removed one at a time, the smallest first.
 The random intercept of the cluster always stays. Every step is recorded in
 \code{$random_effects_steps} and \code{$methods}. A fit counts as singular when
 a component of the random effects has a standard deviation below 1\% of the
-residual one. For correlated slopes this is the smallest principal component
-of their contribution to the fitted values, which depends neither on the order
-of the factor levels nor on the unit of a numeric predictor.
-\code{"legacy"} is the 0.3.2 rule: full structure, main-effect slopes only,
-then intercepts only. It drops every slope when one variance component is
-degenerate, which inflates the type I error of the corresponding fixed effects
-(Barr et al., 2013). Cumulative link mixed models and negative-binomial models
-always use the legacy list.}
+residual one, or below 0.01 on the scale of the linear predictor in a
+generalized or cumulative link model. For correlated slopes this is the
+smallest principal component of their contribution to the linear predictor,
+which depends neither on the order of the factor levels nor on the unit of a
+numeric predictor. \code{"legacy"} is the 0.3.2 rule: full structure,
+main-effect slopes only, then intercepts only. It drops every slope when one
+variance component is degenerate, which inflates the type I error of the
+corresponding fixed effects (Barr et al., 2013).}
 
 \item{omnibus_test}{\code{"Wald"} (default) or \code{"LRT"}. For generalized
 linear mixed models (\code{glmer}) \code{"LRT"} gives Type III

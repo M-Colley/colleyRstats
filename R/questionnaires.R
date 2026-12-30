@@ -1905,6 +1905,17 @@ summarize_sickness <- function(data, value, id, time = NULL, by = NULL,
   .check_columns(data, c(value, id, time, by))
 
   group_cols <- c(id, by)
+  summary_cols <- c(
+    "n", "peak", "mean", "final", "auc", "auc_rate",
+    if (!is.null(threshold)) c("reached", "time_to_threshold")
+  )
+  clash <- intersect(group_cols, summary_cols)
+  if (length(clash)) {
+    stop(
+      "The summary has its own column `", clash[[1]], "`. Rename the column of the data first.",
+      call. = FALSE
+    )
+  }
   unknown <- !stats::complete.cases(data[group_cols])
   if (any(unknown)) {
     warning(

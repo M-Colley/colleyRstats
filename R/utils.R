@@ -161,8 +161,9 @@ n_fun <- function(x) {
 #' }
 stat_sum_df <- function(fun, geom = "crossbar", ...) {
   args <- list(...)
-  if (length(args)) names(args) <- ggplot2::standardise_aes_names(names(args))
-  args <- utils::modifyList(list(colour = "red", width = 0.2), args)
+  if (!is.null(names(args))) names(args) <- ggplot2::standardise_aes_names(names(args))
+  defaults <- list(colour = "red", width = 0.2)
+  args <- c(args, defaults[setdiff(names(defaults), names(args))])
   do.call(ggplot2::stat_summary, c(list(fun.data = fun, geom = geom), args))
 }
 
@@ -762,6 +763,7 @@ check_normality_by_group <- function(data, x, y, subject = NULL, p_adjust = "hol
   if (!is.numeric(data[[y]])) {
     val <- data[[y]]
     if (is.factor(val)) val <- as.character(val)
+    if (is.character(val)) val[!nzchar(trimws(val))] <- NA
     num <- suppressWarnings(as.numeric(val))
     text <- unique(val[is.na(num) & !is.na(val)])
     if (length(text)) {
@@ -1711,91 +1713,78 @@ replace_values <- function(data, to_replace, replace_with) {
     stop("Length of 'to_replace' and 'replace_with' must be the same.")
   }
 
-  # Values as text, without the scientific notation of as.character(100000).
+  if (is.factor(to_replace)) to_replace <- as.character(to_replace)
+  if (is.factor(replace_with)) replace_with <- as.character(replace_with)
+
+  # Numbers as text without the scientific notation of as.character(100000).
   as_text <- function(v) {
-    if (!is.numeric(v)) {
-      return(as.character(v))
+    out <- as.character(v)
+    if (is.numeric(v)) {
+      ok <- !is.na(v)
+      out[ok] <- vapply(v[ok], format, character(1), digits = 15, scientific = FALSE, trim = TRUE)
     }
-    out <- vapply(v, format, character(1), digits = 15, scientific = FALSE, trim = TRUE)
-    out[is.na(v)] <- NA_character_
     out
   }
-  replace_with <- as_text(replace_with)
-  replace_map <- setNames(replace_with, as_text(to_replace))
+  # Numbers in one notation: 100000L is "100000", 100000 is "1e+05".
+  as_number <- function(v) as.character(suppressWarnings(as.numeric(v)))
 
-  # Apply replacements column-wise. Only the matching entries are touched:
-  # round-tripping a whole numeric column through as.character()/as.numeric()
-  # would silently lose precision in values that were never replaced
-  # (as.character() keeps only 15 significant digits).
+  # For each value, its position in `to_replace`, or NA. Text can hold a number
+  # in either notation.
+  position <- function(column) {
+    at <- if (is.numeric(column)) {
+      match(as_number(column), as_number(as_text(to_replace)))
+    } else {
+      column <- as.character(column)
+      plain <- match(column, as_text(to_replace))
+      ifelse(is.na(plain), match(column, as.character(to_replace)), plain)
+    }
+    at[is.na(column) & !is.nan(column)] <- NA
+    at
+  }
+
+  # Only the matching entries are touched: round-tripping a whole numeric column
+  # through as.character()/as.numeric() would silently lose precision in values
+  # that were never replaced (as.character() keeps only 15 significant digits).
   data[] <- lapply(data, function(column) {
-    # Convert factors to characters and restore factor levels after replacement
-    if (is.factor(column)) {
-      column_chr <- as.character(column)
-      hits <- !is.na(column_chr) & column_chr %in% names(replace_map)
-      if (!any(hits)) {
-        return(column)
-      }
-      column_chr[hits] <- replace_map[column_chr[hits]]
-      new_levels <- unique(c(levels(column), replace_with))
-      return(factor(column_chr, levels = new_levels))
-    }
-
-    # Replace values for character columns
-    if (is.character(column)) {
-      hits <- !is.na(column) & column %in% names(replace_map)
-      if (any(hits)) {
-        column[hits] <- replace_map[column[hits]]
-      }
+    if (!is.factor(column) && !is.character(column) && !is.logical(column) && !is.numeric(column)) {
       return(column)
     }
+    at <- position(column)
+    hits <- !is.na(at)
+    if (!any(hits)) {
+      return(column)
+    }
+    new <- replace_with[at[hits]]
 
-    # Logical/numeric columns: match on the character representation, replace
-    # in place, and only if the replacements are type-compatible
-    if (is.logical(column) || is.numeric(column)) {
-      map <- replace_map
-      if (is.numeric(column)) {
-        # Both sides in one notation: 100000L is "100000", 100000 is "1e+05".
-        names(map) <- as.character(suppressWarnings(as.numeric(names(map))))
-        column_chr <- as.character(as.numeric(column))
+    if (is.factor(column) || is.character(column)) {
+      out <- as.character(column)
+      out[hits] <- as_text(new)
+      if (is.character(column)) {
+        return(out)
+      }
+      return(factor(out, levels = unique(c(levels(column), as_text(replace_with)))))
+    }
+
+    # Logical and numeric columns: replace in place, and only if the
+    # replacements are type-compatible.
+    coerced <- if (is.logical(column)) as.logical(new) else suppressWarnings(as.numeric(new))
+    if (any(is.na(coerced) & !is.na(new))) {
+      stop("Replacement values are incompatible with ", if (is.logical(column)) "logical" else "numeric", " columns.")
+    }
+    if (is.integer(column)) {
+      fits_integer <- is.na(coerced) | (
+        is.finite(coerced) & coerced == trunc(coerced) &
+          coerced >= -.Machine$integer.max & coerced <= .Machine$integer.max
+      )
+      if (all(fits_integer)) {
+        coerced <- as.integer(coerced)
       } else {
-        column_chr <- as.character(column)
+        # Preserve fractional or large replacements instead of truncating them
+        # (or turning an integer overflow into NA).
+        column <- as.numeric(column)
       }
-      hits <- !is.na(column_chr) & column_chr %in% names(map)
-      if (!any(hits)) {
-        return(column)
-      }
-      replacement_chr <- unname(map[column_chr[hits]])
-
-      if (is.logical(column)) {
-        coerced <- as.logical(replacement_chr)
-        if (any(is.na(coerced) & !is.na(replacement_chr))) {
-          stop("Replacement values are incompatible with logical columns.")
-        }
-        column[hits] <- coerced
-        return(column)
-      }
-
-      coerced <- suppressWarnings(as.numeric(replacement_chr))
-      if (any(is.na(coerced) & !is.na(replacement_chr))) {
-        stop("Replacement values are incompatible with numeric columns.")
-      }
-      if (is.integer(column)) {
-        fits_integer <- is.na(coerced) | (
-          is.finite(coerced) & coerced == trunc(coerced) &
-            coerced >= -.Machine$integer.max & coerced <= .Machine$integer.max
-        )
-        if (all(fits_integer)) {
-          coerced <- as.integer(coerced)
-        } else {
-          # Preserve fractional or large replacements instead of truncating
-          # them (or turning an integer overflow into NA).
-          column <- as.numeric(column)
-        }
-      }
-      column[hits] <- coerced
-      return(column)
     }
-
+    column[hits] <- coerced
     column
   })
 

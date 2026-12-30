@@ -2,6 +2,8 @@
 
 ## colleyRstats 0.3.2
 
+CRAN release: 2026-11-15
+
 ### BUG FIXES
 
 - [`reportNparLD()`](https://m-colley.github.io/colleyRstats/reference/reportNparLD.md),

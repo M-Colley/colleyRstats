@@ -334,8 +334,9 @@ expand_latex_macros <- function(x) {
 }
 
 # Internal: number formatting for reported statistics (fixed decimal places).
+# A value that rounds to zero is printed without a minus sign.
 .fmt_num <- function(x, digits = 2) {
-  sprintf(paste0("%.", digits, "f"), x)
+  sub("^-(0(\\.0*)?)$", "\\1", sprintf(paste0("%.", digits, "f"), x))
 }
 
 # Internal: degrees of freedom for display. Integer dfs stay integers; the
@@ -461,6 +462,11 @@ expand_latex_macros <- function(x) {
     out <- sub("^(-?)0\\.", "\\1.", out)
   }
   out
+}
+
+# Internal: a significance level for display, with all of its decimals.
+.fmt_alpha <- function(alpha) {
+  .fmt_bounded(alpha, max(2L, nchar(sub("^[^.]*\\.?", "", format(alpha, scientific = FALSE)))))
 }
 
 # Internal: the LaTeX rendering of a statsExpressions effect size.
@@ -1102,8 +1108,8 @@ rFromWilcox <- function(wilcoxModel, N) {
   r <- abs(z / sqrt(N))
 
   msg <- sprintf(
-    "%s Effect Size, r = %.3f, z = %.3f",
-    wilcoxModel$data.name, r, z
+    "%s Effect Size, r = %s, z = %s",
+    wilcoxModel$data.name, .fmt_bounded(r, 3), .fmt_num(z, 3)
   )
   message(msg)
 
@@ -1178,8 +1184,8 @@ rFromWilcoxAdjusted <- function(wilcoxModel, N, adjustFactor) {
   r <- abs(z / sqrt(N))
 
   msg <- sprintf(
-    "%s Effect Size, r = %.3f, z = %.3f",
-    wilcoxModel$data.name, r, z
+    "%s Effect Size, r = %s, z = %s",
+    wilcoxModel$data.name, .fmt_bounded(r, 3), .fmt_num(z, 3)
   )
   message(msg)
   invisible(list(r = r, z = z, text = msg))
@@ -1260,11 +1266,7 @@ rFromNPAV <- function(pvalue, N, alternative = "two.sided", df1 = NULL) {
   # would report a sign unrelated to the true direction.
   r <- abs(z / sqrt(N))
 
-  stringtowrite <- sprintf(
-    "\\effectsize{%s}, Z=%s",
-    format(round(r, 3), trim = TRUE, nsmall = 3),
-    format(round(z, 2), trim = TRUE, nsmall = 2)
-  )
+  stringtowrite <- sprintf("\\effectsize{%s}, Z=%s", .fmt_bounded(r, 3), .fmt_num(z))
   message(stringtowrite)
   invisible(list(r = r, z = z, text = stringtowrite))
 }
@@ -1490,9 +1492,6 @@ checkAssumptionsForAnova <- function(data, y, factors, subject = NULL) {
     cells <- interaction(d[factors], drop = TRUE, sep = ":")
   }
 
-  fmt_p <- function(p) {
-    if (is.na(p)) "p = NA" else if (p < 0.001) "p < 0.001" else paste0("p = ", .fmt_p_number(p))
-  }
   rhs <- paste(.bt(factors), collapse = " * ")
   model_txt <- paste(y, "~", paste(factors, collapse = " * "))
 
@@ -1569,7 +1568,7 @@ checkAssumptionsForAnova <- function(data, y, factors, subject = NULL) {
   # Decide, naming the first assumption that fails.
   res_row <- residual_tests[1, ]
   res_txt <- paste0("Shapiro-Wilk on ", res_label, ": ",
-                    if (isTRUE(res_row$testable)) paste0("W = ", .fmt_num(res_row$W, 3), ", ", fmt_p(res_row$p_value)) else "not testable")
+                    if (isTRUE(res_row$testable)) paste0("W = ", .fmt_num(res_row$W, 3), ", ", .fmt_p_text(res_row$p_value)) else "not testable")
   text <- NULL
   if (!isTRUE(res_row$testable)) {
     text <- paste0("Normality of the model residuals (", model_txt, ") could not be assessed ",
@@ -1590,7 +1589,7 @@ checkAssumptionsForAnova <- function(data, y, factors, subject = NULL) {
       text <- paste0("You must take the non-parametric ANOVA as normality assumption by groups is violated ",
                      "(Shapiro-Wilk per cell, ", sub("^Shapiro-Wilk test per cell \\((.*)\\)$", "\\1", method[["groupwise"]]),
                      "; cell ", gt$group[worst], ": W = ", .fmt_num(gt$W[worst], 3), ", ",
-                     fmt_p(gt$p_adjusted[worst]), ").")
+                     .fmt_p_text(gt$p_adjusted[worst]), ").")
     }
   }
   if (is.null(text) && !is.null(homogeneity)) {
@@ -1603,7 +1602,7 @@ checkAssumptionsForAnova <- function(data, y, factors, subject = NULL) {
       text <- paste0("You must take the non-parametric ANOVA as the ", .BROWN_FORSYTHE, " is significant (",
                      if (nrow(homogeneity) > 1) paste0("at ", hr$cell, ", Holm-adjusted: ") else "",
                      "F(", .fmt_df(hr$df1), ", ", .fmt_df(hr$df2), ") = ", .fmt_num(hr$statistic),
-                     ", ", fmt_p(hr$p_adjusted), ").")
+                     ", ", .fmt_p_text(hr$p_adjusted), ").")
     }
   }
 
@@ -1616,7 +1615,7 @@ checkAssumptionsForAnova <- function(data, y, factors, subject = NULL) {
     if (!is.null(homogeneity)) {
       hr <- homogeneity[which.min(homogeneity$p_adjusted), ]
       checks <- c(checks, paste0(.BROWN_FORSYTHE, ": F(", .fmt_df(hr$df1), ", ", .fmt_df(hr$df2), ") = ",
-                                 .fmt_num(hr$statistic), ", ", fmt_p(hr$p_adjusted),
+                                 .fmt_num(hr$statistic), ", ", .fmt_p_text(hr$p_adjusted),
                                  if (nrow(homogeneity) > 1) " (smallest Holm-adjusted)" else ""))
     }
     if (design != "between") {

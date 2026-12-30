@@ -439,18 +439,6 @@ classify_outcome <- function(y, ordinal_max_levels = 11L) {
 }
 
 
-# Internal: normality of the quantity the parametric model assumes to be
-# normal -- the residuals of the model that would be fitted (all predictors,
-# their interactions, and the random-effect structure), not the raw outcome
-# split by one predictor. A 2 x 2 design in which every cell is normal can
-# have a bimodal marginal distribution over one factor; only the residuals say
-# whether the ANOVA/LMM assumption holds.
-#
-# The exception is a single two-level within-cluster factor with one row per
-# participant and condition: there each participant's two residuals are
-# mirror images (+e, -e), so the per-participant differences are tested
-# instead (.paired_differences(), as check_normality_by_group() does), centred
-# within the groups of any between-subject factors.
 # Internal: fit a probe model quietly but keep what the fit said. Returns
 # list(model, converged, singular, warnings); model is NULL when the fit failed.
 .probe_fit <- function(expr) {
@@ -475,6 +463,18 @@ classify_outcome <- function(y, ordinal_max_levels = 11L) {
   )
 }
 
+# Internal: normality of the quantity the parametric model assumes to be
+# normal -- the residuals of the model that would be fitted (all predictors,
+# their interactions, and the random-effect structure), not the raw outcome
+# split by one predictor. A 2 x 2 design in which every cell is normal can
+# have a bimodal marginal distribution over one factor; only the residuals say
+# whether the ANOVA/LMM assumption holds.
+#
+# The exception is a single two-level within-cluster factor with one row per
+# participant and condition: there each participant's two residuals are
+# mirror images (+e, -e), so the per-participant differences are tested
+# instead (.paired_differences(), as check_normality_by_group() does), centred
+# within the groups of any between-subject factors.
 .residual_normality <- function(data, outcome, predictors, cluster, dsg) {
   w <- names(dsg$within)[dsg$within]
   if (isTRUE(dsg$clustered) && !is.null(cluster) && length(w) == 1L &&
@@ -1428,12 +1428,11 @@ recommend_test <- function(data, outcome, predictors = NULL, cluster = NULL,
   }
   rnd <- x$random
   if (isTRUE(x$clustered) && !is.null(rnd) && !is.null(x$cluster)) {
-    tried <- if (!is.null(rnd$dropped) && length(rnd$dropped$slopes)) rnd$dropped$slopes else rnd$slopes
+    initial <- if (!is.null(rnd$dropped) && length(rnd$dropped$slopes)) rnd$dropped else rnd
+    tried <- initial$slopes
     if (length(tried) > 0) {
       sl <- paste0("`", tried, "`", collapse = " and ")
-      if (isTRUE(rnd$slope_interaction) && is.null(rnd$dropped) && grepl("*", rnd$term, fixed = TRUE)) {
-        sl <- paste0(sl, " and their interaction")
-      }
+      if (isTRUE(initial$slope_interaction)) sl <- paste0(sl, " and their interaction")
       lead <- paste0(
         "To account for within-`", x$cluster, "` variation in ", sl,
         ", by-`", x$cluster, "` random slopes for ", sl
@@ -1451,13 +1450,48 @@ recommend_test <- function(data, outcome, predictors = NULL, cluster = NULL,
       })
     }
   }
-  fun <- if (!is.null(x$fitted_function)) x$fitted_function else x$model_function
+  # A recommendation is advice, so it may name the reporter. The text of a fitted
+  # analysis goes into the manuscript and says what was done.
+  fitted <- !is.null(x$fitted_function)
   s <- c(s, paste0(
-    .indefinite_article(x$recommendation), " ", x$recommendation, " (`", fun, "`) ",
-    if (!is.null(x$fitted_function)) "was fitted" else "is therefore recommended",
-    if (!is.na(x$reporter)) paste0("; report it with `", x$reporter, "()`.") else "."
+    .test_phrase(x$recommendation, if (fitted) x$fitted_function else x$model_function),
+    if (!fitted) {
+      " is therefore recommended"
+    } else if (x$fitted_function %in% .classical_tests) {
+      " was used"
+    } else {
+      " was fitted"
+    },
+    if (!fitted && !is.na(x$reporter)) paste0("; report it with `", x$reporter, "()`.") else "."
   ))
   paste(s, collapse = " ")
+}
+
+
+# Internal: the routes that run a test without fitting a model.
+.classical_tests <- c(
+  "stats::t.test", "stats::oneway.test", "stats::wilcox.test", "stats::kruskal.test", "nparLD::nparLD"
+)
+
+
+# Internal: a recommendation as the subject of a sentence, with the function in
+# its closing parenthesis: "A repeated-measures ANOVA (Greenhouse-Geisser
+# corrected; `afex::aov_car`)", "Welch's ANOVA (`stats::oneway.test`)".
+.test_phrase <- function(name, fun) {
+  s <- sub("Kruskal-Wallis + Dunn's test", "Kruskal-Wallis test with Dunn's post hoc test", name, fixed = TRUE)
+  s <- sub("^Rank-based repeated measures", "Rank-based ANOVA-type test for repeated measures", s)
+  s <- sub("(ART), repeated measures", "(ART) analysis of repeated measures", s, fixed = TRUE)
+  s <- sub("\\(GLMM\\), (.*)$", "(GLMM) with a \\1 distribution", s)
+  s <- if (grepl("\\)$", s)) sub("\\)$", paste0("; `", fun, "`)"), s) else paste0(s, " (`", fun, "`)")
+  if (grepl("^Welch's", s)) {
+    return(s)
+  }
+  # Descriptive first words lose their capital; names and acronyms keep it.
+  article <- .indefinite_article(s)
+  if (grepl("^(Factorial|Intercept|Linear regression|Logistic|Multinomial|Negative|One-way|Rank|Repeated)", s)) {
+    substr(s, 1L, 1L) <- tolower(substr(s, 1L, 1L))
+  }
+  paste(article, s)
 }
 
 
@@ -1744,7 +1778,7 @@ print.colley_recommendation <- function(x, ...) {
   }
   if (identical(stat_name, "t") && !is.na(df_error) && is.finite(df_error)) {
     df_txt <- if (abs(df_error - round(df_error)) < 1e-6) {
-      format(round(df_error))
+      .fmt_df(round(df_error))
     } else {
       .fmt_num(df_error, 1)
     }
@@ -2138,7 +2172,7 @@ print.colley_recommendation <- function(x, ...) {
     } else {
       ""
     }
-    out <- c(out, paste0("The model was based on ", nobs, " observations", grp, "."))
+    out <- c(out, paste0("The model was based on ", .fmt_df(nobs), " observations", grp, "."))
   }
   # performance warns and returns NA for singular fits; those parts are dropped.
   quiet <- function(expr) {
@@ -2170,6 +2204,8 @@ print.colley_recommendation <- function(x, ...) {
   if (!is.null(rp) && nrow(rp) > 0L && "Coefficient" %in% names(rp)) {
     one <- vapply(seq_len(nrow(rp)), function(i) {
       nm <- gsub("~", " and ", sub("^(SD|Cor) \\((.*)\\)$", "\\2", rp$Parameter[[i]]), fixed = TRUE)
+      # afex expands the slopes of `||` into columns named "re1.a1_by_b1".
+      nm <- gsub("_by_", ":", gsub("\\bre[0-9]+\\.", "", nm), fixed = TRUE)
       grp <- if ("Group" %in% names(rp)) as.character(rp$Group[[i]]) else ""
       kind <- if (startsWith(rp$Parameter[[i]], "Cor")) "correlation" else "SD"
       if (identical(grp, "Residual") || identical(nm, "Observations")) {

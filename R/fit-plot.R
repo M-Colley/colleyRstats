@@ -113,13 +113,7 @@ plot_fit <- function(fit, x = NULL, ylab = NULL, xlabels = NULL, show_test = TRU
     dfs <- c(row$df1, row$df2)
     dfs <- dfs[!is.na(dfs)]
     if (length(dfs)) label <- paste0(label, "(", paste(vapply(dfs, .fmt_df, character(1)), collapse = ", "), ")")
-    p <- if (is.na(row$p)) {
-      "p unavailable"
-    } else if (row$p < 0.001) {
-      "p < 0.001"
-    } else {
-      paste0("p = ", .fmt_p_number(row$p))
-    }
+    p <- if (is.na(row$p)) "p unavailable" else .fmt_p_text(row$p)
     paste0(row$term, ": ", label, " = ", .fmt_num(row$statistic), ", ", p)
   }, character(1))
 }

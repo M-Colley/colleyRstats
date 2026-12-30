@@ -57,9 +57,8 @@ existing scripts. To reproduce the tests and numbers of 0.3.2 with
   component of the random effects has a standard deviation below 1% of the
   residual one (`lme4::isSingular(tol = 0.01)`). With the default of 'lme4'
   (`1e-4`), reversing the two levels of one factor changed a p-value by more than
-  .01 in 12% of 109 simulated 2 x 2 within-subjects data sets; with 0.01 it did so
-  in none of 95. The old rule dropped all slopes when one component was
-  degenerate. In a simulation (12 participants, 2 x 3 within,
+  .01 in 12.5% of 200 simulated 2 x 2 within-subjects data sets, and with 0.01 in
+  1%. The old rule dropped all slopes when one component was degenerate. In a simulation (12 participants, 2 x 3 within,
   3 trials per cell, a true slope for B) it ended at `(1 | id)` in 53% of runs,
   and the type I error for B was .20, against .06 for the correct model.
   `re_reduction = "legacy"` restores it. Cumulative link and negative-binomial

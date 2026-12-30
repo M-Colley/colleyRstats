@@ -633,7 +633,19 @@
 
 # Internal: a response value for a message -- whole numbers without decimals.
 .q_fmt_value <- function(x) {
-  ifelse(abs(x - round(x)) < 1e-9, format(round(x)), .fmt_num(x))
+  ifelse(abs(x - round(x)) < 1e-9, format(round(x), trim = TRUE), .fmt_num(x))
+}
+
+# Internal: a response range for display. "-2-2" is hard to read, so a range
+# with a negative end is written "-2 to 2".
+.q_fmt_range <- function(range) {
+  paste0(.q_fmt_value(range[1]), if (range[1] < 0) " to " else "-", .q_fmt_value(range[2]))
+}
+
+# Internal: the questionnaire functions read item columns by name.
+.q_check_data <- function(data) {
+  not_empty(data)
+  if (!is.data.frame(data)) stop("`data` must be a data frame.", call. = FALSE)
 }
 
 
@@ -1031,10 +1043,7 @@ score_questionnaire <- function(data, instrument, items = NULL, prefix = NULL,
                                 prefix_out = NULL, verbose = TRUE,
                                 unreverse_items = NULL,
                                 impute = c("default", "prorate", "midpoint")) {
-  not_empty(data)
-  if (!is.data.frame(data)) {
-    stop("`data` must be a data frame.", call. = FALSE)
-  }
+  .q_check_data(data)
   if (!is.numeric(min_valid) || length(min_valid) != 1 || min_valid <= 0 || min_valid > 1) {
     stop("`min_valid` must be a single number greater than 0 and at most 1.", call. = FALSE)
   }
@@ -1084,7 +1093,8 @@ score_questionnaire <- function(data, instrument, items = NULL, prefix = NULL,
       stop(
         "Score column", if (length(clash) > 1) "s" else "", " ",
         paste0("'", clash, "'", collapse = ", "),
-        " already exist in `data`. Pass `prefix_out` to disambiguate.",
+        " already exist", if (length(clash) > 1) "" else "s",
+        " in `data`. Pass `prefix_out` to disambiguate.",
         call. = FALSE
       )
     }
@@ -1132,7 +1142,7 @@ score_questionnaire <- function(data, instrument, items = NULL, prefix = NULL,
 check_questionnaire <- function(data, instrument, items = NULL, prefix = NULL,
                                 scale = NULL, reverse_items = NULL,
                                 unreverse_items = NULL) {
-  not_empty(data)
+  .q_check_data(data)
   def <- .q_get(instrument)
   if (!is.null(scale)) scale <- .q_check_scale(scale)
   cols <- as.character(.q_resolve_items(data, def, items = items, prefix = prefix))
@@ -1170,10 +1180,10 @@ check_questionnaire <- function(data, instrument, items = NULL, prefix = NULL,
   message(def$name, " -- ", def$reference)
   .q_message_caution()
   message(
-    "Assumed response range: ", assumed[1], "-", assumed[2],
+    "Assumed response range: ", .q_fmt_range(assumed),
     if (is.null(scale)) " (the instrument's own; pass `scale` if your survey differed)" else " (from `scale`)",
     if (!identical(as.numeric(assumed), as.numeric(def$scale))) {
-      paste0(", rescaled to ", def$scale[1], "-", def$scale[2], " for scoring")
+      paste0(", rescaled to ", .q_fmt_range(def$scale), " for scoring")
     } else {
       ""
     }
@@ -1192,7 +1202,7 @@ check_questionnaire <- function(data, instrument, items = NULL, prefix = NULL,
   if (all(is.finite(observed)) && (observed[1] < assumed[1] || observed[2] > assumed[2])) {
     warning(
       "Responses run from ", observed[1], " to ", observed[2],
-      ", outside the assumed range ", assumed[1], "-", assumed[2],
+      ", outside the assumed range ", .q_fmt_range(assumed),
       ". score_questionnaire() will stop until `scale` matches the data.",
       call. = FALSE
     )
@@ -1236,7 +1246,7 @@ list_questionnaires <- function() {
       name = def$name,
       n_items = nrow(def$items),
       n_subscales = length(.q_subscale_names(def)),
-      scale = paste0(def$scale[1], "-", def$scale[2]),
+      scale = .q_fmt_range(def$scale),
       higher_is = if (is.na(def$higher)) "" else def$higher,
       reference = def$reference,
       stringsAsFactors = FALSE
@@ -1269,7 +1279,7 @@ questionnaire_items <- function(instrument, notes = TRUE) {
   if (isTRUE(notes)) {
     message(def$name, " -- ", def$reference)
     message(
-      "Response range ", def$scale[1], "-", def$scale[2], "; ",
+      "Response range ", .q_fmt_range(def$scale), "; ",
       nrow(def$items), " items in ", length(.q_subscale_names(def)), " subscale",
       if (length(.q_subscale_names(def)) == 1) "" else "s", "."
     )
@@ -1471,7 +1481,8 @@ define_questionnaire <- function(key, name, scale, subscale, code = NULL,
 #' Flips a response scale so that a negatively worded item points the same way
 #' as the rest of its subscale: \code{min + max - x}.
 #'
-#' @param x Numeric responses.
+#' @param x Numeric responses. A factor or character vector is read by its
+#'   labels (\code{"3"} is 3); text that is not a number is an error.
 #' @param min,max The endpoints of the response scale the item was answered on
 #'   -- the \emph{possible} range, not the observed one. Taking them from the
 #'   data is the classic reverse-coding bug: if nobody picked 1, the flip is
@@ -1487,12 +1498,13 @@ reverse_code <- function(x, min, max) {
   if (length(min) != 1 || length(max) != 1 || !is.finite(min) || !is.finite(max) || min >= max) {
     stop("`min` and `max` must be single finite numbers with min < max.", call. = FALSE)
   }
-  x <- suppressWarnings(as.numeric(x))
+  # as.numeric() on a factor returns the level codes, not the responses.
+  x <- .q_as_numeric(x, "x")
   out_of_range <- !is.na(x) & (x < min | x > max)
   if (any(out_of_range)) {
     warning(
       sum(out_of_range), " value", if (sum(out_of_range) == 1) "" else "s",
-      " lie outside the stated scale ", min, "-", max,
+      " lie outside the stated scale ", .q_fmt_range(c(min, max)),
       "; the reverse-coding of those is meaningless.",
       call. = FALSE
     )
@@ -1529,15 +1541,16 @@ reverse_code <- function(x, min, max) {
 #' Confidence intervals (\code{ci = TRUE}, the default) are added for alpha,
 #' using Feldt's exact F-based interval (\code{psych::alpha()} and
 #' \code{psych::alpha.ci()})
-#' (\code{alpha_ci_low}, \code{alpha_ci_high}), and for omega, using the
-#' robust-ML Wald interval of \code{MBESS::ci.reliability(type = "omega")}
-#' (\code{omega_ci_low}, \code{omega_ci_high}). That interval belongs to the
-#' congeneric one-factor model fitted by maximum likelihood, whereas the point
-#' estimate \code{omega} comes from the minres solution described above; the two
-#' are close but not identical, so the point estimate can lie slightly off the
-#' centre of its interval. An interval is \code{NA} when \pkg{psych} /
-#' \pkg{MBESS} is not installed or the model did not converge (see
-#' \code{note}).
+#' (\code{alpha_ci_low}, \code{alpha_ci_high}), and for omega, using a Wald
+#' interval with robust standard errors from the congeneric one-factor model
+#' (\code{lavaan::cfa(estimator = "MLR")}; Kelley & Pornprasertmanit, 2016),
+#' limited to the range from 0 to 1 (\code{omega_ci_low},
+#' \code{omega_ci_high}). That model is fitted by maximum likelihood, whereas
+#' the point estimate \code{omega} comes from the minres solution described
+#' above; the two are close but not identical, so the point estimate can lie
+#' slightly off the centre of its interval. An interval is \code{NA} when
+#' \pkg{psych} / \pkg{lavaan} is not installed or the model did not converge
+#' (see \code{note}).
 #'
 #' Alpha and omega computed from Pearson correlations assume continuous items.
 #' With \code{ordinal = TRUE} the columns \code{alpha_ordinal} and
@@ -1548,8 +1561,8 @@ reverse_code <- function(x, min, max) {
 #'
 #' @inheritParams score_questionnaire
 #' @param ci whether to add confidence intervals for alpha and omega (see
-#'   Details). The omega interval fits a model per scale and can take a few
-#'   seconds for many large scales; use \code{ci = FALSE} to skip it.
+#'   Details). The omega interval fits a model per scale; use \code{ci = FALSE}
+#'   to skip it.
 #' @param ordinal whether to add ordinal (polychoric-based) alpha and omega.
 #' @param conf_level confidence level of the intervals, default 0.95.
 #'
@@ -1579,6 +1592,11 @@ reverse_code <- function(x, min, max) {
 #' empirical, and practical guide. \emph{Practical Assessment, Research, and
 #' Evaluation, 17}(3). \doi{10.7275/n560-j767}
 #'
+#' Kelley, K., & Pornprasertmanit, S. (2016). Confidence intervals for
+#' population reliability coefficients: Evaluation of methods, recommendations,
+#' and software for composite measures. \emph{Psychological Methods, 21}(1),
+#' 69--92. \doi{10.1037/a0040086}
+#'
 #' McDonald, R. P. (1999). \emph{Test theory: A unified treatment}. Erlbaum.
 #' @export
 #' @template questionnaire-caution
@@ -1598,7 +1616,7 @@ score_reliability <- function(data, instrument, items = NULL, prefix = NULL,
                               scale = NULL, reverse_items = NULL,
                               verbose = TRUE, unreverse_items = NULL,
                               ci = TRUE, ordinal = FALSE, conf_level = 0.95) {
-  not_empty(data)
+  .q_check_data(data)
   if (!is.numeric(conf_level) || length(conf_level) != 1L || !(conf_level > 0 && conf_level < 1)) {
     stop("`conf_level` must be a single number between 0 and 1.", call. = FALSE)
   }
@@ -1651,7 +1669,6 @@ score_reliability <- function(data, instrument, items = NULL, prefix = NULL,
 }
 
 
-# Internal: the reliability coefficients of one block of recoded items.
 # Internal: Feldt's confidence interval for alpha: psych::alpha() for the
 # coefficient, psych::alpha.ci() for the interval at any confidence level.
 .q_alpha_ci <- function(block, conf_level) {
@@ -1674,22 +1691,39 @@ score_reliability <- function(data, instrument, items = NULL, prefix = NULL,
   list(low = as.numeric(res$lower.ci), high = as.numeric(res$upper.ci), note = NULL)
 }
 
-# Internal: robust-ML Wald interval for omega (MBESS::ci.reliability()).
+# Internal: Wald interval with robust standard errors for omega, which lavaan
+# derives from the loadings and error variances of the one-factor model. This is
+# the interval of MBESS::ci.reliability(type = "omega", interval.type = "mlr"),
+# which runs the same model in lavaan but without a limit on the iterations: a
+# scale whose solution is improper then takes up to half a minute to fail. Models
+# that converge need far fewer than 1000 iterations.
 .q_omega_ci <- function(block, conf_level) {
-  if (!requireNamespace("MBESS", quietly = TRUE)) {
-    return(list(low = NA_real_, high = NA_real_, note = "omega interval needs the 'MBESS' package"))
+  if (!requireNamespace("lavaan", quietly = TRUE)) {
+    return(list(low = NA_real_, high = NA_real_, note = "omega interval needs the 'lavaan' package"))
   }
-  res <- tryCatch(
-    suppressWarnings(suppressMessages(
-      MBESS::ci.reliability(as.data.frame(block), type = "omega", conf.level = conf_level,
-                            interval.type = "mlr")
-    )),
-    error = function(e) e
+  i <- seq_len(ncol(block))
+  loadings <- paste0("l", i, collapse = " + ")
+  model <- c(
+    paste("f =~", paste0("l", i, "*x", i, collapse = " + ")),
+    paste0("x", i, " ~~ e", i, "*x", i),
+    paste0("omega := (", loadings, ")^2 / ((", loadings, ")^2 + ", paste0("e", i, collapse = " + "), ")")
   )
-  if (inherits(res, "error") || !is.finite(res$ci.lower) || !is.finite(res$ci.upper)) {
-    return(list(low = NA_real_, high = NA_real_, note = "omega interval not estimated (model did not converge)"))
+  ci <- tryCatch(
+    suppressWarnings(suppressMessages({
+      fit <- lavaan::cfa(
+        paste(model, collapse = "\n"),
+        data = stats::setNames(as.data.frame(block), paste0("x", i)),
+        std.lv = TRUE, estimator = "MLR", control = list(iter.max = 1000)
+      )
+      est <- lavaan::parameterEstimates(fit, level = conf_level)
+      if (lavaan::lavInspect(fit, "converged")) unlist(est[est$lhs == "omega", c("ci.lower", "ci.upper")])
+    })),
+    error = function(e) NULL
+  )
+  if (length(ci) != 2L || !all(is.finite(ci))) {
+    return(list(low = NA_real_, high = NA_real_, note = "omega interval not estimated (the one-factor model did not converge)"))
   }
-  list(low = as.numeric(res$ci.lower), high = as.numeric(res$ci.upper), note = NULL)
+  list(low = max(0, ci[[1]]), high = min(1, ci[[2]]), note = NULL)
 }
 
 # Internal: ordinal alpha (standardised alpha of the polychoric correlation
@@ -1720,6 +1754,7 @@ score_reliability <- function(data, instrument, items = NULL, prefix = NULL,
   res
 }
 
+# Internal: the reliability coefficients of one block of recoded items.
 .q_reliability_block <- function(block, label, ci = FALSE, ordinal = FALSE, conf_level = 0.95) {
   block <- block[stats::complete.cases(block), , drop = FALSE]
   k <- ncol(block)
@@ -1763,7 +1798,11 @@ score_reliability <- function(data, instrument, items = NULL, prefix = NULL,
       # only when the two item variances are equal and is lower otherwise.
       r <- cm[1, 2]
       if (is.finite(r) && r > -1) sb <- 2 * r / (1 + r)
-      notes <- "two items: report spearman_brown (Eisinga et al., 2013); omega is not identified"
+      notes <- c(if (is.na(sb)) {
+        "two items: omega is not identified; spearman_brown is not defined for these responses"
+      } else {
+        "two items: report spearman_brown (Eisinga et al., 2013); omega is not identified"
+      }, notes)
     } else {
       om <- .q_omega_total(block)
       omega <- om$value
@@ -1870,9 +1909,19 @@ summarize_sickness <- function(data, value, id, time = NULL, by = NULL,
   not_empty(data)
   not_empty(value)
   not_empty(id)
+  .q_check_data(data)
   .check_columns(data, c(value, id, time, by))
 
   group_cols <- c(id, by)
+  unknown <- !stats::complete.cases(data[group_cols])
+  if (any(unknown)) {
+    warning(
+      sum(unknown), " rating", if (sum(unknown) == 1) " has" else "s have",
+      " no value in ", paste0("`", group_cols, "`", collapse = " or "), " and cannot be assigned; ",
+      "excluded from the summary.",
+      call. = FALSE
+    )
+  }
   keys <- interaction(data[group_cols], drop = TRUE, sep = "\r")
 
   out <- do.call(rbind, lapply(split(seq_len(nrow(data)), keys), function(rows) {
@@ -1905,7 +1954,7 @@ summarize_sickness <- function(data, value, id, time = NULL, by = NULL,
       final = if (length(v)) v[length(v)] else NA_real_,
       auc = auc,
       auc_rate = auc_rate,
-      stringsAsFactors = FALSE
+      stringsAsFactors = FALSE, check.names = FALSE
     )
 
     if (!is.null(threshold)) {
@@ -1919,5 +1968,6 @@ summarize_sickness <- function(data, value, id, time = NULL, by = NULL,
   }))
 
   rownames(out) <- NULL
-  out[do.call(order, out[group_cols]), , drop = FALSE]
+  # unname(): a column called "decreasing" would be read as an argument
+  out[do.call(order, unname(as.list(out[group_cols]))), , drop = FALSE]
 }

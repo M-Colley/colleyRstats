@@ -2292,7 +2292,7 @@
       `log odds (latent)` = "b_{\\mathrm{logit}}", "b"
     )
     # Latent-scale log odds differences are also given as odds ratios.
-    or_txt <- if (identical(r$scale, "log odds (latent)")) {
+    or_txt <- if (identical(r$scale, "log odds (latent)") && !is.na(r$estimate)) {
       paste0(" ($OR = ", .fmt_or(exp(r$estimate)), "$)")
     } else {
       ""

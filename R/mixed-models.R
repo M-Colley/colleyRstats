@@ -804,12 +804,19 @@ classify_outcome <- function(y, ordinal_max_levels = 11L) {
     if (!requireNamespace("lme4", quietly = TRUE)) {
       return(NULL)
     }
-    f <- stats::as.formula(paste(.bt(outcome), "~", fixed, "+ (1 |", .bt(cluster), ")"))
-    pr <- .probe_fit(lme4::glmer(f, data = data, family = stats::poisson()))
-    m <- pr$model
-    probe <- pr[c("converged", "singular", "warnings")]
-    if (!is.null(m) && requireNamespace("glmmTMB", quietly = TRUE)) {
-      nb <- .probe_fit(glmmTMB::glmmTMB(f, data = data, family = glmmTMB::nbinom2()))$model
+    # Participants can differ in the effect of a condition. A model with random intercepts
+    # only would count these differences as over-dispersion.
+    slopes <- intersect(dsg$random$slopes, predictors)
+    re <- .re_structures(cluster, slopes, dsg$numeric, crossed = dsg$random$slope_interaction)
+    for (random in unique(list(c(re$intercept, re$components), re$intercept))) {
+      f <- stats::as.formula(paste(.bt(outcome), "~", paste(c(fixed, random), collapse = " + ")))
+      pr <- .probe_fit(lme4::glmer(f, data = data, family = stats::poisson()))
+      m <- pr$model
+      probe <- pr[c("converged", "singular", "warnings")]
+      if (!is.null(m) && requireNamespace("glmmTMB", quietly = TRUE)) {
+        nb <- .probe_fit(glmmTMB::glmmTMB(f, data = data, family = glmmTMB::nbinom2()))$model
+      }
+      if (!is.null(m)) break
     }
   } else {
     f <- stats::as.formula(paste(.bt(outcome), "~", fixed))
@@ -840,7 +847,8 @@ classify_outcome <- function(y, ordinal_max_levels = 11L) {
 #'     (\code{performance::check_overdispersion()}), and with a likelihood-ratio
 #'     test of a negative-binomial against a Poisson model for clustered
 #'     observations. The Pearson statistic misses the over-dispersion of clustered
-#'     counts, because its degrees of freedom ignore the random intercepts. An
+#'     counts, because its degrees of freedom ignore the random intercepts. Both
+#'     models let the effects of replicated conditions vary between clusters. An
 #'     over-dispersed count is modelled as negative
 #'     binomial (\code{glmmTMB::glmmTMB(family = nbinom2)} when clustered,
 #'     \code{MASS::glm.nb()} otherwise).

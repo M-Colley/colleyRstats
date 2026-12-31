@@ -227,6 +227,24 @@ test_that("over-dispersion of clustered counts is found with few rows per cluste
 })
 
 
+test_that("differences between participants in the effect are not over-dispersion", {
+  skip_if_not_installed("lme4")
+  skip_if_not_installed("glmmTMB")
+  # Poisson counts. With random intercepts only, the test gave chi-squared(1) = 22.6.
+  set.seed(1)
+  d <- expand.grid(trial = 1:4, ui = c("a", "b", "c"), id = factor(1:16))
+  rate <- exp(1.5 + rnorm(16, 0, 0.5)[d$id] + rnorm(48, 0, 0.5)[interaction(d$id, d$ui)])
+  d$errors <- stats::rpois(192, rate)
+  r <- suppressMessages(recommend_test(d, "errors", "ui", "id", outcome_type = "count"))
+  expect_false(r$dispersion$overdispersed)
+  expect_identical(r$model_function, "lme4::glmer")
+
+  d$errors <- MASS::rnegbin(192, rate, theta = 2)
+  r <- suppressMessages(recommend_test(d, "errors", "ui", "id", outcome_type = "count"))
+  expect_identical(r$model_function, "glmmTMB::glmmTMB")
+})
+
+
 test_that("a condition with zeros only does not hide the over-dispersion of the others", {
   quiet <- function(expr) suppressWarnings(suppressMessages(expr))
   set.seed(4)

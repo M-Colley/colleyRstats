@@ -152,7 +152,8 @@ the Pearson \eqn{\chi^2} statistic for independent observations
 (\code{performance::check_overdispersion()}), and with a likelihood-ratio
 test of a negative-binomial against a Poisson model for clustered
 observations. The Pearson statistic misses the over-dispersion of clustered
-counts, because its degrees of freedom ignore the random intercepts. An
+counts, because its degrees of freedom ignore the random intercepts. Both
+models let the effects of replicated conditions vary between clusters. An
 over-dispersed count is modelled as negative
 binomial (\code{glmmTMB::glmmTMB(family = nbinom2)} when clustered,
 \code{MASS::glm.nb()} otherwise).

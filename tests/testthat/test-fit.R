@@ -792,7 +792,7 @@ test_that("the printed calls work with numeric condition codes and missing value
   d$rating <- findInterval(d$y, 0:2) + 1
   d$passed <- ifelse(d$load > 0, "yes", "no")
   d$code <- ifelse(d$load > 0, 2, 1)
-  for (outcome in c("rating", "passed", "code")) {
+  for (outcome in c(if (requireNamespace("ordinal", quietly = TRUE)) "rating", "passed", "code")) {
     fit <- fit_recommended(d, outcome, "the cond", outcome_type = if (outcome == "rating") "ordinal" else "binary", verbose = FALSE)
     expect_equal(as.numeric(stats::logLik(replayed(fit, dplyr::group_by(d, id, trial)))), as.numeric(stats::logLik(fit$model)))
   }
@@ -844,8 +844,9 @@ test_that("the printed calls work with column names that a model function refuse
   expect_match(fit$recommendation$fit_call, "^ARTool::art")
   expect_equal(stats::anova(replayed(fit, d))$`Pr(>F)`, fit$anova$p)
 
-  # nparLD() also needs participants with all conditions.
+  # nparLD() also needs participants with all conditions and levels that occur.
   d <- d[d$size == "s", ][-2, ]
+  d$`UI (type)` <- factor(d$`UI (type)`, levels = 1:4)
   fit <- run(d, "score %", "UI (type)", selection = "pretest")
   expect_match(fit$recommendation$fit_call, "^nparLD::nparLD")
   invisible(utils::capture.output(again <- replayed(fit, d)))

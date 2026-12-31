@@ -397,7 +397,7 @@ expand_latex_macros <- function(x, format = c("latex", "markdown")) {
     return(x)
   }
   num <- suppressWarnings(as.numeric(x))
-  whole <- !is.na(num) & num == round(num)
+  whole <- is.infinite(num) | abs(num - round(num)) < 1e-6
   ifelse(is.na(num), as.character(x), ifelse(whole, sprintf("%.0f", num), .fmt_num(num, digits)))
 }
 

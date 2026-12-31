@@ -167,7 +167,7 @@ test_that("reportNparLD reads the p.value column of an nparLD 2.3.4 fit", {
     result <- reportNparLD(model, dv = "TLX1"),
     "nparLD analysis found a significant main effect of .*Time\\{\\} on TLX1"
   )
-  expect_match(result, "\\F{1.8}{\\infty}{37.78}", fixed = TRUE)
+  expect_match(result, "\\F{1.80}{\\infty}{37.78}", fixed = TRUE)
 })
 
 test_that("reportNparLD stops rather than report no effects without a p-value column", {
@@ -1183,7 +1183,7 @@ test_that("reportNparLD writes a compilable F(df, infinity) with the fractional 
 
   result <- suppressMessages(reportNparLD(model, dv = "tlx_mental", rte = FALSE))
   # was "\F{2}{$\infty$}{...}": a rounded df, and nested math inside \F
-  expect_match(result, paste0("\\F{", round(ats_df, 2), "}{\\infty}{"), fixed = TRUE)
+  expect_match(result, sprintf("\\F{%.2f}{\\infty}{", ats_df), fixed = TRUE)
   expect_false(grepl("$\\infty$", result, fixed = TRUE))
   expect_match(result, "on tlx\\_mental", fixed = TRUE)
   expect_compiles(result)
@@ -1228,7 +1228,7 @@ test_that("reportART decides interaction from ':' and renders each factor safely
   expect_match(result[1], "main effect of \\UX{} on X position", fixed = TRUE)
   expect_match(
     result[2],
-    "interaction effect of Video\\_Type $\\times$ trial2 on X position (\\F{2}{76.5}{7.00}",
+    "interaction effect of Video\\_Type $\\times$ trial2 on X position (\\F{2}{76.50}{7.00}",
     fixed = TRUE
   )
   # `time` is the TeX primitive \time: it must come out as text

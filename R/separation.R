@@ -225,17 +225,16 @@
 # Standard errors that differed by more than 25% from the exact ones of 'glmmTMB', in
 # simulated data by the SD of the participants:
 #   default:   2% (SD 0), 3% (SD 1), 15% (SD 3), 43% (SD 6)
-#   20 points: 0 of 248 data sets up to an estimated SD of 5, 3% from 7 to 10
-#   50 points: 0 of 148 data sets from 5 to 10
-# With several random terms, clmm() uses other code. 0 of 1500 data sets had this error.
+#   20 points: 0 of 248 data sets up to an estimated SD of 5
+# Above, they can be wrong with any number of points, see .unreliable_se(). With several
+# random terms, clmm() uses other code. 0 of 1500 data sets had this error.
 .is_laplace <- function(model) {
   inherits(model, "clmm") && length(model$ST) == 1L && length(model$ST[[1L]]) == 1L &&
     model$nAGQ %in% 0:4
 }
 
 
-# Internal: the number of quadrature points that such a model needs. 50 points take 2 to 5
-# times as long as 20.
+# Internal: the number of quadrature points that such a model needs.
 .clmm_points <- function(model) if (model$ST[[1L]][[1L]] > 5) 50 else 20
 
 
@@ -254,13 +253,15 @@
 
 
 # Internal: with a large SD of the random intercepts, more quadrature points do not help.
+# With 50 points and an SD from 5 to 10, the standard errors were missing or far too small
+# in 3 of 156 data sets (p = 1e-95). The log-likelihood was right in all of them.
 # Significant tests in simulated data without an effect, by the estimated SD:
 #                 10 to 15   15 to 20   20 to 30   above 30
 #   clmm()  Wald       9%        22%        42%        72%
 #            LRT       7%        10%         6%        18%
 #   glmer() Wald       1%         3%         1%        21%
 #            LRT       1%        10%         4%        18%
-.unreliable_se <- function(model) inherits(model, "clmm") && .intercept_sd(model) > 10
+.unreliable_se <- function(model) inherits(model, "clmm") && .intercept_sd(model) > 5
 
 
 # Internal: above 30, the outcome hardly varies within participants, and no test of the

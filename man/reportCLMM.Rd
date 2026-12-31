@@ -85,7 +85,7 @@ Fit a \code{clmm()} with one random intercept with \code{nAGQ = 20}. Without
 quadrature, \pkg{ordinal} can return standard errors that are far too small,
 so that p is 0 without any effect. \code{reportCLMM()} compares the standard
 errors of such a model with those from quadrature and stops when they differ
-by more than 25\%. When the SD of the random intercepts is above 10, these standard
+by more than 25\%. When the SD of the random intercepts is above 5, these standard
 errors are not reliable either, and all tests are likelihood-ratio tests.
 }
 \section{Naming}{

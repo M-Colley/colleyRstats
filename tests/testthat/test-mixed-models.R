@@ -620,12 +620,12 @@ test_that("ordinal mixed models have the right standard errors", {
 
   # Participants who differ extremely need more quadrature points and likelihood-ratio
   # tests. There is no effect in these data, and the Wald test had p = 0.
-  set.seed(5027)
-  d$y <- stats::rnorm(24, 0, 12)[d$id] + stats::rlogis(72)
-  d$y <- factor(findInterval(d$y, stats::qnorm(1:4 / 5) * sqrt(12^2 + pi^2 / 3)) + 1, ordered = TRUE)
+  set.seed(20007)
+  d$y <- stats::rnorm(24, 0, 16)[d$id] + stats::rlogis(72)
+  d$y <- factor(findInterval(d$y, stats::qnorm(1:4 / 5) * sqrt(16^2 + pi^2 / 3)) + 1, ordered = TRUE)
   fit <- fit_recommended(d, "y", "g", cluster = "id", verbose = FALSE)
   expect_match(fit$recommendation$fit_call, "nAGQ = 50", fixed = TRUE)
-  expect_gt(attr(fit$separation, "sd"), 10)
+  expect_gt(attr(fit$separation, "sd"), 9)
   loglik <- function(f) as.numeric(stats::logLik(ordinal::clmm(f, data = d, nAGQ = 50)))
   expect_equal(fit$anova$statistic, 2 * (loglik(y ~ g + (1 | id)) - loglik(y ~ 1 + (1 | id))), tolerance = 0.01)
   expect_gt(fit$anova$p, 0.1)

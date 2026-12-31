@@ -178,7 +178,7 @@ corrections under "Wrong or missing results" apply to every setting.
   from quadrature, and stops when they differ by more than 25%. **Re-run ordinal mixed
   models with one random intercept.**
 - Participants who give almost the same answer in all conditions lead to random
-  intercepts with a very large SD. Above 10, the standard errors of `ordinal::clmm()`
+  intercepts with a very large SD. Above 5, the standard errors of `ordinal::clmm()`
   are not reliable: with an SD between 10 and 30, 18% of the Wald tests were
   significant in 379 simulated data sets without an effect. `fit_recommended()` and
   `reportCLMM()` use likelihood-ratio tests then (7%). Above 30, the tests of all

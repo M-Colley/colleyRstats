@@ -458,7 +458,7 @@ test_that("repeated rows in a single condition lead to a random slope", {
 test_that("a slope for a binary or nominal outcome with one answer per cell needs three answers per level", {
   set.seed(1)
   random <- function(levels, trials = 1, type = "binary", ...) {
-    d <- expand.grid(trial = seq_len(trials), g = c("a", "b"), h = letters[seq_len(levels)], id = factor(1:12))
+    d <- expand.grid(trial = seq_len(trials), g = c("a", "b"), h = letters[seq_len(levels)], id = factor(1:20))
     d$y <- switch(type, binary = stats::rbinom(nrow(d), 1, 0.5), nominal = sample(letters[1:3], nrow(d), TRUE), sample(1:5, nrow(d), TRUE))
     recommend_test(d, "y", c("g", "h"), cluster = "id", outcome_type = type, ...)$random$term
   }

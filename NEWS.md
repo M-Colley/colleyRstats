@@ -66,8 +66,15 @@ corrections under "Wrong or missing results" apply to every setting.
   error term. In simulated data without an effect, tests at the .05 level were
   significant in 16.8% (linear, 20 participants, 6 levels) and 19.5% (negative
   binomial, 16 participants, 4 levels) of 400 data sets. The new rule gives 7.7%
-  and 10.7%. **Re-run mixed models whose random slopes were dropped.**
+  and 6.5%. **Re-run mixed models whose random slopes were dropped.**
   `re_reduction = "legacy"` restores the old rule.
+- `fit_recommended()` gives a binary, count or ordinal outcome uncorrelated components from
+  the start when there are fewer than five participants per random coefficient, e.g. fewer
+  than 20 participants with four conditions. The tests of such a model with correlated
+  slopes find effects too often. In simulated counts with 24 participants, six conditions
+  and no effect on average, 13% of the tests were significant, and 5% with uncorrelated
+  components. The fits are faster, too: 7 instead of 35 seconds on average for six data sets
+  with 12 participants, 3 x 4 conditions and a rating.
 - `fit_recommended()` also replaces correlated random slopes of a binary, count or
   ordinal model by uncorrelated components when the random effects have a standard
   deviation above 5. Such a model can have p-values that are far too small. In an

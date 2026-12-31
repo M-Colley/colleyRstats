@@ -896,7 +896,9 @@ classify_outcome <- function(y, ordinal_max_levels = 11L) {
 #'     needs a random effect, i.e. a *mixed* model. For a categorical predictor
 #'     that varies within clusters and whose levels are replicated within a
 #'     cluster, or a numeric covariate with enough repeated observations,
-#'     by-cluster random slopes are added (Barr et al., 2013);
+#'     by-cluster random slopes are added (Barr et al., 2013). They are uncorrelated for
+#'     a binary, count or ordinal outcome with fewer than five clusters per random
+#'     coefficient (Scandola & Tidoni, 2024).
 #'     [fit_recommended()] simplifies the structure when the fit is singular.
 #'     For a binary or nominal outcome with one answer per combination of conditions, a
 #'     random slope needs at least three answers per cluster and level.
@@ -1035,6 +1037,10 @@ classify_outcome <- function(y, ordinal_max_levels = 11L) {
 #'   Rochon, J., Gondan, M., & Kieser, M. (2012). To test or not to test:
 #'   Preliminary assessment of normality when comparing two independent
 #'   samples. \emph{BMC Medical Research Methodology, 12}, 81.
+#'
+#'   Scandola, M., & Tidoni, E. (2024). Reliability and feasibility of linear mixed
+#'   models in fully crossed experimental designs. \emph{Advances in Methods and
+#'   Practices in Psychological Science, 7}(1). \doi{10.1177/25152459231214454}
 #' @export
 #'
 #' @examples
@@ -1118,6 +1124,14 @@ recommend_test <- function(data, outcome, predictors = NULL, cluster = NULL,
   dm <- d
   for (p in names(categorical)[categorical]) {
     if (!is.factor(dm[[p]])) dm[[p]] <- factor(dm[[p]])
+  }
+
+  if (outcome_type %in% c("binary", "count", "ordinal") && length(dsg$random$slopes) > 0L) {
+    re <- .re_structures(cluster, dsg$random$slopes, dsg$numeric, crossed = dsg$random$slope_interaction)
+    if (.few_clusters(re, dm, cluster)) {
+      dsg$random$term <- paste(c(re$intercept, re$components), collapse = " + ")
+      dsg$random$uncorrelated <- TRUE
+    }
   }
 
   rm_design <- .rm_design(dm, predictors, categorical, cluster, dsg)
@@ -1769,16 +1783,22 @@ recommend_test <- function(data, outcome, predictors = NULL, cluster = NULL,
         "To account for within-`", x$cluster, "` variation in ", sl,
         ", by-`", x$cluster, "` random slopes for ", sl
       )
+      components <- if (isTRUE(rnd$uncorrelated)) " as uncorrelated variance components"
+      source <- if (isTRUE(rnd$uncorrelated)) " (Barr et al., 2013; Scandola & Tidoni, 2024)" else " (Barr et al., 2013)"
       s <- c(s, if (!is.null(rnd$dropped)) {
         paste0(
-          lead, " were included in the initial model (Barr et al., 2013), but the fit was ",
+          lead, " were included in the initial model", components, source, ", but the fit was ",
           # the term carries its own backticks for non-syntactic names ("(1 | `P id`)");
           # nested inside the quoting backticks they would break the LaTeX typesetting
           rnd$dropped$reason, ", so the random-effects structure was simplified to `",
           gsub("`", "", rnd$term, fixed = TRUE), "`."
         )
+      } else if (isTRUE(rnd$uncorrelated)) {
+        paste0(lead, " are included", components, ", `", gsub("`", "", rnd$term, fixed = TRUE), "`", source, ".")
       } else {
-        paste0(lead, " are included alongside the random intercepts (Barr et al., 2013).")
+        paste0(lead, " are included alongside the random intercepts", source, ".")
+      }, if (isTRUE(rnd$uncorrelated)) {
+        paste0("Correlated slopes need at least five levels of `", x$cluster, "` per random coefficient.")
       })
     }
   }

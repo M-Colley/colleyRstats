@@ -396,6 +396,31 @@
 }
 
 
+# Internal: does a data set have too few clusters for the correlated random slopes of `re`,
+# from .re_structures()? The covariance matrix of the slopes is estimated from the clusters.
+# With few clusters, the Wald tests of a generalized or cumulative link model are therefore
+# too often significant, and the fit takes much longer. Significant tests of a count in
+# simulated data without an effect on average (three trials per condition, in parentheses
+# the data sets), by the ratio of the largest and the smallest SD of the clusters' effects:
+#                                             1            3           20
+#   16 clusters, 4 conditions
+#     correlated slopes, then components   13% (236)     9% (155)    7% (153)
+#     components from the start             7% (532)     7% (552)   11% (534)
+#   24 clusters, 6 conditions
+#     correlated slopes, then components   13% (55)     24% (33)    13% (31)
+#     components from the start             5% (309)    12% (313)   15% (310)
+# With 12 clusters and 3 conditions, it was 9% to 11% with both. Linear mixed models do not
+# need this rule: with 16 clusters and 6 conditions, it was 6% (342 data sets), because the
+# degrees of freedom of their F tests account for the number of clusters.
+.few_clusters <- function(re, data, cluster) {
+  if (length(re$components) == 0L) {
+    return(FALSE)
+  }
+  slopes <- stats::model.matrix(stats::as.formula(paste("~", .re_lhs(re$full))), data)
+  length(unique(data[[cluster]])) < 5L * ncol(slopes)
+}
+
+
 # Internal: the standard deviations of uncorrelated components, relative to the
 # residual one, in the order of `components`. The fitting functions sort the terms
 # themselves, so they are matched by grouping factor and coefficient.
@@ -441,6 +466,7 @@
     numeric = scaled,
     crossed = isTRUE(slope_interaction) && isTRUE(interaction) && length(slopes) > 1L
   )
+  uncorrelated <- !grepl("::lmer$", fun_chr) && .few_clusters(re, data, cluster)
   steps <- list()
   attempts <- list()
 
@@ -476,7 +502,7 @@
     points <- .quadrature(fun, random)
     args <- c(extra, points)
     res <- fit_with(fml, args)
-    correlated <- length(steps) == 0L && length(kept) > 0L
+    correlated <- identical(step, "full model") && length(kept) > 0L
     # The likelihood is flat where a variance is almost zero, so each optimizer stops
     # at another value there. A singular fit with the same likelihood decides.
     if (!isTRUE(res$converged) || (correlated && res$smallest < 5 * .re_singular_tol)) {
@@ -509,8 +535,11 @@
   }
 
   keep <- re$components
-  fit <- try_fit("full model", re$full, names(keep))
-  final <- if (is.null(fit$error) && fit$converged && !fit$singular) fit else NULL
+  final <- NULL
+  if (!uncorrelated) {
+    fit <- try_fit("full model", re$full, names(keep))
+    if (is.null(fit$error) && fit$converged && !fit$singular) final <- fit
+  }
   step <- "uncorrelated components"
   while (is.null(final) && length(re$components) > 0L) {
     fit <- try_fit(step, c(re$intercept, keep), names(keep))
@@ -2615,6 +2644,8 @@
 #' covariates with enough repeated observations to estimate a slope, and the
 #' interaction slope when there are several trials per cluster and cell. For a binary or
 #' nominal outcome with one answer per cell, a slope needs at least three answers per level.
+#' The slopes of a binary, count or ordinal outcome are uncorrelated when there are fewer than
+#' five clusters per random coefficient, e.g. fewer than 20 participants with four conditions.
 #' When that fit is singular or does not converge, the structure is simplified step
 #' by step down to random intercepts; what was dropped, and why, is announced
 #' and written into \code{$methods}. A singular final fit is flagged in
@@ -2842,7 +2873,9 @@
 #'   \code{(1 | id) + (1 | id:a)} (complex random intercepts; Scandola & Tidoni,
 #'   2024). For a numeric predictor it is \code{(0 + scale(x) | id)}. With more than
 #'   two levels, \code{(1 | id:a)} assumes that all differences between levels vary
-#'   equally between participants (sphericity). Components
+#'   equally between participants (sphericity). A binary, count or ordinal outcome with
+#'   fewer than five clusters per random coefficient gets these components from the
+#'   start, because its tests with correlated slopes find effects too often. Components
 #'   that are practically zero are then removed one at a time, the smallest first.
 #'   The random intercept of the cluster always stays. Every step is recorded in
 #'   \code{$random_effects_steps} and \code{$methods}. A fit counts as singular when
@@ -3352,6 +3385,7 @@ fit_recommended <- function(data, outcome, predictors = NULL, cluster = NULL,
     # Without the fixed interaction there is no interaction slope either.
     rec$random$slope_interaction <- isTRUE(rec$random$slope_interaction) && isTRUE(interaction)
     rec$random$term <- fit$random
+    rec$random$uncorrelated <- isTRUE(grepl("^uncorrelated components", fit$re_steps$step[1L]))
     if (!is.null(fit$dropped)) {
       rec$random$dropped <- list(
         slopes = tried, slope_interaction = rec$random$slope_interaction, reason = fit$dropped

@@ -414,7 +414,7 @@
     }
     e
   }
-  random <- lapply(Filter(.has_bars, .summands(f[[length(f)]])), rename)
+  random <- lapply(.bar_terms(f[[length(f)]]), rename)
 
   # The other arguments of the call, unless they are gone with the function that fitted it
   cl <- as.list(stats::getCall(model))[-1L]

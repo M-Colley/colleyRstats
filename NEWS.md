@@ -183,6 +183,15 @@ corrections under "Wrong or missing results" apply to every setting.
   `reportCLMM()` compares the standard errors of a model without quadrature with those
   from quadrature, and stops when they differ by more than 25%. **Re-run ordinal mixed
   models with one random intercept.**
+- The figures of three or more independent groups showed pairwise p-values that were
+  adjusted twice, so they missed differences. The Games-Howell test adjusts its p-values
+  for all pairs, and 'ggstatsplot' adds the Holm adjustment by default. In simulated data
+  with five groups of 20, a difference of one SD was significant in 30% of the data sets.
+  With one adjustment it is significant in 62%, and the family-wise error rate is 4.8%.
+  The plot functions for independent groups use the values of the test now.
+  `reportggstatsplotPostHoc()` warns when a figure of 'ggstatsplot' has both adjustments.
+  **Redraw figures with asterisks or pairwise p-values of three or more independent
+  groups.**
 - Participants who give almost the same answer in all conditions lead to random
   intercepts with a very large SD. Above 5, the standard errors of `ordinal::clmm()`
   are not reliable: with an SD between 10 and 30, 18% of the Wald tests were

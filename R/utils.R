@@ -455,6 +455,12 @@ expand_latex_macros <- function(x, format = c("latex", "markdown")) {
 }
 
 
+# Internal: TRUE for the test that adjusts its p-values for all pairs by itself.
+.is_games_howell <- function(test) {
+  if (is.null(test)) FALSE else tolower(trimws(as.character(test))) %in% "games-howell"
+}
+
+
 # Internal: name the post-hoc test behind a 'ggstatsplot' pairwise table.
 # `pairwise_comparisons_data` carries the test in `test` ("Games-Howell",
 # "Dunn", "Durbin-Conover", "Yuen's trimmed means", "Student's t") and the

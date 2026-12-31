@@ -60,8 +60,8 @@ comparisons are drawn as asterisk brackets (*** p < .001, ** p < .01,
 \item p < .05) instead of p-values. The brackets come from the same test as the
 figure: with two groups, the omnibus test in the subtitle (ggstatsplot runs
 no post-hoc test then, and a second test of the same pair could disagree
-with it); with more, the Holm-adjusted Games-Howell (parametric) or Dunn
-(non-parametric) tests ggstatsplot itself would compute.
+with it); with more, the Games-Howell tests (parametric), whose p-values are
+adjusted for all pairs, or the Holm-adjusted Dunn tests (non-parametric).
 }
 }
 \section{Naming}{

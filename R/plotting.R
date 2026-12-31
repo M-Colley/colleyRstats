@@ -264,7 +264,7 @@
       ylab = ylab, xlab = "",
       results.subtitle = test$defined,
       pairwise.display = if (test$defined) pairwise_display else "none",
-      p.adjust.method = "holm",
+      p.adjust.method = test$adjust,
       centrality.point.args = list(size = 5, alpha = 0.5, color = "darkblue"),
       palette = "pals::glasbey",
       ggplot.component = list(
@@ -294,7 +294,12 @@
   # These layers were created by this wrapper. Mark their size as relative to
   # the figure base so save_paper_figure() can resize them along with the theme.
   plot$layers <- lapply(plot$layers, function(layer) {
-    if (inherits(layer$geom, "GeomSignif")) .tag_signif_layer(layer) else layer
+    if (!inherits(layer$geom, "GeomSignif")) return(layer)
+    if (test$adjust == "none") {
+      # The test itself has adjusted these p-values.
+      layer$stat_params$annotations <- sub("unadj.", "adj.", layer$stat_params$annotations, fixed = TRUE)
+    }
+    .tag_signif_layer(layer)
   })
   plot
 }
@@ -365,6 +370,12 @@
 # 'ggstatsplot'. Welch's ANOVA is not defined for a group without variance, e.g. when
 # nobody made an error in one condition, so this group gets a tiny one, as in
 # fit_recommended().
+#
+# `adjust` is the adjustment of the pairwise tests. The p-values of the Games-Howell test
+# come from the studentized range distribution, so they are adjusted for all pairs. With
+# the Holm adjustment on top, which is the default of 'ggstatsplot' for every test, the
+# familywise error was .004 instead of .05 for five groups, and the power .30 instead
+# of .62.
 .figure_test <- function(data, x, y, subject = NULL, selection) {
   if (nlevels(data[[x]]) < 2L) {
     stop("A comparison of '", y, "' needs at least two groups of '", x, "' with data.", call. = FALSE)
@@ -383,6 +394,7 @@
   }
   list(
     type = type, defined = is.null(reason),
+    adjust = if (is.null(subject) && type == "parametric") "none" else "holm",
     frame = .ggstats_frame(data, c(x = x, y = y, subject = subject))
   )
 }
@@ -417,7 +429,7 @@
     sid <- if (paired) rlang::sym(nm[["subject"]]) else NULL
     tab <- statsExpressions::pairwise_comparisons(
       data = d, x = !!xs, y = !!ys, subject.id = !!sid,
-      type = test$type, paired = paired, p.adjust.method = "holm"
+      type = test$type, paired = paired, p.adjust.method = test$adjust
     )
   }
 
@@ -1472,8 +1484,9 @@ ggwithinstatsWithPriorNormalityCheck <- function(data, x, y, ylab, xlabels = NUL
 #' run. With `selection = "pretest"` a group-wise normality check
 #' ([check_normality_by_group()]) decides: if it passes, the same tests are
 #' used, otherwise a Wilcoxon rank-sum (Mann-Whitney) or Kruskal-Wallis test
-#' with Dunn post-hoc tests, and the medians are labelled. Post-hoc p-values
-#' are Holm-adjusted. `x` and `y` are column names given as strings, e.g.
+#' with Dunn post-hoc tests, and the medians are labelled. The Games-Howell test
+#' adjusts its p-values for all pairs by itself. Those of Dunn's test are
+#' Holm-adjusted. `x` and `y` are column names given as strings, e.g.
 #' `"ConditionID"`. Rows without a group or an outcome are dropped, and the
 #' grouping column is treated as a factor, so numeric condition codes are
 #' categories.
@@ -1565,8 +1578,8 @@ ggbetweenstatsWithPriorNormalityCheck <- function(data, x, y, ylab, xlabels = NU
 #' * p < .05) instead of p-values. The brackets come from the same test as the
 #' figure: with two groups, the omnibus test in the subtitle (ggstatsplot runs
 #' no post-hoc test then, and a second test of the same pair could disagree
-#' with it); with more, the Holm-adjusted Games-Howell (parametric) or Dunn
-#' (non-parametric) tests ggstatsplot itself would compute.
+#' with it); with more, the Games-Howell tests (parametric), whose p-values are
+#' adjusted for all pairs, or the Holm-adjusted Dunn tests (non-parametric).
 #'
 #' @param data the data frame
 #' @param x the independent variable, most likely "ConditionID"

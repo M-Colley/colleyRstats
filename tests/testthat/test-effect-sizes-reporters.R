@@ -235,7 +235,7 @@ test_that("B3: reportggstatsplotPostHoc reports non-significant pairs by default
   set.seed(1)
   d <- data.frame(g = factor(rep(c("a", "b", "c"), each = 20)))
   d$y <- stats::rnorm(60) + c(0, 0, 1.5)[as.integer(d$g)]
-  p <- suppressMessages(ggstatsplot::ggbetweenstats(d, g, y))
+  p <- suppressMessages(ggstatsplot::ggbetweenstats(d, g, y, p.adjust.method = "none"))
   all_txt <- suppressMessages(reportggstatsplotPostHoc(d, p, iv = "g", dv = "y"))
   sig_txt <- suppressMessages(reportggstatsplotPostHoc(d, p, iv = "g", dv = "y", only_significant = TRUE))
   expect_gt(length(all_txt), length(sig_txt))

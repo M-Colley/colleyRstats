@@ -511,6 +511,39 @@ test_that("asterisk within wrapper pairs by participant, not by row order", {
   expect_identical(brackets(p_sorted), expected[!is.na(expected)])
 })
 
+test_that("the pairwise p-values of independent groups are adjusted once", {
+  skip_on_cran() # slow
+  # The Games-Howell test adjusts for all pairs. 'ggstatsplot' adds the Holm adjustment.
+  k <- 4L
+  n <- 12L
+  d <- data.frame(g = factor(rep(LETTERS[1:k], each = n)))
+  d$y <- c(0, 1.2, 2.1, 0.4)[d$g] + c(1, 1.5, 2, 1)[d$g] * stats::qnorm(stats::ppoints(n))
+  m <- tapply(d$y, d$g, mean)
+  v <- tapply(d$y, d$g, stats::var) / n
+  pairs <- utils::combn(LETTERS[1:k], 2L)
+  v1 <- v[pairs[1L, ]]
+  v2 <- v[pairs[2L, ]]
+  p_ref <- as.numeric(stats::ptukey(
+    sqrt(2) * abs(m[pairs[1L, ]] - m[pairs[2L, ]]) / sqrt(v1 + v2), k,
+    (v1 + v2)^2 / ((v1^2 + v2^2) / (n - 1)), lower.tail = FALSE
+  ))
+  annotations <- function(p) {
+    unname(unlist(lapply(p$layers, function(l) if (inherits(l$geom, "GeomSignif")) l$stat_params$annotations)))
+  }
+
+  p <- suppressMessages(ggbetweenstatsWithPriorNormalityCheck(d, "g", "y", ylab = "Y", showPairwiseComp = TRUE))
+  tab <- ggstatsplot::extract_stats(p)$pairwise_comparisons_data
+  expect_identical(paste(tab$group1, tab$group2), paste(pairs[1L, ], pairs[2L, ]))
+  expect_equal(as.numeric(tab$p.value), p_ref, tolerance = 1e-6)
+  expect_length(annotations(p), sum(p_ref < 0.05))
+  expect_true(all(grepl("[adj.]", annotations(p), fixed = TRUE)))
+
+  stars <- suppressMessages(ggbetweenstatsWithPriorNormalityCheckAsterisk(
+    d, "g", "y", ylab = "Y", xlabels = LETTERS[1:k]
+  ))
+  expect_identical(annotations(stars), .p_to_asterisk(p_ref)[p_ref < 0.05])
+})
+
 test_that("a participant missing a condition is dropped, with a message", {
   skip_on_cran() # slow
   d <- within_df()

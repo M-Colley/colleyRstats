@@ -73,13 +73,18 @@ unless \code{only_significant = TRUE}.
 \details{
 Each sentence names the post-hoc test that produced the comparison and the
 multiplicity correction applied to its p-value, both read from the pairwise
-table \code{ggstatsplot} attaches to the plot (e.g. "A Games-Howell post-hoc test
+table \code{ggstatsplot} attaches to the plot (e.g. "A Dunn post-hoc test
 (Holm-adjusted) found that ..."). Which test that is depends on the \code{type}
 of the plot and on whether it is between- or within-subjects -- Games-Howell,
 Dunn, Durbin-Conover, Student's t or Yuen's trimmed means -- so it is worth
 reporting rather than assuming. When the plot carries no such information
 (an older \code{ggstatsplot}, or a hand-built table) the sentence falls back to a
 plain "A post-hoc test ...".
+
+The Games-Howell test adjusts its p-values for all pairs by itself. The plot
+functions of this package use these values. \code{ggstatsplot::ggbetweenstats()}
+adjusts them again by default, which makes them too large, and a warning
+says so. Use its argument \code{p.adjust.method = "none"}.
 }
 \section{Direction and descriptives}{
 
@@ -119,8 +124,8 @@ To easily copy and paste the results to your manuscript, the commands of
 \code{\\padjminor}, \code{\\p} and \code{\\pminor}.
 
 \code{\\p}/\code{\\pminor} are used only when the plot reports
-\code{p.adjust.method = "None"}: those p-values are uncorrected and must not be
-labelled \eqn{p_{adj}}.
+\code{p.adjust.method = "None"} for another test than Games-Howell: those p-values
+are uncorrected and must not be labelled \eqn{p_{adj}}.
 }
 
 \section{Naming}{
@@ -141,7 +146,7 @@ library(ggstatsplot)
 library(dplyr)
 
 # Generate a plot (a factor with three levels, so there are pairwise tests)
-plt <- ggbetweenstats(mtcars, cyl, mpg)
+plt <- ggbetweenstats(mtcars, cyl, mpg, p.adjust.method = "none")
 
 # Report stats
 reportggstatsplotPostHoc(

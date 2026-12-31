@@ -272,7 +272,7 @@ check_assumptions_anova(data = main_df, y = "dependent_var", factors = c("factor
 
 
 ### `plot_within_stats_asterisk` and `plot_between_stats_asterisk`
-These functions add asterisks (e.g., *** for p < .001) to ggwithinstats or ggbetweenstats plots. The test follows from the design: Welch's tests between subjects, a paired t-test or a repeated-measures ANOVA within subjects. `selection = "pretest"` lets a normality check choose between these and the rank-based tests. With more than two groups, one bracket is drawn per significant (Holm-adjusted) pairwise comparison.
+These functions add asterisks (e.g., *** for p < .001) to ggwithinstats or ggbetweenstats plots. The test follows from the design: Welch's tests between subjects, a paired t-test or a repeated-measures ANOVA within subjects. `selection = "pretest"` lets a normality check choose between these and the rank-based tests. With more than two groups, one bracket is drawn per significant pairwise comparison. The p-values are adjusted for all pairs.
 
 The within-subjects variants pair each participant with themselves, so they need the participant column:
 

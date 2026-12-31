@@ -67,8 +67,9 @@ means; none of these assume equal variances, which is why no Levene test is
 run. With \code{selection = "pretest"} a group-wise normality check
 (\code{\link[=check_normality_by_group]{check_normality_by_group()}}) decides: if it passes, the same tests are
 used, otherwise a Wilcoxon rank-sum (Mann-Whitney) or Kruskal-Wallis test
-with Dunn post-hoc tests, and the medians are labelled. Post-hoc p-values
-are Holm-adjusted. \code{x} and \code{y} are column names given as strings, e.g.
+with Dunn post-hoc tests, and the medians are labelled. The Games-Howell test
+adjusts its p-values for all pairs by itself. Those of Dunn's test are
+Holm-adjusted. \code{x} and \code{y} are column names given as strings, e.g.
 \code{"ConditionID"}. Rows without a group or an outcome are dropped, and the
 grouping column is treated as a factor, so numeric condition codes are
 categories.

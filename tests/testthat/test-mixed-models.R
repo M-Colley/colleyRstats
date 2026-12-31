@@ -242,6 +242,36 @@ test_that("a condition with zeros only does not hide the over-dispersion of the 
 })
 
 
+test_that("the omnibus test of a numeric predictor covers its curved effect", {
+  skip_if_not_installed("emmeans")
+  set.seed(3)
+  d <- data.frame(g = rep(c("a", "b", "c"), 40), `my x` = stats::rlnorm(120), check.names = FALSE)
+  d$z <- as.numeric(scale(d$`my x`))
+  d$y <- 0.2 * d$z^2 + stats::rnorm(120)
+  d$rating <- cut(d$y, c(-Inf, 0, 1, Inf), ordered_result = TRUE)
+  f_test <- function(formula) {
+    null <- stats::anova(stats::lm(y ~ g, d), stats::lm(formula, d))
+    r <- .omnibus_table(stats::lm(formula, d))[2, ]
+    expect_equal(c(r$df1, r$statistic, r$p), c(null$Df[2], null$F[2], null$`Pr(>F)`[2]), tolerance = 1e-6)
+  }
+  f_test(y ~ g + poly(z, 2))
+  f_test(y ~ g + `my x` + I(`my x`^2))
+  f_test(y ~ g + splines::ns(z, 6))
+  # The mean minus one SD is negative.
+  f_test(y ~ g + log(`my x`))
+  f_test(y ~ g + scale(z))
+  # A predictor with as few values as possible
+  d$z <- rep(c(1, 2, 5), each = 40)
+  f_test(y ~ g + poly(z, 2))
+
+  skip_if_not_installed("ordinal")
+  m <- ordinal::clm(rating ~ g + poly(z, 2), data = d)
+  r <- .omnibus_table(m, lrt = TRUE)
+  expect_equal(r$df1, c(2, 2))
+  expect_equal(r$statistic[2], stats::anova(ordinal::clm(rating ~ g, data = d), m)$LR.stat[2], tolerance = 1e-4)
+})
+
+
 test_that("a clustered nominal outcome is recommended a multinomial mixed model", {
   set.seed(8)
   nm <- data.frame(id = factor(rep(1:20, each = 6)), cond = factor(rep(c("A", "B"), 60)))

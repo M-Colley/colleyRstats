@@ -143,7 +143,10 @@ residual one, or below 0.01 on the scale of the linear predictor in a
 generalized or cumulative link model. For correlated slopes this is the
 smallest principal component of their contribution to the linear predictor,
 which depends neither on the order of the factor levels nor on the unit of a
-numeric predictor. \code{"legacy"} is the 0.3.2 rule: full structure,
+numeric predictor. In a generalized or cumulative link model, correlated slopes
+whose random effects have a standard deviation above 5 count as singular, too,
+see "Participants who differ extremely".
+\code{"legacy"} is the 0.3.2 rule: full structure,
 main-effect slopes only, then intercepts only. It drops every slope when one
 variance component is degenerate, which inflates the type I error of the
 corresponding fixed effects (Barr et al., 2013).}
@@ -344,6 +347,12 @@ intercepts with a very large SD. Above 5 on the logit scale, the standard errors
 likelihood-ratio tests, and its estimates have no confidence interval. Above 30, the
 p-values of all logistic and ordinal mixed models can be far too small, and a warning
 says so.
+
+With few trials per condition, a model with correlated random slopes can have a huge SD
+and p-values that are far too small. Above 5, uncorrelated components replace the
+slopes, e.g. \code{(1 | id) + (1 | id:cond)}. In simulated yes/no data with 2 or 3 trials,
+large differences between participants and no effect, 16\% of the tests with correlated
+slopes were significant, and 5\% of those with uncorrelated components.
 }
 
 \section{Nominal outcomes}{

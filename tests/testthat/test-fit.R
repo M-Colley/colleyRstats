@@ -1538,6 +1538,27 @@ test_that("other optimizers compete when the default one fails, and the call nam
   expect_match(f$call_str, "control = lme4::lmerControl(optimizer = ", fixed = TRUE)
 })
 
+test_that("a singular fit with the same likelihood decides, wherever the default optimizer stops", {
+  skip_if_not_installed("lme4")
+  set.seed(20)
+  d <- expand.grid(r = 1:3, x = c(-1, 0, 1), id = factor(1:8))
+  d$y <- stats::rnorm(8)[d$id] + stats::rnorm(nrow(d))
+  # The SD of the slope is 0.02 or 0 (relative to the residuals), without a search.
+  at <- function(formula, data, control = NULL) {
+    lme4::lmer(formula, data,
+      start = c(1, 0, if (is.null(control)) 0.02 else 0), control = lme4::lmerControl(optimizer = NULL)
+    )
+  }
+  same <- function(control) as.numeric(stats::logLik(suppressMessages(at(y ~ x + (1 + x | id), d, control))))
+  expect_lt(abs(same(NULL) - same("other")), 1e-4)
+  f <- getFromNamespace(".fit_mixed_stepwise", "colleyRstats")(
+    at, "lme4::lmer", "y", "x", "id", d,
+    slopes = "x", slope_interaction = FALSE, controls = list(other = quote("other"))
+  )
+  expect_identical(f$steps$step[[1]], "full model (optimizer other)")
+  expect_true(f$steps$singular[[1]])
+})
+
 test_that("a zero component does not remove the other variation of a multi-level factor", {
   skip_on_cran() # slow
   skip_if_not_installed("lme4")

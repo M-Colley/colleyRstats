@@ -124,9 +124,10 @@ error term.}
 \item{re_reduction}{How the random-effects structure of a mixed model is reduced
 when the full structure fails. \code{"stepwise"} (default) fits the full
 structure with correlated random slopes first. If this fit of an \pkg{lme4}
-model is singular or does not converge, it is repeated with the optimizers
-\code{bobyqa} and \code{nlminbwrap}, and the converged fit with the highest
-likelihood is used. If the full structure is still singular or does not
+model is singular, almost singular or does not converge, it is repeated with the
+optimizers \code{bobyqa} and \code{nlminbwrap}, and the converged fit with the
+highest likelihood is used. A singular fit is preferred to another one with the
+same likelihood. If the full structure is still singular or does not
 converge, uncorrelated variance components replace the random slopes. For a
 factor this is a random intercept per combination of cluster and level, e.g.
 \code{(1 | id) + (1 | id:a)} (complex random intercepts; Scandola & Tidoni,

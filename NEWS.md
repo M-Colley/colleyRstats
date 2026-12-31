@@ -51,8 +51,8 @@ existing scripts. To reproduce the tests and numbers of 0.3.2 with
   model and now get an ordinal or linear one: re-run those analyses.
 - `fit_recommended()` reduces the random effects of mixed models step by step.
   It fits the full structure with correlated random slopes first. If this fit of
-  an 'lme4' model is singular or does not converge, the optimizers `bobyqa` and
-  `nlminbwrap` compete with the default one. If the full structure still fails,
+  an 'lme4' model is almost singular or does not converge, the optimizers `bobyqa`
+  and `nlminbwrap` compete with the default one. If the full structure still fails,
   uncorrelated variance components replace the slopes: `(1 | id) + (1 | id:a)`
   for a factor (complex random intercepts, Scandola & Tidoni, 2024,
   <doi:10.1177/25152459231214454>) and `(0 + scale(x) | id)` for a numeric

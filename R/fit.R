@@ -410,7 +410,8 @@
     res$control <- control
     res$converged <- !any(grepl(.conv_pattern, res$warnings, ignore.case = TRUE)) &&
       .has_standard_errors(res$model)
-    res$singular <- .re_smallest_sd(res$model, re$full, data) < .re_singular_tol
+    res$smallest <- .re_smallest_sd(res$model, re$full, data)
+    res$singular <- res$smallest < .re_singular_tol
     res$loglik <- as.numeric(stats::logLik(res$model))
     res
   }
@@ -418,15 +419,18 @@
     if (!is.null(new$error) || !is.null(old$error)) {
       return(is.null(new$error))
     }
-    new$converged > old$converged ||
-      (new$converged == old$converged && new$loglik > old$loglik + 1e-4)
+    gain <- new$loglik - old$loglik
+    new$converged > old$converged || (new$converged == old$converged &&
+      (gain > 1e-4 || (gain > -1e-4 && new$singular && !old$singular)))
   }
   try_fit <- function(step, terms, kept) {
     random <- paste(terms, collapse = " + ")
     fml <- .fit_formula(outcome, predictors, cluster, interaction, random = random, scaled = scaled)
     res <- fit_with(fml)
     correlated <- length(steps) == 0L && length(kept) > 0L
-    if (!isTRUE(res$converged) || (correlated && res$singular)) {
+    # The likelihood is flat where a variance is almost zero, so each optimizer stops
+    # at another value there. A singular fit with the same likelihood decides.
+    if (!isTRUE(res$converged) || (correlated && res$smallest < 5 * .re_singular_tol)) {
       for (optimizer in names(controls)) {
         new <- fit_with(fml, controls[[optimizer]])
         if (better(new, res)) res <- c(new, list(optimizer = optimizer))
@@ -2297,9 +2301,10 @@
 #' @param re_reduction How the random-effects structure of a mixed model is reduced
 #'   when the full structure fails. \code{"stepwise"} (default) fits the full
 #'   structure with correlated random slopes first. If this fit of an \pkg{lme4}
-#'   model is singular or does not converge, it is repeated with the optimizers
-#'   \code{bobyqa} and \code{nlminbwrap}, and the converged fit with the highest
-#'   likelihood is used. If the full structure is still singular or does not
+#'   model is singular, almost singular or does not converge, it is repeated with the
+#'   optimizers \code{bobyqa} and \code{nlminbwrap}, and the converged fit with the
+#'   highest likelihood is used. A singular fit is preferred to another one with the
+#'   same likelihood. If the full structure is still singular or does not
 #'   converge, uncorrelated variance components replace the random slopes. For a
 #'   factor this is a random intercept per combination of cluster and level, e.g.
 #'   \code{(1 | id) + (1 | id:a)} (complex random intercepts; Scandola & Tidoni,

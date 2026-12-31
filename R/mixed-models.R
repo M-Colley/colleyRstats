@@ -274,8 +274,10 @@ classify_outcome <- function(y, ordinal_max_levels = 11L) {
   cell <- .bt(c(cluster, predictors))
   columns <- c(cell, y)
   values <- ifelse(c(cluster, predictors, outcome) %in% numeric, "as.numeric(scale(%s))", "factor(%s)")
+  # count() gets the columns without names, because `x`, `wt`, `sort` and `name` are its arguments.
   counts <- paste0(
-    "dplyr::count(your_data, ", paste(columns, "=", sprintf(values, columns), collapse = ", "), ", name = \".n\") |> ",
+    "dplyr::mutate(your_data, ", paste(columns, "=", sprintf(values, columns), collapse = ", "), ") |> ",
+    "dplyr::count(", paste(columns, collapse = ", "), ", name = \".n\") |> ",
     "tidyr::complete(tidyr::nesting(", paste(cell, collapse = ", "), "), ", y, ", fill = list(.n = 0))"
   )
 

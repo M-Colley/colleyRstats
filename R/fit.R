@@ -724,7 +724,7 @@
 # ARTool, emmeans and the ANOVA tables use themselves. A factor with such a name would
 # be mistaken for the statistic, the weights or the residuals.
 .reserved_names <- c(
-  ".y", "Error", ".wgt.", "Residuals",
+  ".y", "Error", ".wgt.", "Residuals", ".n",
   "contrast", "emmean", "estimate", "odds.ratio", "ratio", "difference", "SE", "df", "null",
   "t.ratio", "z.ratio", "p.value", "lower.CL", "upper.CL", "asymp.LCL", "asymp.UCL"
 )

@@ -89,6 +89,31 @@
 }
 
 
+# Internal: a sentence about likelihood-ratio tests of a binary outcome with few successes or
+# few failures, or NULL. In simulated data without an effect (independent observations, two
+# factors), 25% of the tests of the main effects were significant with 3 or 4 successes, 10%
+# with 5 to 8, and 6% with 9 or more. The score test would be better, but mixed models have
+# none.
+.few_events_text <- function(model, outcome) {
+  if (!grepl("^(quasi|beta)?binomial", .mixed_model_info(model)$family)) {
+    return(NULL)
+  }
+  mf <- .model_frame(model)
+  y <- mf[[1L]]
+  if (!is.matrix(y)) {
+    if (is.factor(y)) y <- y != levels(y)[[1L]]
+    y <- cbind(y, 1 - y) * if (is.null(stats::model.weights(mf))) 1 else stats::model.weights(mf)
+  }
+  n <- round(min(colSums(y)))
+  if (n < 10) {
+    paste0(
+      "The rarer value of `", outcome, "` occurs only ", if (n == 1) "once" else paste(n, "times"),
+      ". With fewer than 10 such values, likelihood-ratio tests find effects too often."
+    )
+  }
+}
+
+
 # Internal: the conditions of a model in which the outcome has only its lowest or only
 # its highest value: the `rows` of the model frame for each of them, and the direction `D`
 # in which the coefficients grow (one column per condition). For counts, only the lowest
@@ -317,7 +342,8 @@
   if (!info$link %in% c("logit", "probit", "cloglog", "loglog", "cauchit")) {
     return(NULL)
   }
-  if (any(lengths(.re_covariances(model)) > 1L)) {
+  mixed <- isS4(model) || inherits(model, c("glmmTMB", "clmm"))
+  if (mixed && any(lengths(.re_covariances(model)) > 1L)) {
     # The SD of the sum. That of the intercepts depends on where the slopes are zero.
     sd <- tryCatch(sqrt(insight::get_variance_random(model, tolerance = 0)), error = function(e) 0)
     return(if (isTRUE(sd > .re_extreme_sd)) {
@@ -618,8 +644,8 @@
         null <- .refit(model, W, keep)
         if (max(.nominal_sd(model), .nominal_sd(null$model)) > 20) {
           stop(
-            "the SD of a random effect is estimated above 20, so the clusters have too few answers for a multinomial ",
-            "mixed model. With one answer per cluster and condition, `fit_recommended()` has another test for a single ",
+            "the SD of a random effect is estimated above 20, so the likelihood of this multinomial mixed model is not ",
+            "reliable. With one answer per cluster and condition, `fit_recommended()` has another test for a single ",
             "predictor that varies within clusters. Combine several such predictors, for example with ",
             "`interaction(data$a, data$b)`."
           )

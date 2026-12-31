@@ -57,6 +57,31 @@ test_that("a condition without events gets likelihood-ratio tests", {
 })
 
 
+test_that("the texts say when a binary outcome has few events", {
+  # 0 and 4 successes in 15 trials: the likelihood-ratio test gives p = .013, and Fisher's
+  # exact test p = .10.
+  d <- data.frame(ui = rep(c("a", "b"), each = 15), hit = rep(c(0, 1, 0), c(15, 4, 11)))
+  few <- "The rarer value of `hit` occurs only 4 times. With fewer than 10 such values, likelihood-ratio tests find effects too often."
+  run <- function(...) fit_recommended(d, "hit", "ui", ...)
+  said <- testthat::capture_messages(fit <- run())
+  expect_match(said, few, fixed = TRUE, all = FALSE)
+  expect_match(fit$methods, few, fixed = TRUE)
+  expect_equal(fit$anova$p, 0.013, tolerance = 0.05)
+  sentences <- quiet(reportGLMM(stats::glm(hit ~ ui, stats::binomial, d), dv = "hit"))
+  expect_match(sentences, "occurs only 4 times", fixed = TRUE, all = FALSE)
+
+  text <- colleyRstats:::.few_events_text
+  counts <- data.frame(ui = c("a", "b"), hit = c(0, 1), miss = c(15, 14), n = 15)
+  one <- "occurs only once"
+  expect_match(text(quiet(stats::glm(cbind(hit, miss) ~ ui, stats::binomial, counts)), "hit"), one, fixed = TRUE)
+  expect_match(text(quiet(stats::glm(hit / n ~ ui, stats::binomial, counts, weights = n)), "hit"), one, fixed = TRUE)
+  d$hit <- factor(ifelse(d$hit == 1, "no", "yes")) # "no" is the first level and the rarer one
+  expect_match(text(quiet(stats::glm(hit ~ ui, stats::binomial, d)), "hit"), "only 4 times", fixed = TRUE)
+  expect_null(text(stats::glm(I(ui == "a") ~ 1, stats::binomial, d), "ui"))
+  expect_null(text(stats::glm(c(0, 1) ~ 1, stats::poisson), "n"))
+})
+
+
 test_that("several conditions with one outcome value are compared correctly", {
   skip_if_not_installed("emmeans")
   d <- successes()
@@ -496,11 +521,13 @@ test_that("mixed nominal models get likelihood-ratio tests", {
   expect_match(f$methods, "Poisson model of the counts (Chen & Kuo, 2001) with maximum likelihood.", fixed = TRUE)
   expect_match(f$methods, "There is no observation with `pick` = bike and `my g` = c, so a coefficient of the model is infinite", fixed = TRUE)
 
-  # "bike" only occurs with a large value of `size`.
+  # "bike" only occurs with a large value of `size`. The likelihood is flat in the SD of its
+  # random effects. If the optimizer stops above 20, there is no test.
   d$size <- seq_len(nrow(d)) + 100 * (d$pick == "bike")
   f <- run(d, "size")
   expect_identical(f$separation, character(0))
-  expect_lt(f$anova$p, 1e-6)
+  expect_identical(f$anova$method, "LRT")
+  expect_true(is.na(f$anova$p) || f$anova$p < 1e-6)
 
   # On request
   d$pick[d$trial == 1] <- "bike"

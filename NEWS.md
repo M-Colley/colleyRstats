@@ -139,6 +139,8 @@ corrections under "Wrong or missing results" apply to every setting.
 - `fit_recommended()` gains `omnibus_test = c("Wald", "LRT")`. `"LRT"` gives Type III
   likelihood-ratio tests for all models of binary, count, ordinal and nominal outcomes.
   Wald chi-square tests of mixed models are liberal with few clusters.
+- The texts say when a binary outcome with likelihood-ratio tests has fewer than 10
+  successes or fewer than 10 failures, because these tests find effects too often then.
 - `fit_recommended()` checks the proportional-odds assumption of cumulative link
   models with `ordinal::nominal_test()` and `ordinal::scale_test()` on the
   fixed-effects model. The result is in `$methods` and `$proportional_odds`. The text

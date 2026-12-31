@@ -1072,7 +1072,7 @@ test_that("a multinomial mixed model that is not estimable has no tests", {
   warned <- testthat::capture_warnings(
     fit <- fit_recommended(d, "choice", c("a", "b"), cluster = "id", verbose = FALSE)
   )
-  expect_length(grep("the clusters have too few answers for a multinomial mixed model", warned), 1L)
+  expect_length(grep("the likelihood of this multinomial mixed model is not reliable", warned), 1L)
   expect_true(all(is.na(fit$anova$p)))
   expect_match(fit$text, "effect of \\textit{a} on choice could not be assessed", fixed = TRUE, all = FALSE)
 

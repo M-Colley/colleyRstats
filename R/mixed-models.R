@@ -2664,7 +2664,11 @@ print.colley_recommendation <- function(x, ...) {
   if (!is.null(separation) && isTRUE(coefficients)) {
     why <- paste(
       .separation_text(separation, dv),
-      if ("chisq" %in% eff$.stat_name) "All tests are likelihood-ratio tests." else "Such coefficients are not tested."
+      paste(c(if ("chisq" %in% eff$.stat_name) {
+        c("All tests are likelihood-ratio tests.", .few_events_text(model, dv))
+      } else {
+        "Such coefficients are not tested."
+      }), collapse = " ")
     )
     intro <- paste(intro, .methods_tex(why))
   }

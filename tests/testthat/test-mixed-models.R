@@ -827,3 +827,38 @@ test_that("reportGLMM() reports no wrong result for a column name that a package
   expect_false(any(grepl("= 1.00", s, fixed = TRUE)))
   expect_match(s, "from 12 levels of \\textit{P ID}", fixed = TRUE, all = FALSE)
 })
+
+test_that("models with an estimated dispersion are tested with the residual degrees of freedom", {
+  # The sentences showed t(27), but p and the interval came from the normal distribution.
+  skip_if_not_installed("emmeans")
+  skip_if_not_installed("parameters")
+  set.seed(3)
+  d <- data.frame(ui = factor(rep(c("base", "gaze", "touch"), each = 10)))
+  d$errors <- rpois(30, c(2, 2.5, 5)[d$ui] * rgamma(30, 1.2, 1.2))
+  d$time <- rgamma(30, 3, 3 / c(2, 2.5, 4)[d$ui])
+  d$hits <- rbinom(30, 10, plogis(c(0, .5, 1)[d$ui] + rnorm(30)))
+  models <- list(
+    stats::glm(errors ~ ui, stats::quasipoisson(), d),
+    stats::glm(cbind(hits, 10 - hits) ~ ui, stats::quasibinomial(), d),
+    stats::glm(time ~ ui, stats::Gamma("log"), d),
+    stats::glm(time ~ ui, stats::gaussian(), d)
+  )
+  for (m in models) {
+    info <- .mixed_model_info(m)
+    eff <- .mixed_fixed_effects(m, ci_method = .coef_ci_method(m, info))
+    s <- stats::coef(summary(m))[-1L, ]
+    expect_equal(eff$p, unname(s[, "Pr(>|t|)"]), tolerance = 1e-6, info = info$family)
+    expect_equal(eff$CI_low, unname(s[, "Estimate"] - stats::qt(.975, 27) * s[, "Std. Error"]), tolerance = 1e-6)
+    omni <- .omnibus_table(m, info)
+    f <- drop(stats::coef(m)[2:3] %*% solve(stats::vcov(m)[2:3, 2:3], stats::coef(m)[2:3])) / 2
+    expect_equal(omni$statistic, f, tolerance = 1e-4)
+    expect_equal(omni$p, stats::pf(f, 2, 27, lower.tail = FALSE), tolerance = 1e-4)
+  }
+  text <- suppressMessages(reportGLMM(models[[2L]], "Hits"))
+  expect_match(text[[1L]], "coefficients with $t$-tests, using the residual degrees of freedom", fixed = TRUE)
+  expect_match(text[[4L]], "$t(27) = 2.48$, \\p{.020}", fixed = TRUE)
+
+  poisson <- stats::glm(errors ~ ui, stats::poisson(), d)
+  expect_null(.coef_ci_method(poisson, .mixed_model_info(poisson)))
+  expect_identical(.omnibus_table(poisson)$df2, Inf)
+})

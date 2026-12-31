@@ -65,9 +65,15 @@ existing scripts. To reproduce the tests and numbers of 0.3.2 with
   binomial, 16 participants, 4 levels) of 400 data sets. The new rule gives 7.7%
   and 10.7%. **Re-run mixed models whose random slopes were dropped.**
   `re_reduction = "legacy"` restores the old rule.
-- Random slopes of numeric predictors are fitted as `scale(x)` in the random part.
-  The unit of the predictor no longer decides whether the model converges. The
-  fixed effects keep the unit of the data.
+- Mixed, ordinal and multinomial models of `fit_recommended()` get numeric
+  predictors as `scale(x)`. The unit of a predictor used to decide whether such a
+  model converged, which random slopes it kept and how large p was. In an example
+  with an ordinal outcome and 12 participants, the test of the condition gave
+  p = .051 with the predictor in seconds and p = .007 with the same predictor in
+  milliseconds. The sentences give each slope per unit of the data, with as many
+  decimals as its confidence interval needs. The coefficients of `$model` are per
+  standard deviation. `re_reduction = "legacy"` fits the numeric predictors of
+  mixed models as they are.
 
 ### Reported results
 
@@ -122,9 +128,9 @@ existing scripts. To reproduce the tests and numbers of 0.3.2 with
 - `fit_recommended()`, `reportGLMM()` and `reportCLMM()` gain `alpha`.
 - `reportGLMM()` and `reportCLMM()` add the number of observations and clusters,
   marginal and conditional R squared, the adjusted ICC, and the random-effect SDs
-  and correlations with Wald intervals. `coefficients = FALSE` leaves out the
-  coefficient sentences, which are now labelled as unadjusted contrasts against
-  the reference level.
+  and correlations. The SDs of 'glmmTMB' models have 95% Wald intervals.
+  `coefficients = FALSE` leaves out the coefficient sentences, which are now
+  labelled as unadjusted contrasts against the reference level.
 - `analyze_and_report()` and `report_all()` warn when a dependent variable looks
   like an ordinal rating, because their pipeline treats it as metric or by ranks.
 - `recommend_test()` stores the convergence status of the models behind its
@@ -186,6 +192,9 @@ existing scripts. To reproduce the tests and numbers of 0.3.2 with
   and the model has interactions. The message says how to analyse such a design. It
   used to report main effects that are not defined, to leave out other tests without
   a word, or to stop with "aliased coefficients".
+- `recommend_test()` and `fit_recommended()` stop when a predictor has a single value
+  or infinite values, and they name the predictor. A constant numeric predictor used
+  to disappear from the model without a word.
 - The Shapiro-Wilk result in the methods text of `fit_recommended()` could belong
   to another model than the fitted one, for example with `interaction = FALSE`. It
   now describes the residuals of the fitted model, or it names the model.

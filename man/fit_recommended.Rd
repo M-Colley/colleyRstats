@@ -37,7 +37,8 @@ uses itself. All other results have the names of the data.}
 
 \item{outcome}{The dependent variable (column name as string).}
 
-\item{predictors}{Character vector of independent variable column names.}
+\item{predictors}{Character vector of independent variable column names. Each
+column needs at least two different values.}
 
 \item{cluster}{Optional column identifying the subject or cluster for
 repeated-measures data -- the random-effect grouping factor.}
@@ -235,6 +236,18 @@ that fit is singular or does not converge, the structure is simplified step
 by step down to random intercepts; what was dropped, and why, is announced
 and written into \code{$methods}. A singular final fit is flagged in
 \code{$singular}.
+}
+
+\section{Numeric predictors}{
+
+Mixed, ordinal and multinomial models are fitted by numerical optimization. They
+get each numeric predictor as \code{scale(x)}, so that its unit does not decide
+whether the model converges. The coefficients of \code{$model} are therefore per
+standard deviation. The result sentences give each slope per unit of the data.
+With interactions, they name the levels and means of the other predictors at which
+the slope was computed. The test of a factor is taken at the mean of the numeric
+predictors. \code{re_reduction = "legacy"} fits the numeric predictors of mixed
+models as they are.
 }
 
 \section{Post-hoc contrasts}{

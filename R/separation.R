@@ -355,6 +355,25 @@
 }
 
 
+# Internal: without over-dispersion in the data, the over-dispersion parameter of a model
+# has no finite estimate, and the optimizer of 'glmmTMB' can stop with an error or at a
+# meaningless value, such as a positive log-likelihood of a beta-binomial model. The
+# maximum is that of the binomial or Poisson model then. The value is this family for the
+# refit `fit` of `model`, or NULL if the optimizer did not fail.
+.plain_family <- function(model, fit = model) {
+  failed <- inherits(fit, "error") || (inherits(fit, "glmmTMB") && fit$fit$convergence != 0)
+  if (!failed || !inherits(model, "glmmTMB") || !identical(deparse(model$modelInfo$allForm$dispformula), "~1")) {
+    return(NULL)
+  }
+  link <- stats::family(model)$link
+  switch(stats::family(model)$family,
+    betabinomial = stats::binomial(link),
+    nbinom1 = , nbinom2 = stats::poisson(link),
+    truncated_nbinom1 = , truncated_nbinom2 = glmmTMB::truncated_poisson(link)
+  )
+}
+
+
 # Internal: an orthonormal basis of the space of the columns of `W`, for rows of .design()
 # or combinations of its columns.
 .basis <- function(W) {
@@ -465,6 +484,11 @@
       if (!inherits(other, "error") && (inherits(best, "error") || .loglik(other) > .loglik(best))) best <- other
     }
   }
+  plain <- .plain_family(model, best)
+  if (!is.null(plain)) {
+    cl$family <- plain
+    best <- fit()
+  }
   if (inherits(best, "error")) stop(best)
   list(model = best, loglik = .loglik(best), B = cbind("(Intercept)" = if (intercept) one, Z))
 }
@@ -488,7 +512,7 @@
   out <- list(X = X, rows = cells$rows, D = if (is.null(cells)) matrix(0, ncol(X), 0L) else cells$D)
   rest <- setdiff(seq_len(nrow(X)), unlist(out$rows))
   # .refit() uses maximum likelihood, and quadrature for a clmm() without it.
-  by_ml <- (isS4(model) || !isTRUE(model$modelInfo$REML)) && !.is_laplace(model)
+  by_ml <- (isS4(model) || !isTRUE(model$modelInfo$REML)) && !.is_laplace(model) && is.null(.plain_family(model))
   fit <- if ((length(out$rows) > 0L || !by_ml) && length(rest) > 0L) {
     tryCatch(.refit(model, X, rest), error = function(e) NULL)
   }

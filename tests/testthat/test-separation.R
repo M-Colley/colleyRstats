@@ -368,6 +368,27 @@ test_that("a 'glmmTMB' model with a flat likelihood still gets its tests", {
 })
 
 
+test_that("a 'glmmTMB' model without over-dispersion gets the tests of the plain model", {
+  skip_on_cran() # slow
+  skip_if_not_installed("glmmTMB")
+  skip_if_not_installed("emmeans")
+  # The same successes in a and b, and none in c. The successes vary less than binomial
+  # ones, so the optimizer of the beta-binomial model fails.
+  d <- expand.grid(item = 1:3, g = factor(c("a", "b", "c")), id = factor(1:16))
+  d$s <- (c(3, 4, 5)[d$item] + (as.integer(d$id) %% 4 - 2)) * (d$g != "c")
+  m <- quiet(glmmTMB::glmmTMB(cbind(s, 8 - s) ~ g + (1 | id), d, glmmTMB::betabinomial()))
+  rest <- droplevels(d[d$g != "c", ])
+  fit <- function(formula) glmmTMB::glmmTMB(formula, rest, stats::binomial())
+  L <- matrix(c(1, 0), 1, dimnames = list(NULL, c("gb", "gc")))
+  expect_equal(quiet(.lrt(m, list(L)))$chisq, 0, tolerance = 1e-4)
+  rest$s[rest$g == "b"] <- rest$s[rest$g == "b"] + 1
+  d$s[d$g == "b"] <- d$s[d$g == "b"] + 1
+  m <- quiet(glmmTMB::glmmTMB(cbind(s, 8 - s) ~ g + (1 | id), d, glmmTMB::betabinomial()))
+  expected <- lr(fit(cbind(s, 8 - s) ~ (1 | id)), fit(cbind(s, 8 - s) ~ g + (1 | id)))
+  expect_equal(quiet(.lrt(m, list(L)))$chisq, expected, tolerance = 1e-3)
+})
+
+
 test_that("mixed nominal models get likelihood-ratio tests", {
   skip_on_cran() # slow
   skip_if_not_installed("glmmTMB")

@@ -93,10 +93,10 @@ library(ggpmisc)
 
 # Example with numeric x-axis
 df <- data.frame(
-  x = 1:20,
+  x = rep(1:10, each = 2),
   y = rnorm(20),
   ConditionID = rep(c("A", "B"), 10),
-  Phase = rep(c("Sampling", "Optimization"), 10)
+  Phase = rep(c("Sampling", "Optimization"), each = 10)
 )
 generateMoboPlot2(data = df, x = "x", y = "y")
 }

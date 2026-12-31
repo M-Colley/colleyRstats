@@ -867,10 +867,10 @@ generateEffectPlot <- function(data,
 #'
 #' # Example with numeric x-axis
 #' df <- data.frame(
-#'   x = 1:20,
+#'   x = rep(1:10, each = 2),
 #'   y = rnorm(20),
 #'   ConditionID = rep(c("A", "B"), 10),
-#'   Phase = rep(c("Sampling", "Optimization"), 10)
+#'   Phase = rep(c("Sampling", "Optimization"), each = 10)
 #' )
 #' generateMoboPlot2(data = df, x = "x", y = "y")
 generateMoboPlot2 <- function(data, x = "Iteration", y, phaseCol = "Phase", fillColourGroup = "ConditionID", ytext, legendPos = c(0.65, 0.85), labelPosFormulaY = "top", labelPosFormulaX = "left", horizontalLinePosY = 0.75, horizontalLineDistToText = 0.3, fillLabels = NULL, annotationTextSize = 5, seed = NULL) {
@@ -881,8 +881,11 @@ generateMoboPlot2 <- function(data, x = "Iteration", y, phaseCol = "Phase", fill
   # fillColourGroup = "" means "no grouping" (see below), so it is only
   # validated as a column when actually used.
   .check_columns(data, c(x, y, phaseCol))
-  if (is.character(fillColourGroup) && nzchar(fillColourGroup)) {
+  .check_numeric_outcome(data, y)
+  grouped <- is.character(fillColourGroup) && nzchar(fillColourGroup)
+  if (grouped) {
     .check_columns(data, fillColourGroup)
+    data[[fillColourGroup]] <- droplevels(as.factor(data[[fillColourGroup]]))
   }
 
   # as default, just add the y variable in Title caps
@@ -904,9 +907,20 @@ generateMoboPlot2 <- function(data, x = "Iteration", y, phaseCol = "Phase", fill
       "' must contain both 'sampling' and 'optimization' rows (case-insensitive)."
     )
   }
+  last_sampling <- max(x_numeric[phase %in% "sampling"], na.rm = TRUE)
+  early <- which(phase == "optimization" & x_numeric <= last_sampling)
+  if (length(early) > 0L) {
+    warning(
+      "The plot has one boundary between the phases, after iteration ", last_sampling,
+      ". The optimization starts earlier",
+      if (grouped) paste0(" in ", .and_list(paste0("`", unique(data[[fillColourGroup]][early]), "`"))),
+      " (iteration ", min(x_numeric[early]), ").",
+      call. = FALSE
+    )
+  }
   guides <- .mobo_guides(
     x_numeric,
-    last_sampling = max(x_numeric[phase %in% "sampling"], na.rm = TRUE),
+    last_sampling = last_sampling,
     last_iteration = max(x_numeric[phase %in% "optimization"], na.rm = TRUE),
     integer_breaks = !x_was_numeric
   )
@@ -920,11 +934,12 @@ generateMoboPlot2 <- function(data, x = "Iteration", y, phaseCol = "Phase", fill
     ggplot2::labs(y = ytext) +
     ggplot2::labs(x = "Iteration") +
     ggplot2::theme(legend.position = "inside", legend.position.inside = legendPos) +
-    ggplot2::stat_summary(fun = base::mean, geom = "point", size = 4.0, alpha = 0.9) +
-    ggplot2::stat_summary(fun = base::mean, geom = "line", linewidth = 1, alpha = 0.3) +
+    # `show.legend` keeps the keys of all groups in the frames of animate_mobo2().
+    ggplot2::stat_summary(fun = base::mean, geom = "point", size = 4.0, alpha = 0.9, show.legend = TRUE) +
+    ggplot2::stat_summary(fun = base::mean, geom = "line", linewidth = 1, alpha = 0.3, show.legend = TRUE) +
     ggplot2::stat_summary(
       fun.data = .mean_cl_boot_fun(seed), geom = "errorbar",
-      width = 0.5, position = ggplot2::position_dodge(width = 0.1), alpha = 0.5
+      width = 0.5, position = ggplot2::position_dodge(width = 0.1), alpha = 0.5, show.legend = TRUE
     ) +
     ggplot2::annotate("text", x = guides$sampling_label, y = horizontalLinePosY - horizontalLineDistToText, label = "Sampling", size = annotationTextSize, fontface = "bold") +
     # annotate() draws the guide lines exactly once; mapping these constants
@@ -954,12 +969,18 @@ generateMoboPlot2 <- function(data, x = "Iteration", y, phaseCol = "Phase", fill
     ) +
     guides$x_scale
 
-  if (is.character(fillColourGroup) && nzchar(fillColourGroup)) {
+  if (grouped) {
     f_sym <- rlang::sym(fillColourGroup)
+    # With `limits`, each group has the same colour in every frame of animate_mobo2(),
+    # also before the first iteration of another group.
+    scale_args <- list(
+      labels = if (!is.null(fillLabels)) fillLabels else ggplot2::waiver(),
+      limits = levels(data[[fillColourGroup]])
+    )
     p <- p +
       ggplot2::aes(fill = !!f_sym, colour = !!f_sym, group = !!f_sym) +
-      see::scale_fill_see(labels  = if (!is.null(fillLabels)) fillLabels else ggplot2::waiver()) +
-      see::scale_color_see(labels  = if (!is.null(fillLabels)) fillLabels else ggplot2::waiver())
+      do.call(see::scale_fill_see, scale_args) +
+      do.call(see::scale_color_see, scale_args)
   } else {
     p <- p + ggplot2::aes(group = 1)
   }
@@ -1011,6 +1032,8 @@ generateMoboPlot <- function(data, x, y, fillColourGroup = "ConditionID", ytext,
   not_empty(y)
   not_empty(fillColourGroup)
   .check_columns(data, c(x, y, fillColourGroup))
+  .check_numeric_outcome(data, y)
+  data[[fillColourGroup]] <- as.factor(data[[fillColourGroup]])
 
   # as default, just add the y variable in Title caps
   if (missing(ytext)) {

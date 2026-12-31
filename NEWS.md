@@ -303,9 +303,9 @@ corrections under "Wrong or missing results" apply to every setting.
   without data shifted the labels of all conditions after it. Labels belong to the
   levels of the factor now, and they can have names, e.g. `c(a = "Baseline")`. **Check
   figures with own labels when a condition has no data.**
-- `generateEffectPlot()`, the plot wrappers, `analyze_and_report()` and `report_all()`
-  stop when the outcome is text or a factor. ggplot2 draws such values at the positions
-  1, 2, 3, so a "7" could be drawn at 2.
+- `generateEffectPlot()`, `generateMoboPlot()`, `generateMoboPlot2()`, the plot wrappers,
+  `analyze_and_report()` and `report_all()` stop when the outcome is text or a factor.
+  ggplot2 draws such values at the positions 1, 2, 3, so a "7" could be drawn at 2.
 - `replace_values()` did not find 100000 in an integer or text column, because R
   writes this number as `1e+05`.
 - `replace_values()` turned an ordered factor into an unordered one, so
@@ -361,8 +361,12 @@ corrections under "Wrong or missing results" apply to every setting.
 
 - `generateEffectPlot(effectLegend = TRUE)` drew a black point over the colour of each
   group in the legend.
-- `generateEffectPlot()` accepts numeric codes in `fillColourGroup`. With
-  `xLabelsOverwrite`, it accepts them in `x` as well.
+- `generateEffectPlot()`, `generateMoboPlot()` and `generateMoboPlot2()` accept numeric
+  codes in `fillColourGroup`. With `xLabelsOverwrite`, `generateEffectPlot()` accepts them
+  in `x` as well.
+- `animate_mobo2()` gave a group the colour of another one until all groups had started.
+- `generateMoboPlot2()` warns when the optimization of a group starts before the boundary
+  in the plot, because it draws one boundary for all groups.
 - The text of `generateEffectPlot(useLatexMarkup = TRUE)` follows the size of the theme. It
   had 17 and 18 pt, also after `save_paper_figure()`.
 - `report_all(sink_dir)` failed or wrote into a subfolder when the name of a

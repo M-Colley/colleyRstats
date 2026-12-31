@@ -245,6 +245,12 @@ corrections under "Wrong or missing results" apply to every setting.
   last step of the Holm, Hochberg, Benjamini-Hochberg and Benjamini-Yekutieli methods.
   `reportDunnTest()`, `reportDunnTestTable()` and `fit_recommended()` complete them now,
   so the values are those of `p.adjust()`.
+- `fit_recommended()`, `reportGLMM()` and `reportCLMM()` treated a numeric predictor with
+  exactly two values as a factor in some steps, because 'emmeans' does so. With an
+  interaction, the main effect of the condition was tested where this predictor is zero:
+  F(2, 267) = 2.85, p = .059 instead of F(2, 267) = 36.04, p < .001 in an example with the
+  values 2 and 4. Contrasts belonged to the midpoint of the two values instead of their
+  mean. **Re-run models with an interaction of a condition and such a predictor.**
 - `reportGLMM()` tested `glm()` models with an estimated dispersion, such as Gamma, inverse
   Gaussian and quasi families, with the normal and chi-square distributions, although the
   sentences showed t with its degrees of freedom. In a quasi-binomial example with 30

@@ -1960,7 +1960,7 @@ print.colley_recommendation <- function(x, ...) {
   if (!requireNamespace("emmeans", quietly = TRUE)) {
     stop("the 'emmeans' package is needed for omnibus tests of this model class", call. = FALSE)
   }
-  args <- list(model)
+  args <- list(model, cov.keep = 0)
   method <- "Wald"
   if (lmm) {
     # Satterthwaite with lmerTest; without it no small-sample df are available.
@@ -2035,7 +2035,7 @@ print.colley_recommendation <- function(x, ...) {
   # A probe only: for a backticked name such as `Condition ID` model.frame()
   # warns that the variable "is not a factor" while emmeans still reads its
   # levels correctly, so that warning is noise here.
-  rg <- tryCatch(suppressWarnings(suppressMessages(do.call(emmeans::ref_grid, c(list(model), args)))), error = identity)
+  rg <- tryCatch(suppressWarnings(suppressMessages(do.call(emmeans::ref_grid, c(list(model, cov.keep = 0), args)))), error = identity)
   if (inherits(rg, "error")) {
     mf <- .model_frame(model)
     used <- attr(.fixed_terms(model), "factors")

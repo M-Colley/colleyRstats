@@ -862,3 +862,27 @@ test_that("models with an estimated dispersion are tested with the residual degr
   expect_null(.coef_ci_method(poisson, .mixed_model_info(poisson)))
   expect_identical(.omnibus_table(poisson)$df2, Inf)
 })
+
+test_that("a numeric predictor with two values is not a factor", {
+  # 'emmeans' treats it as one, so the main effect of `cond` was tested where `disp` is zero,
+  # and the contrasts belonged to the midpoint of the two values.
+  skip_if_not_installed("lmerTest")
+  skip_if_not_installed("emmeans")
+  set.seed(3)
+  d <- expand.grid(trial = 1:3, disp = c(2, 4), cond = factor(c("a", "b", "c")), id = factor(1:16))
+  d <- d[!(d$disp == 4 & d$trial == 1), ]
+  d$y <- 1 + c(0, 0.6, 1.2)[d$cond] + 0.2 * d$disp + stats::rnorm(16)[d$id] + stats::rnorm(nrow(d))
+  d$centred <- d$disp - mean(d$disp)
+  m <- suppressMessages(lmerTest::lmer(y ~ cond * disp + (1 | id), d))
+  reference <- as.data.frame(stats::anova(suppressMessages(lmerTest::lmer(y ~ cond * centred + (1 | id), d))))
+  omni <- .omnibus_table(m)
+  expect_equal(omni$statistic, reference$`F value`, tolerance = 1e-3)
+  expect_equal(omni$p, reference$`Pr(>F)`, tolerance = 1e-3)
+
+  fit <- fit_recommended(d, "y", c("cond", "disp"), "id", factors = "cond", random_slopes = character(0), verbose = FALSE)
+  expect_equal(fit$anova$statistic, reference$`F value`, tolerance = 1e-3)
+  at_mean <- as.data.frame(summary(suppressMessages(graphics::pairs(
+    emmeans::emmeans(m, "cond", at = list(disp = mean(d$disp)), lmer.df = "satterthwaite")
+  ))))
+  expect_equal(fit$contrasts$estimate, at_mean$estimate, tolerance = 1e-6)
+})

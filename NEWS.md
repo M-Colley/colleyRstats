@@ -308,6 +308,11 @@ corrections under "Wrong or missing results" apply to every setting.
 - `fit_recommended()` gave wrong main effects in an aligned rank transform when a
   factor carried its own contrasts (`contrasts(data$x) <- ...`): p = .015 instead
   of .231 in an example. The Type III tests need sum-to-zero contrasts.
+- `replace_values()` stopped with an error of 'conflicted' after
+  `colleyRstats_setup(set_conflicts = TRUE)`, because 'dplyr' 1.2.0 has a function with the
+  same name. The same happened to `normalize()` with 'datawizard'. The functions of this
+  package have preference then. The help pages say how to call them in other scripts.
+  `replace_values()` stops for a vector and names the function of 'dplyr'.
 - `fit_recommended()` tests the predictors of a nominal outcome. It used to return
   the fitted model without any test or sentence. Independent observations get
   likelihood-ratio tests, a single condition that varies within participants gets a

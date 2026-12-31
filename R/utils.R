@@ -170,6 +170,10 @@ stat_sum_df <- function(fun, geom = "crossbar", ...) {
 #' This function normalizes the values in a vector to the range \[new_min, new_max\]
 #' based on their original range \[old_min, old_max\].
 #'
+#' @details
+#' 'datawizard' has another function with this name. Write \code{colleyRstats::normalize()}
+#' when 'datawizard' or 'easystats' is attached after this package.
+#'
 #' @param x_vector A numeric vector that you want to normalize.
 #' @param old_min The minimum value in the original scale of the data.
 #' @param old_max The maximum value in the original scale of the data.
@@ -1749,6 +1753,10 @@ checkAssumptionsForAnova <- function(data, y, factors, subject = NULL) {
 #' Numeric and logical columns are only touched where a value actually matches, so
 #' unrelated entries keep their exact binary representation.
 #'
+#' @details
+#' 'dplyr' (1.2.0 and later) has another function with this name for vectors. Write
+#' \code{colleyRstats::replace_values()} when 'dplyr' is attached after this package.
+#'
 #' @param data The input data frame to be modified.
 #' @param to_replace A vector of values to be replaced within the data frame. This must be the same length as `replace_with`.
 #' @param replace_with A vector of corresponding replacement values. This must be the same length as `to_replace`.
@@ -1770,6 +1778,9 @@ checkAssumptionsForAnova <- function(data, y, factors, subject = NULL) {
 #' )
 #' }
 replace_values <- function(data, to_replace, replace_with) {
+  if (!is.data.frame(data)) {
+    stop("`data` must be a data frame. For a vector, use dplyr::replace_values().", call. = FALSE)
+  }
   if (length(to_replace) != length(replace_with)) {
     stop("Length of 'to_replace' and 'replace_with' must be the same.")
   }

@@ -30,7 +30,9 @@ match the width actually being written.}
 
 \item{set_conflicts}{Logical. If \code{TRUE}, registers this package's
 \code{conflicted} preferences, which favor \code{dplyr} and other tidyverse
-packages. Default is \code{FALSE}. Registering them activates
+packages. \code{\link[=normalize]{normalize()}} and \code{\link[=replace_values]{replace_values()}} of this package win against the
+functions of the same name in 'datawizard' and 'dplyr'.
+Default is \code{FALSE}. Registering them activates
 \code{conflicted}, which takes over \code{library()} for the rest of the
 session, so it is opt-in and belongs after your \code{library()} calls --
 see Details.}

@@ -237,6 +237,8 @@ corrections under "Wrong or missing results" apply to every setting.
   where TRUE/FALSE needed" and `fit_recommended()` with "Cannot classify an outcome". Its
   numbers are analysed now, and a message names their unit. Dates and times as predictors
   count from the first one. Times had no test before.
+- `check_homogeneity_by_group()` stopped with "non-conformable arrays" for an outcome from
+  `scale()`.
 - `reportGLMM()` and `reportCLMM()` left out the contrast of a level with the sign `|` in
   its name, e.g. "tap|swipe", without a message.
 - `report_all()` lost all results when one dependent variable could not be analysed. It

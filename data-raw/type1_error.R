@@ -39,6 +39,13 @@ designs <- list(
     d$y <- rnbinom(nrow(d), mu = exp(eta), size = 2)
     list(d, "a", "count")
   },
+  # Counts, six levels, three trials. There are fewer than five participants per level.
+  count_many_levels = function() {
+    d <- crossed(24, a = factor(1:6), trial = 1:3)
+    eta <- rnorm(24)[d$id] + rnorm(144)[interaction(d$id, d$a)]
+    d$y <- rpois(nrow(d), exp(1 + 0.6 * eta))
+    list(d, "a", "count")
+  },
   # Over-dispersed counts, two levels, one count per level.
   count_single = function() {
     d <- crossed(20, a = factor(1:2))

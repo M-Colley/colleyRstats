@@ -1966,6 +1966,16 @@ reshape_data <- function(input_filepath, sheetName = "Results", marker = "videoi
       call. = FALSE
     )
   }
+  if (!is.null(names(maximise))) {
+    if (!setequal(names(maximise), objectives) || length(maximise) != length(objectives)) {
+      stop(
+        "The names of `maximise` (", paste(names(maximise), collapse = ", "), ") must be the objectives (",
+        paste(objectives, collapse = ", "), ").",
+        call. = FALSE
+      )
+    }
+    return(unname(maximise[objectives]))
+  }
   n <- length(objectives)
   if (length(maximise) == 1L) {
     return(rep(maximise, n))
@@ -2008,8 +2018,9 @@ reshape_data <- function(input_filepath, sheetName = "Results", marker = "videoi
 #'   other rating-scale outcomes -- or a logical vector with one entry per
 #'   objective for a mixed problem, e.g.
 #'   \code{c(TRUE, TRUE, FALSE)} to maximise the first two and minimise the
-#'   third. Objectives flagged \code{TRUE} are negated internally, so you no
-#'   longer need to pass negated copies of your own columns.
+#'   third. A vector with names is matched to \code{objectives} by name. Objectives
+#'   flagged \code{TRUE} are negated internally, so you no longer need to pass
+#'   negated copies of your own columns.
 #'
 #' @return A data frame with the same columns as `data`, along with an additional column, `PARETO_EMOA`, which is `TRUE` for rows that are on the Pareto front and `FALSE` otherwise.
 #'   Identical rows share one verdict (a copy of a non-dominated point is
@@ -2098,8 +2109,9 @@ add_pareto_emoa_column <- function(data, objectives, maximise = FALSE) {
 #'   better for every objective -- as it is for trust, acceptance, perceived
 #'   safety and most other rating-scale outcomes -- or a logical vector with one
 #'   entry per objective for a mixed problem, e.g. \code{c(TRUE, TRUE, FALSE)}
-#'   to maximise the first two and minimise the third. This removes the need to
-#'   pass negated copies of your own columns.
+#'   to maximise the first two and minimise the third. A vector with names is
+#'   matched to \code{objectives} by name. This removes the need to pass negated
+#'   copies of your own columns.
 #'
 #' @return A data frame with the same columns as `data`, along with an additional column, `PARETO_MOOCORE`, which is `TRUE` for rows that are on the Pareto front and `FALSE` otherwise.
 #'   Identical rows share one verdict: every copy of a non-dominated point is

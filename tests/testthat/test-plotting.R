@@ -175,7 +175,7 @@ test_that("animate_mobo2 needs more than one iteration", {
   )
 
   expect_error(
-    animate_mobo2(df, y = "score", filename = tempfile(fileext = ".mp4")),
+    suppressWarnings(animate_mobo2(df, y = "score", filename = tempfile(fileext = ".mp4"))),
     "at least two iterations"
   )
 })

@@ -17,8 +17,9 @@ objective as one to be \emph{minimised}. Pass \code{TRUE} when larger is
 better for every objective -- as it is for trust, acceptance, perceived
 safety and most other rating-scale outcomes -- or a logical vector with one
 entry per objective for a mixed problem, e.g. \code{c(TRUE, TRUE, FALSE)}
-to maximise the first two and minimise the third. This removes the need to
-pass negated copies of your own columns.}
+to maximise the first two and minimise the third. A vector with names is
+matched to \code{objectives} by name. This removes the need to pass negated
+copies of your own columns.}
 }
 \value{
 A data frame with the same columns as \code{data}, along with an additional column, \code{PARETO_MOOCORE}, which is \code{TRUE} for rows that are on the Pareto front and \code{FALSE} otherwise.

@@ -707,11 +707,11 @@
 # handle, as c(`Time (s)` = "Time_s_"); empty when there are none. emmeans reads
 # `Time (s)` as a function call and insight splits `P ID` at the space, so that a
 # test or a variance was wrong or missing. It also takes the function in `scale(x)`
-# for a column with this name. A new name ends with "_" and does not occur in the
+# for a column with this name, and a column `pi` for the number. A new name ends with "_" and does not occur in the
 # data, so that .restore_names() can find it in any text.
 .safe_names <- function(data, vars) {
   vars <- unique(vars)
-  need <- vars[make.names(vars) != vars | vars %in% c(.reserved_names, "scale")]
+  need <- vars[make.names(vars) != vars | vars %in% c(.reserved_names, "scale", "pi")]
   taken <- c(names(data), unlist(lapply(data[vars], function(v) if (!is.numeric(v)) unique(as.character(v)))))
   map <- character(0)
   for (v in need) {

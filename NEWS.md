@@ -410,7 +410,7 @@ corrections under "Wrong or missing results" apply to every setting.
 - The plot wrappers, `analyze_and_report()` and `report_all()` accept columns with names
   such as `max`, `min` or `estimate`, which 'ggstatsplot' uses itself. They stopped with
   "Names must be unique".
-- The asterisk plots drew the asterisks of one bracket over the end of the next bracket.
+- The plot wrappers drew the asterisks or the p-value of one bracket over the next bracket.
   The brackets have more distance now.
 - `save_paper_figure()` cut the test results of the plot wrappers at one column without a
   word. It warns now and names the titles that do not fit. It also saves grid graphics,

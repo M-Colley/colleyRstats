@@ -1608,6 +1608,31 @@ test_that("prespecified factorial between-subjects data use Type III HC3 tests (
 })
 
 
+test_that("a condition can have the name of the participant column or of a between-subjects factor", {
+  # 'afex' takes the column `ar` for the condition "ar": p was .002 instead of .644.
+  skip_if_not_installed("afex")
+  set.seed(1)
+  d <- data.frame(id = rep(1:12, 3), cond = rep(c("base", "ar", "vr"), each = 12), group = rep(c("a", "b"), 6))
+  d$y <- stats::rnorm(36)
+  fit <- function(...) {
+    data <- stats::setNames(d, c(...))
+    suppressMessages(fit_recommended(
+      data, "y", names(data)[3:2], names(data)[[1]], outcome_type = "continuous", verbose = FALSE
+    ))
+  }
+  ref <- fit("id", "cond", "group", "y")
+  between <- fit("id", "cond", "ar", "y")
+  id <- fit("vr", "cond", "group", "y")
+  expect_equal(between$anova$p, ref$anova$p)
+  expect_equal(id$anova$p, ref$anova$p)
+  expect_equal(between$contrasts$p.value, ref$contrasts$p.value)
+  expect_identical(id$contrasts$contrast, ref$contrasts$contrast)
+  expect_match(between$methods, "levels of cond were renamed for the fit, because 'afex'", fixed = TRUE)
+  expect_match(between$recommendation$rationale, "rename ar before you run this call", fixed = TRUE)
+  expect_no_match(ref$methods, "renamed", fixed = TRUE)
+})
+
+
 test_that("the sphericity correction is there with few participants", {
   # 4 x 4 conditions and 8 participants: 'afex' leaves the interaction (9 df) uncorrected.
   skip_if_not_installed("afex")

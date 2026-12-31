@@ -963,6 +963,31 @@
 }
 
 
+# Internal: names of the levels of the within factors for 'afex', which turns them into column
+# names of the wide data, joined with "_": "3 m" becomes "X3.m", and levels with an underscore can
+# collide. A level with the name of the participant column or a between-subjects factor
+# (`others`), e.g. a condition "ar" and a factor `ar`, gives wrong tests without a message, so
+# all levels get a prefix then. Returns the original levels, named by the new ones, per factor.
+.afex_levels <- function(data, within, others) {
+  prefix <- ""
+  repeat {
+    map <- lapply(stats::setNames(within, within), function(v) {
+      lev <- levels(droplevels(as.factor(data[[v]])))
+      stats::setNames(lev, make.names(paste0(prefix, gsub("_", ".", lev, fixed = TRUE)), unique = TRUE))
+    })
+    if (length(.afex_clash(lapply(map, names), others)) == 0L) {
+      return(map)
+    }
+    prefix <- paste0(prefix, "L")
+  }
+}
+
+# Internal: the variables with the name of a column of the wide data of 'afex'.
+.afex_clash <- function(levels, others) {
+  intersect(others, do.call(paste, c(expand.grid(levels), sep = "_")))
+}
+
+
 # Internal: the Greenhouse-Geisser epsilon of a within-subjects term, from its error matrix and
 # the contrasts `P` between the conditions. The formula needs no inverse of the error matrix.
 .gg_epsilon <- function(SSPE, P) {
@@ -1589,14 +1614,9 @@
     "afex::aov_car" = if (!is.null(cluster)) {
       .fit_need("afex", "a repeated-measures ANOVA")
       rm_w <- rec$rm_design$within
-      # afex turns the levels of the within factors into column names of the wide
-      # data, joined with "_": "3 m" becomes "X3.m", and levels that hold an
-      # underscore can collide. Fit on unambiguous names and keep the way back,
-      # so that tables and sentences name the conditions as the data do.
-      level_map <- lapply(stats::setNames(rm_w, rm_w), function(v) {
-        lev <- levels(droplevels(as.factor(data[[v]])))
-        stats::setNames(lev, make.names(gsub("_", ".", lev, fixed = TRUE), unique = TRUE))
-      })
+      # Fit on unambiguous names of the levels and keep the way back, so that tables and
+      # sentences name the conditions as the data do.
+      level_map <- .afex_levels(data, rm_w, c(cluster, setdiff(predictors, rm_w)))
       for (v in rm_w) {
         data[[v]] <- factor(data[[v]], levels = level_map[[v]], labels = names(level_map[[v]]))
       }
@@ -1625,6 +1645,12 @@
             paste0(
               " 'afex' leaves out the correction of ", .and_list(gg$left_out), ", because the error matrix is ",
               "singular (too few participants, or conditions with equal values). It was added with the same formula."
+            )
+          },
+          if (length(rec$rm_design$clash) > 0L) {
+            paste0(
+              " The levels of ", .and_list(rm_w), " were renamed for the fit, because 'afex' gives wrong results ",
+              "when a level has the name of another variable (", .and_list(rec$rm_design$clash), ")."
             )
           }
         )

@@ -36,6 +36,8 @@ corrections under "Wrong or missing results" apply to every setting.
   between-subjects levels each hold at least two participants are fitted as
   split-plot ANOVAs. The sentences give the corrected df and epsilon. Each post
   hoc contrast has its own error term (`emmeans(..., model = "multivariate")`).
+  The levels are renamed for the fit when a condition has the name of another variable,
+  because 'afex' gives wrong tests then without a message.
   In an example with a non-spherical covariance (N = 16, k = 4), the mixed model
   gave F(3, 45) = 3.93, p = .014 and the corrected ANOVA F(2.00, 29.98) = 3.93,
   p = .031. The null rejection rate fell from .075 to .043. `rm_method = "lmm"`

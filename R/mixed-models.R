@@ -463,11 +463,13 @@ classify_outcome <- function(y, ordinal_max_levels = 11L) {
 # term per within effect, instead of with a single random intercept.
 # `few`: the highest-order within term has more df than its error matrix has rank, so that
 # 'afex' leaves out its Greenhouse-Geisser correction (see .gg_table()).
+# `clash`: the variables with the name of a level, which 'afex' confuses (see .afex_levels()).
 # `needs_strata`: a within factor has more than two levels (sphericity) or
 # there are several within factors (a random intercept would pool their error
 # strata). `within`/`between`: the predictor names of each kind.
 .rm_design <- function(data, predictors, categorical, cluster, dsg) {
-  out <- list(complete = FALSE, needs_strata = FALSE, few = FALSE, within = character(0), between = character(0))
+  out <- list(complete = FALSE, needs_strata = FALSE, few = FALSE, clash = character(0),
+              within = character(0), between = character(0))
   if (is.null(cluster) || !isTRUE(dsg$clustered) || length(predictors) == 0L ||
       !all(vapply(predictors, function(p) isTRUE(categorical[[p]]), logical(1)))) {
     return(out)
@@ -492,6 +494,10 @@ classify_outcome <- function(y, ordinal_max_levels = 11L) {
   }
   out$complete <- isTRUE(ok)
   out$needs_strata <- out$complete && (length(w) >= 2L || any(n_lev > 2L))
+  if (out$complete) {
+    lev <- lapply(data[w], function(x) make.names(levels(droplevels(as.factor(x))), unique = TRUE))
+    out$clash <- .afex_clash(lev, c(cluster, b))
+  }
   out$few <- out$complete && prod(n_lev - 1L) > nrow(tab) - if (length(b)) nrow(unique(ids[b])) else 1L
   out$within <- w
   out$between <- b
@@ -1027,7 +1033,8 @@ recommend_test <- function(data, outcome, predictors = NULL, cluster = NULL,
     safe_names = .safe_names(d, intersect(c(outcome, predictors, cluster), names(d))),
     rm_anova = identical(rm_method, "anova") && isTRUE(rm_design$needs_strata),
     rm_complete = isTRUE(rm_design$complete), art_strata = identical(art_error, "strata"),
-    rm_within = rm_design$within, rm_between = rm_design$between, rm_few = rm_design$few
+    rm_within = rm_design$within, rm_between = rm_design$between, rm_few = rm_design$few,
+    rm_clash = rm_design$clash
   ))
 
   # Rank-based engines are fitted with random intercepts only; the recommendation must
@@ -1320,6 +1327,12 @@ recommend_test <- function(data, outcome, predictors = NULL, cluster = NULL,
     "a random-intercept mixed model would assume equal variances and covariances across conditions (compound symmetry)",
     if (isTRUE(ctx$rm_few)) {
       "; with so few participants 'afex' leaves out the correction of some terms, and `fit_recommended()` adds it"
+    },
+    if (length(ctx$rm_clash) > 0L) {
+      paste0(
+        "; rename ", .and_list(ctx$rm_clash), " before you run this call, because 'afex' gives wrong results when a ",
+        "level has the name of another variable (`fit_recommended()` handles this)"
+      )
     }
   )
   prespecified <- !identical(ctx$selection, "pretest")

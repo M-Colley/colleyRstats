@@ -70,7 +70,9 @@ every numeric predictor numeric.}
 \item{random_slopes}{Optional character vector of predictors to include as
 by-cluster random slopes. \code{NULL} (default) includes replicated
 within-cluster factors and numeric covariates that vary within clusters
-with at least three observations in most clusters. Every named predictor
+with at least three observations in most clusters. For a binary outcome with one
+answer per combination of conditions, a factor needs at least three answers per
+cluster and level. Every named predictor
 must vary within \code{cluster}. \code{character(0)} requests random
 intercepts only. Unidentifiable or nonconverged structures may still be
 simplified by \code{\link[=fit_recommended]{fit_recommended()}}.}
@@ -161,6 +163,8 @@ that varies within clusters and whose levels are replicated within a
 cluster, or a numeric covariate with enough repeated observations,
 by-cluster random slopes are added (Barr et al., 2013);
 \code{\link[=fit_recommended]{fit_recommended()}} simplifies the structure when the fit is singular.
+For a binary outcome with one answer per combination of conditions, a random
+slope needs at least three answers per cluster and level.
 \item \strong{For a continuous outcome, which test does the design call
 for?} By default (\code{selection = "prespecified"}) the design alone
 decides: Welch's test for independent groups, Type III HC3 tests for a

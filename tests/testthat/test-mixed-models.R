@@ -410,6 +410,21 @@ test_that("repeated trials per participant and condition earn random slopes", {
 })
 
 
+test_that("a slope for a binary outcome with one answer per cell needs three answers per level", {
+  set.seed(1)
+  random <- function(levels, trials = 1, type = "binary", ...) {
+    d <- expand.grid(trial = seq_len(trials), g = c("a", "b"), h = letters[seq_len(levels)], id = factor(1:12))
+    d$y <- if (type == "binary") stats::rbinom(nrow(d), 1, 0.5) else sample(1:5, nrow(d), TRUE)
+    recommend_test(d, "y", c("g", "h"), cluster = "id", outcome_type = type, ...)$random$term
+  }
+  expect_identical(random(2), "(1 | id)")
+  expect_identical(random(3), "(1 + g | id)")
+  expect_identical(random(2, trials = 2), "(1 + g * h | id)")
+  expect_identical(random(2, type = "ordinal"), "(1 + g + h | id)")
+  expect_identical(random(2, random_slopes = "h"), "(1 + h | id)")
+})
+
+
 test_that("numeric within-cluster covariates earn slopes with an explicit override", {
   set.seed(42)
   d <- expand.grid(time = seq(-2, 2, length.out = 7), id = factor(1:12))

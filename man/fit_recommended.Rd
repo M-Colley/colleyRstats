@@ -243,11 +243,11 @@ not.
 
 A repeated-measures model starts from the maximal random-effects structure
 the design supports (Barr et al., 2013): by-cluster random slopes for every
-within-cluster factor whose levels are replicated within a cluster, numeric
+within-cluster factor with repeated rows per cluster and level, numeric
 covariates with enough repeated observations to estimate a slope, and the
-interaction slope when there are several trials per cluster and cell. For a binary
-outcome with one answer per cell, a slope needs at least three answers per level. When
-that fit is singular or does not converge, the structure is simplified step
+interaction slope when there are several trials per cluster and cell. For a binary or
+nominal outcome with one answer per cell, a slope needs at least three answers per level.
+When that fit is singular or does not converge, the structure is simplified step
 by step down to random intercepts; what was dropped, and why, is announced
 and written into \code{$methods}. A singular final fit is flagged in
 \code{$singular}.

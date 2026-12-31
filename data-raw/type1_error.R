@@ -25,6 +25,13 @@ designs <- list(
     d$y <- rnorm(20, 0, 0.7)[d$id] + rnorm(20, 0, 0.2)[d$id] * as.integer(d$a) + rnorm(nrow(d))
     list(d, "a", "continuous")
   },
+  # Another number of trials in each condition. Participants differ in the effect.
+  linear_unequal = function() {
+    d <- crossed(16, a = levels_of(3))
+    d <- d[rep(seq_len(nrow(d)), c(1, 1, pick(2, 6))[d$a]), ]
+    d$y <- rnorm(16)[d$id] + rnorm(48)[interaction(d$id, d$a)] + rnorm(nrow(d))
+    list(d, "a", "continuous")
+  },
   # Counts, four levels, four trials. Participants differ in the effect of the levels.
   count_slopes = function() {
     d <- crossed(16, a = factor(1:4), trial = 1:4)

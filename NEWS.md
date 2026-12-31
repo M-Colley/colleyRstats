@@ -203,6 +203,14 @@ corrections under "Wrong or missing results" apply to every setting.
   `fit_recommended()` fits these models with adaptive quadrature now
   (`nAGQ = 20`, or 50 if participants differ very much), and the methods text says so.
   `reportGLMM()` uses quadrature for the likelihood-ratio tests of such a model.
+- Repeated trials of a participant in one condition counted as independent when fewer than
+  half of the combinations of participant and condition had several rows. The model had
+  random intercepts only. In simulated data with 16 participants, 1, 1 and 6 trials in the
+  three conditions, and an effect that differs between participants, but is zero on average,
+  21% of the tests of a continuous outcome and 24% of those of a count were significant.
+  With random slopes, it is 9% and 8%. A condition gets random slopes now when there is at
+  least one additional row per two participants. **Re-run mixed models of data in which the
+  number of trials per condition varies.**
 - A mixed model of a binary outcome with several within-participants factors and one answer
   per combination had random slopes for all factors. In 167 simulated data sets without an
   interaction, 11% of its tests were significant. A slope needs at least three answers per

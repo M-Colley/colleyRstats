@@ -68,11 +68,12 @@ predictors are always categorical; \code{factors = character(0)} keeps
 every numeric predictor numeric.}
 
 \item{random_slopes}{Optional character vector of predictors to include as
-by-cluster random slopes. \code{NULL} (default) includes replicated
-within-cluster factors and numeric covariates that vary within clusters
-with at least three observations in most clusters. For a binary outcome with one
-answer per combination of conditions, a factor needs at least three answers per
-cluster and level. Every named predictor
+by-cluster random slopes. \code{NULL} (default) includes numeric covariates that vary
+within clusters with at least three observations in most clusters, and within-cluster
+factors with repeated rows per cluster and level. These are at least one additional row
+per two clusters, or per two combinations of cluster and level for a binary or nominal
+outcome. For such an outcome with one answer per combination of conditions, a factor
+needs at least three answers per cluster and level. Every named predictor
 must vary within \code{cluster}. \code{character(0)} requests random
 intercepts only. Unidentifiable or nonconverged structures may still be
 simplified by \code{\link[=fit_recommended]{fit_recommended()}}.}

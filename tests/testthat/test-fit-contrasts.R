@@ -128,6 +128,47 @@ test_that("simple effects averaged over a significant three-way interaction are 
   expect_match(f$methods, "within the levels of the other factors", fixed = TRUE)
 })
 
+test_that("a comparison that averages over another interaction says so", {
+  skip_if_not_installed("car")
+  skip_if_not_installed("emmeans")
+  set.seed(5)
+  d <- expand.grid(rep = 1:15, a = c("a1", "a2"), b = c("b1", "b2"), c = c("c1", "c2"))
+  d$y <- stats::rnorm(nrow(d), 10) + 1.6 * (d$a == "a2" & d$b == "b2") + 1.6 * (d$a == "a2" & d$c == "c2")
+  f <- quiet_fit(d, "y", c("a", "b", "c"))
+  k <- f$contrasts
+  expect_identical(f$anova$term[f$anova$p < 0.05], c("a", "b", "c", "a:b", "a:c"))
+  # There are simple effects of a, but none with both b and c held constant.
+  expect_match(k$note[k$term == "a"], "averaged over the significant a x b and a x c interactions", fixed = TRUE)
+  expect_identical(is.na(k$note), !k$term %in% c("a", "b", "c"))
+  expect_identical(k$averaged[k$term == "a | b"], rep("averaged over c", 2))
+  expect_identical(k$averaged[k$term == "a | c"], rep("averaged over b", 2))
+  expect_true(all(is.na(k$averaged[k$term %in% c("b | a", "c | a")])))
+  expect_match(f$text, "of \\textit{a} (at b = b1, averaged over c) on y", fixed = TRUE, all = FALSE)
+  expect_match(f$text, "of \\textit{b} (at a = a1) on y", fixed = TRUE, all = FALSE)
+
+  # An interaction with a covariate has no simple effects.
+  e <- expand.grid(rep = 1:40, a = c("a1", "a2"))
+  e$load <- stats::runif(80, 0, 100)
+  e$y <- 10 + 0.05 * (e$load - 50) * (e$a == "a2") + stats::rnorm(80)
+  f <- quiet_fit(e, "y", c("a", "load"), equivalence_bounds = 1)
+  at <- sprintf("(with load at its mean of %.2f)", mean(e$load))
+  expect_match(f$text, paste("The contrast \\textit{a1} vs.\\ \\textit{a2} of \\textit{a}", at), fixed = TRUE, all = FALSE)
+  expect_match(f$text, paste("An equivalence test .* of the contrast .*", gsub("([().])", "\\\\\\1", at)), all = FALSE)
+  means <- stats::predict(stats::lm(y ~ a * load, e), data.frame(a = c("a1", "a2"), load = mean(e$load)))
+  expect_equal(f$contrasts$estimate, means[[1]] - means[[2]])
+})
+
+test_that("the text names the adjustment that the equivalence tests used", {
+  skip_if_not_installed("emmeans")
+  set.seed(3)
+  d <- expand.grid(rep = 1:20, input = c("touch", "voice"), size = c("s", "m", "l"))
+  d$y <- stats::rnorm(nrow(d), 10)
+  # 'emmeans' has no Tukey adjustment for these tests. One contrast needs none.
+  f <- quiet_fit(d, "y", c("input", "size"), adjust = "tukey", equivalence_bounds = 1)
+  expect_identical(unique(f$equivalence$adjust), "sidak")
+  expect_match(f$methods, "in raw units of `y`, Sidak-adjusted within the same families", fixed = TRUE)
+})
+
 test_that("a contrast without a p-value gets no equivalence sentence", {
   con <- data.frame(
     term = "g", by = NA_character_, contrast = c("A - B", "A - C"), level1 = "A", level2 = c("B", "C"),

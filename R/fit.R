@@ -626,6 +626,10 @@
   })
   out <- do.call(rbind, rows)
   rownames(out) <- NULL
+  # 'emmeans' replaces e.g. Tukey by Sidak here. It reports this only for families
+  # with several contrasts, and one contrast has the same p-value with both.
+  several <- out$term[duplicated(out$term)]
+  if (length(several) > 0L) out$adjust <- out$adjust[match(several[[1L]], out$term)]
   out
 }
 
@@ -678,6 +682,7 @@
 # has the rows of `con`; a contrast without a p-value gets no sentence.
 .equivalence_sentences <- function(eq, con, outcome, alpha, b) {
   if (!is.null(con)) {
+    eq$averaged <- con$averaged
     eq <- eq[which(is.na(con$note) & con$p.value >= alpha), , drop = FALSE]
   }
   eq <- eq[!is.na(eq$p.value), , drop = FALSE]
@@ -688,8 +693,7 @@
     padj <- if (.adjustment_is_none(r$adjust)) c("p", "pminor") else c("padj", "padjminor")
     paste0(
       "An equivalence test (TOST, bounds ", .eq_bounds_txt(c(r$lower, r$upper)), " in the units of ",
-      latex_escape(outcome), ") of the contrast ", contrast,
-      if (!is.na(r$by)) paste0(" (at ", latex_escape(r$by), ")") else "",
+      latex_escape(outcome), ") of the contrast ", contrast, .contrast_at(r),
       if (r$p.value < alpha) " showed equivalence" else " did not show equivalence",
       " (", .fmt_p_macro(r$p.value, padj[[1]], padj[[2]]),
       if (.adjustment_is_none(r$adjust)) "" else paste0(", ", .adjust_label(r$adjust), "-adjusted"), ")."
@@ -871,70 +875,77 @@
 # Internal: check the proportional-odds assumption of a cumulative link model.
 # For a CLMM the fixed-effects counterpart (ordinal::clm, same fixed part and
 # data) is fitted, because ordinal::nominal_test() and scale_test() exist only
-# for clm. Returns list(note, violated, nominal, scale); NULL when the check
-# cannot be run.
-.po_check <- function(data, outcome, predictors, interaction, alpha = 0.05) {
+# for clm. Returns list(note, violated, nominal, scale). `violated` is NA when no
+# test was significant and at least one could not be computed.
+.po_check <- function(data, outcome, predictors, interaction, cluster = NULL, alpha = 0.05) {
   if (!requireNamespace("ordinal", quietly = TRUE) || length(predictors) == 0L) {
     return(NULL)
   }
-  fml <- .fit_formula(outcome, predictors, NULL,
-    interaction = interaction, scaled = predictors[vapply(data[predictors], is.numeric, logical(1))]
-  )
+  # The formulas of nominal and scale effects of 'ordinal' (2026.7-26) cannot have
+  # names with a space, so the model has the names x1, x2, etc.
+  x <- paste0("x", seq_along(predictors))
+  numeric <- vapply(data[predictors], is.numeric, logical(1))
+  d <- stats::setNames(data[c(outcome, predictors)], c("y", x))
+  fml <- .fit_formula("y", x, NULL, interaction = interaction, scaled = x[numeric])
   # nominal_test()/scale_test() refit via update(), which re-evaluates the
   # call: the data go into it as a value, not as a name that may not resolve.
-  m <- tryCatch(
-    suppressWarnings(do.call(ordinal::clm, list(formula = fml, data = data))),
-    error = function(e) NULL
-  )
-  if (is.null(m)) {
-    return(NULL)
+  m <- suppressWarnings(do.call(ordinal::clm, list(formula = fml, data = d)))
+  # The predictors of each term
+  vars <- strsplit(.unscaled_terms(attr(m$terms, "term.labels")), ":", fixed = TRUE)
+  vars <- lapply(vars, function(v) predictors[match(v, x)])
+  run <- function(fun) {
+    tab <- suppressWarnings(as.data.frame(fun(m)))[-1L, , drop = FALSE]
+    rownames(tab) <- vapply(vars, paste, character(1), collapse = ":")
+    tab
   }
-  grab <- function(fun) {
-    tab <- tryCatch(suppressWarnings(as.data.frame(fun(m))), error = function(e) NULL)
-    if (is.null(tab)) {
-      return(NULL)
+  # With a rating that nobody gave in one condition, the thresholds of this
+  # condition have no finite estimate, and the test is not computed.
+  unused <- vapply(vars, function(v) !any(numeric[v]) && any(table(data[c(outcome, v)]) == 0L), logical(1))
+  describe <- function(tab, effect) {
+    p <- tab[["Pr(>Chi)"]]
+    term <- paste0("`", rownames(tab), "`")
+    say <- function(i, verdict, detail = "") {
+      if (length(i) > 0L) paste0(" The test of ", effect, " ", verdict, " for ", .and_list(term[i]), detail, ".")
     }
-    tab <- tab[!rownames(tab) %in% "<none>" & !is.na(tab[["Pr(>Chi)"]]), , drop = FALSE]
-    rownames(tab) <- .unscaled_terms(rownames(tab))
-    if (nrow(tab) == 0L) NULL else tab
+    bad <- which(p < alpha)
+    good <- which(p >= alpha)
+    none <- which(is.na(p))
+    smallest <- function(i) {
+      if (length(i) > 0L) paste0(" (", if (length(i) > 1L) "smallest ", .fmt_p_text(min(p[i])), ")")
+    }
+    paste0(c(
+      if (length(bad) > 0L) paste0(" There was evidence of ", effect, " for ", .and_list(
+        paste0(term[bad], " (", vapply(p[bad], .fmt_p_text, character(1)), ")")), "."
+      ),
+      say(good, "was not significant", smallest(good)),
+      say(none, "could not be computed", if (all(unused[none])) {
+        paste0(", because not every category of `", outcome, "` occurs in every condition")
+      })
+    ), collapse = "")
   }
-  nom <- grab(ordinal::nominal_test)
-  sca <- grab(ordinal::scale_test)
-  if (is.null(nom) && is.null(sca)) {
-    return(NULL)
-  }
-  bad <- function(tab) if (is.null(tab)) character(0) else rownames(tab)[tab[["Pr(>Chi)"]] < alpha]
-  nom_bad <- bad(nom)
-  sca_bad <- bad(sca)
-  pmin_txt <- function(tab) .fmt_p_text(if (is.null(tab)) NA_real_ else min(tab[["Pr(>Chi)"]]))
-  note <- paste0(
-    "The proportional-odds assumption was checked on the fixed-effects cumulative link model ",
-    "(`ordinal::nominal_test` for nominal effects, `ordinal::scale_test` for scale effects): "
+  tests <- list(nominal = run(ordinal::nominal_test), scale = run(ordinal::scale_test))
+  p <- unlist(lapply(tests, `[[`, "Pr(>Chi)"))
+  # The arguments of the more general model, e.g. `nominal = ~ a * b, scale = ~ c`.
+  args <- unlist(lapply(names(tests), function(arg) {
+    bad <- vars[which(tests[[arg]][["Pr(>Chi)"]] < alpha)]
+    if (length(bad) > 0L) {
+      paste0("`", arg, " = ~ ", paste(vapply(bad, function(v) paste(.bt(v), collapse = " * "), ""), collapse = " + "), "`")
+    }
+  }))
+  list(
+    note = paste0(
+      "The proportional-odds assumption was checked on the fixed-effects cumulative link model ",
+      "(`ordinal::nominal_test()` for non-proportional odds and `ordinal::scale_test()` for scale effects).",
+      describe(tests$nominal, "non-proportional odds"), describe(tests$scale, "scale effects"),
+      if (length(args) > 0L) paste0(
+        " The proportional-odds model may misdescribe these data. Consider a model that allows for these effects (`",
+        if (is.null(cluster)) "ordinal::clm()" else "ordinal::clmm2()", "` with ", .and_list(args), ")",
+        if (!is.null(cluster)) " or a rank-based analysis (nparLD)", "."
+      )
+    ),
+    violated = if (any(p < alpha, na.rm = TRUE)) TRUE else if (anyNA(p)) NA else FALSE,
+    nominal = tests$nominal, scale = tests$scale
   )
-  note <- if (length(nom_bad) + length(sca_bad) == 0L) {
-    paste0(
-      note, "no term showed evidence of non-proportional odds or of scale effects (smallest ",
-      pmin_txt(nom), " and ", pmin_txt(sca), ")."
-    )
-  } else {
-    paste0(
-      note,
-      if (length(nom_bad)) {
-        paste0("evidence of non-proportional odds for ", paste0("`", nom_bad, "`", collapse = ", "), " (p < ", .fmt_alpha(alpha), "). ")
-      } else {
-        ""
-      },
-      if (length(sca_bad)) {
-        paste0("evidence of scale effects for ", paste0("`", sca_bad, "`", collapse = ", "), " (p < ", .fmt_alpha(alpha), "). ")
-      } else {
-        ""
-      },
-      "The proportional-odds model may misdescribe these data; consider a partial proportional-odds ",
-      "model (`ordinal::clm(..., nominal = ~ ", if (length(nom_bad)) nom_bad[[1]] else predictors[[1]],
-      ")`) or a rank-based repeated-measures analysis (nparLD)."
-    )
-  }
-  list(note = note, violated = length(nom_bad) + length(sca_bad) > 0L, nominal = nom, scale = sca)
 }
 
 
@@ -1102,7 +1113,7 @@
 # factor levels. Otherwise its Type III main effects are not defined, and the
 # fitting functions drop a coefficient without a word or stop with "aliased
 # coefficients".
-.check_cells <- function(data, factors) {
+.check_cells <- function(data, factors, rank_based = FALSE) {
   if (length(factors) < 2L) {
     return(invisible())
   }
@@ -1117,7 +1128,8 @@
     paste0("`", factors, "` = ", mapply(`[[`, dimnames(n), empty[1L, ]), collapse = " and "),
     if (others > 0L) paste0(" (and in ", others, " other combination", if (others > 1L) "s", ")"),
     ", so the main effects are not defined in a model with interactions. Use ",
-    "`interaction = FALSE` to test the main effects only, or compare the observed ",
+    "`interaction = FALSE`", if (rank_based) " with `selection = \"prespecified\"`",
+    " to test the main effects only, or compare the observed ",
     "combinations as the levels of one predictor: `interaction(", paste(.bt(factors), collapse = ", "),
     ", drop = TRUE)`.",
     call. = FALSE
@@ -1344,9 +1356,9 @@
       }
       if (!isTRUE(interaction) && length(predictors) > 1L) {
         stop(
-          "The aligned rank transform needs the full factorial model -- ARTool aligns ",
-          "the response for each effect by removing all the others -- so it cannot be ",
-          "fitted with `interaction = FALSE`. Use interaction = TRUE.",
+          "The aligned rank transform removes all other effects from the outcome before it tests ",
+          "an effect, so it needs the full factorial model. Use `interaction = TRUE`, or ",
+          "`selection = \"prespecified\"` for a model without interactions.",
           call. = FALSE
         )
       }
@@ -1924,14 +1936,11 @@
     return(NULL)
   }
 
-  sig_terms <- character(0)
-  if (isTRUE(interaction) && length(cat_preds) > 1L && !is.null(omnibus) && nrow(omnibus) > 0) {
-    for (i in seq_len(nrow(omnibus))) {
-      vars <- strsplit(omnibus$term[[i]], ":", fixed = TRUE)[[1]]
-      if (length(vars) > 1L && all(vars %in% cat_preds) && isTRUE(omnibus$p[[i]] < alpha)) {
-        sig_terms <- c(sig_terms, omnibus$term[[i]])
-      }
-    }
+  # The variables of each significant interaction, named by its term
+  sig <- list()
+  if (isTRUE(interaction) && !is.null(omnibus)) {
+    sig <- stats::setNames(strsplit(omnibus$term, ":", fixed = TRUE), omnibus$term)
+    sig <- sig[lengths(sig) > 1L & !is.na(omnibus$p) & omnibus$p < alpha]
   }
 
   grids <- list()
@@ -1969,8 +1978,9 @@
   # simple-effect families was actually computed; the methods text must not
   # claim comparisons that are missing from $contrasts.
   simple <- character(0)
-  for (t in sig_terms) {
-    vars <- strsplit(t, ":", fixed = TRUE)[[1]]
+  for (t in names(sig)) {
+    vars <- sig[[t]]
+    if (!all(vars %in% cat_preds)) next
     ok <- vapply(vars, function(f) run(f, setdiff(vars, f)), logical(1))
     if (all(ok)) simple <- c(simple, t)
   }
@@ -1979,17 +1989,35 @@
   }
   tab <- do.call(rbind, unname(tables))
   rownames(tab) <- NULL
-  # A comparison averaged over a factor that it interacts with describes no
-  # condition that exists; flag it and let the simple effects carry the follow-up.
-  # That holds for the simple effects of a x b in a significant a x b x c, too.
+  # A comparison of the levels of f that is averaged over a variable with which f
+  # interacts describes no condition that exists. It is flagged when there are simple
+  # effects of f with more variables held constant, which carry the follow-up.
+  # Otherwise it is the only comparison, and its sentence says what it averages.
   tab$note <- NA_character_
-  for (t in sig_terms) {
-    vars <- strsplit(t, ":", fixed = TRUE)[[1]]
-    hit <- vapply(involved[tab$term], function(v) length(v) < length(vars) && all(v %in% vars), logical(1))
-    tab$note[hit] <- paste0(
-      "averaged over the significant ", gsub(":", " x ", t, fixed = TRUE),
-      " interaction; interpret the simple effects instead"
-    )
+  tab$averaged <- NA_character_
+  for (key in names(tables)) {
+    v <- involved[[key]]
+    hit <- Filter(function(vars) v[[1L]] %in% vars && !all(vars %in% v), sig)
+    if (length(hit) == 0L) next
+    finer <- any(vapply(involved[names(tables)], function(w) {
+      w[[1L]] == v[[1L]] && length(w) > length(v) && all(v %in% w)
+    }, logical(1)))
+    if (finer) {
+      tab$note[tab$term == key] <- paste0(
+        "averaged over the significant ", .and_list(gsub(":", " x ", names(hit), fixed = TRUE)),
+        " interaction", if (length(hit) > 1L) "s", "; interpret the simple effects instead"
+      )
+    } else {
+      over <- setdiff(predictors[predictors %in% unlist(hit)], v)
+      covariate <- over[!over %in% cat_preds]
+      tab$averaged[tab$term == key] <- paste(c(
+        if (length(covariate) < length(over)) paste("averaged over", .and_list(setdiff(over, covariate))),
+        # 'emmeans' holds covariates at their mean.
+        vapply(covariate, function(x) {
+          paste0("with ", x, " at its mean of ", .fmt_num(mean(data[[x]]), .decimals(stats::sd(data[[x]]))))
+        }, character(1))
+      ), collapse = ", ")
+    }
   }
   # ART-C simple effects are adjusted with p.adjust(), which knows no Tukey,
   # Sidak, Scheffe or multivariate-t; those fall back to Holm, and the methods
@@ -2046,6 +2074,14 @@
 }
 
 
+# Internal: where a row of a contrast table compares the levels, e.g.
+# " (at b = b1, averaged over c)"
+.contrast_at <- function(r) {
+  at <- c(if (!is.na(r$by)) paste("at", r$by), if (!is.null(r$averaged) && !is.na(r$averaged)) r$averaged)
+  if (length(at) == 0L) "" else paste0(" (", latex_escape(paste(at, collapse = ", ")), ")")
+}
+
+
 # Internal: one sentence per post-hoc contrast, from the adjusted `$contrasts`
 # table (multiplicity-adjusted p, CIs on the table's scale). Used for mixed-model
 # reports in place of the unadjusted treatment-coded coefficient sentences.
@@ -2064,7 +2100,7 @@
     r <- con[i, ]
     vars <- strsplit(r$term, " | ", fixed = TRUE)[[1]]
     contrast <- .contrast_tex(r)
-    at <- if (!is.na(r$by)) paste0(" (at ", latex_escape(r$by), ")") else ""
+    at <- .contrast_at(r)
     lab <- switch(r$scale,
       `odds ratio` = "OR", ratio = ratio_label,
       `log odds (latent)` = "b_{\\mathrm{logit}}", "b"
@@ -2315,6 +2351,12 @@
 #' within each level of the others -- are added only for interactions that
 #' are in the model and significant in the Type III omnibus test.
 #'
+#' A comparison that averages over a variable with which the factor interacts
+#' significantly describes no existing condition. If there are simple effects with
+#' more variables held constant, \code{$contrasts$note} flags the comparison and it
+#' is not written out. Otherwise the sentence names what it averages over, e.g.
+#' "(at b = b1, averaged over c)". Numeric predictors are held at their mean.
+#'
 #' Welch's ANOVA is followed up with pairwise Welch t-tests
 #' (\code{stats::t.test()}), which do not assume equal variances either, and
 #' the Kruskal-Wallis test with Dunn's test (\code{FSA::dunnTest()}). Both take
@@ -2495,7 +2537,13 @@
 #'   \code{estimate}, \code{scale}, \code{SE}, \code{df}, confidence limits,
 #'   \code{statistic}, \code{p.value}, \code{adjust}, \code{ci_adjust} for
 #'   \pkg{emmeans} contrasts and Welch t-tests, \code{r_rb}, \code{r_rb_low},
-#'   \code{r_rb_high} for ART-C contrasts; or \code{NULL}), \code{methods} (plain
+#'   \code{r_rb_high} for ART-C contrasts, \code{note} and \code{averaged}, see
+#'   "Post-hoc contrasts"; or \code{NULL}), \code{equivalence} (a data frame with one
+#'   row per equivalence test, or \code{NULL}), \code{proportional_odds} (for
+#'   cumulative link models: \code{note}, the tables \code{nominal} and
+#'   \code{scale}, and \code{violated}, which is \code{NA} when no test was significant
+#'   and at least one could not be computed), \code{warnings} (those of the fitting
+#'   functions), \code{methods} (plain
 #'   text), \code{methods_tex} (LaTeX-escaped), \code{text} (result sentences,
 #'   LaTeX), and \code{sentences} (\code{methods_tex} and \code{text}, in
 #'   manuscript order -- what \code{sink_to} writes). A \code{print} method
@@ -2665,7 +2713,9 @@ fit_recommended <- function(data, outcome, predictors = NULL, cluster = NULL,
     data, outcome, predictors, cluster,
     outcome_type = rec$outcome_type, categorical = rec$categorical, verbose = verbose
   )
-  if (isTRUE(interaction)) .check_cells(data, names(which(rec$categorical)))
+  if (isTRUE(interaction)) {
+    .check_cells(data, names(which(rec$categorical)), rank_based = grepl("rank-based", rec$family, fixed = TRUE))
+  }
   .check_error_variance(rec, data, interaction)
 
   fit <- .fit_dispatch(rec, data, interaction = interaction, verbose = verbose, re_reduction = re_reduction)
@@ -2950,7 +3000,14 @@ fit_recommended <- function(data, outcome, predictors = NULL, cluster = NULL,
   }
   po <- NULL
   if (fit$engine %in% c("clmm", "clm")) {
-    po <- .po_check(data, outcome, predictors, interaction, alpha)
+    po <- tryCatch(
+      .po_check(data, outcome, predictors, interaction, cluster, alpha),
+      error = function(e) {
+        list(violated = NA, note = paste0(
+          "The proportional-odds assumption could not be checked: ", conditionMessage(e), "."
+        ))
+      }
+    )
     if (!is.null(po)) {
       notes <- c(notes, po$note)
       if (isTRUE(po$violated) && isTRUE(verbose)) message(po$note)

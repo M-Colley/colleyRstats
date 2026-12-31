@@ -125,7 +125,9 @@ existing scripts. To reproduce the tests and numbers of 0.3.2 with
   chi-square tests are liberal with few clusters.
 - `fit_recommended()` checks the proportional-odds assumption of cumulative link
   models with `ordinal::nominal_test()` and `ordinal::scale_test()` on the
-  fixed-effects model. The result is in `$methods` and `$proportional_odds`.
+  fixed-effects model. The result is in `$methods` and `$proportional_odds`. The text
+  names the terms that could not be tested, which is common in small studies because
+  not every rating occurs in every condition.
 - `fit_recommended()`, `reportGLMM()` and `reportCLMM()` gain `alpha`.
 - `reportGLMM()` and `reportCLMM()` add the number of observations and clusters,
   marginal and conditional R squared, the adjusted ICC, and the random-effect SDs
@@ -242,7 +244,10 @@ existing scripts. To reproduce the tests and numbers of 0.3.2 with
 - Contrasts that are averaged over a significant interaction are flagged in a new
   `note` column of `$contrasts` and are not written as sentences. The simple
   effects are reported instead. This includes the simple effects of a two-way
-  interaction when the three-way interaction is significant.
+  interaction when the three-way interaction is significant. When there are no such
+  simple effects, the sentence names what the contrast averages over, for example
+  "(at b = b1, averaged over c)" or "(with load at its mean of 45.86)". The new column
+  `averaged` holds this text.
 - Post hoc comparisons of linear mixed models use Satterthwaite degrees of
   freedom, as the omnibus test does. They used Kenward-Roger.
 - Contrasts of cumulative link models are labelled `"log odds (latent)"`, and the

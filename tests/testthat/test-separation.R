@@ -1,0 +1,228 @@
+# A condition with only the lowest or only the highest outcome value makes a
+# coefficient infinite. Wald tests are then not significant, however large the effect.
+
+quiet <- function(expr) suppressWarnings(suppressMessages(expr))
+
+# Twice the difference in log-likelihood between two models of the same data
+lr <- function(null, full) 2 * (as.numeric(stats::logLik(full)) - as.numeric(stats::logLik(null)))
+
+# Three conditions with 7, 9 and 0 successes in 15 observations
+successes <- function() {
+  data.frame(
+    g = factor(rep(c("a", "b", "c"), each = 15)),
+    y = rep(rep(1:0, 3), c(7, 8, 9, 6, 0, 15)),
+    x = (7 * rep(1:15, 3)) %% 15
+  )
+}
+
+
+test_that("a condition without events gets likelihood-ratio tests", {
+  skip_if_not_installed("emmeans")
+  d <- successes()
+  expect_no_warning(f <- fit_recommended(d, "y", "g", outcome_type = "binary", verbose = FALSE))
+  full <- quiet(stats::glm(y ~ g, stats::binomial(), d))
+  expect_identical(f$separation, "`g` = c")
+  expect_true(f$converged)
+  expect_identical(f$anova$method, "LRT")
+  expect_equal(f$anova$statistic, lr(stats::glm(y ~ 1, stats::binomial(), d), full), tolerance = 1e-6)
+  expect_lt(f$anova$p, 0.001) # the Wald test gives .766
+
+  # Each comparison is the test against the model in which both conditions are one.
+  merged <- function(a, b) {
+    d$m <- factor(ifelse(d$g == b, a, as.character(d$g)))
+    lr(quiet(stats::glm(y ~ m, stats::binomial(), d)), full)
+  }
+  chisq <- c(merged("a", "b"), merged("a", "c"), merged("b", "c"))
+  expect_equal(f$contrasts$statistic, chisq, tolerance = 1e-6)
+  expect_equal(f$contrasts$p.value, stats::p.adjust(stats::pchisq(chisq, 1, lower.tail = FALSE), "holm"), tolerance = 1e-6)
+  expect_equal(f$contrasts$estimate, c((7 / 8) / (9 / 6), Inf, Inf), tolerance = 1e-6)
+  expect_identical(is.na(f$contrasts$SE), c(FALSE, TRUE, TRUE))
+  expect_identical(is.na(f$contrasts$upper.CL), c(FALSE, TRUE, TRUE))
+
+  expect_match(f$methods, "With `g` = c, `y` has only one value, so a coefficient of the model is infinite (separation).", fixed = TRUE)
+  expect_match(f$text[1], "Type III likelihood-ratio $\\chi^2$ tests", fixed = TRUE)
+  expect_match(f$text[4], "was significant ($OR = \\infty$, $\\chi^2(1) = 11.87$, \\padj{.001}, Holm-adjusted).", fixed = TRUE)
+  expect_match(paste(utils::capture.output(print(f)), collapse = "\n"), "Tests       : likelihood-ratio tests", fixed = TRUE)
+  expect_match(plot_fit(f)$labels$subtitle, "g: chi-squared(2) = ", fixed = TRUE)
+
+  # Another adjustment than those of p.adjust() is not possible.
+  expect_message(
+    expect_message(
+      tukey <- fit_recommended(d, "y", "g", outcome_type = "binary", adjust = "tukey"), "Holm's method"
+    ), "Wald tests are not valid then"
+  )
+  expect_equal(tukey$contrasts$p.value, f$contrasts$p.value)
+  none <- quiet(fit_recommended(d, "y", "g", outcome_type = "binary", adjust = "none", verbose = FALSE))
+  expect_equal(none$contrasts$p.value, stats::pchisq(chisq, 1, lower.tail = FALSE), tolerance = 1e-6)
+})
+
+
+test_that("several conditions with one outcome value are compared correctly", {
+  skip_if_not_installed("emmeans")
+  d <- successes()
+  d$y[d$g == "b"] <- 1
+  f <- fit_recommended(d, "y", "g", outcome_type = "binary", verbose = FALSE)
+  expect_identical(f$separation, c("`g` = b", "`g` = c"))
+  expect_equal(f$contrasts$estimate, c(0, Inf, Inf))
+  expect_true(all(f$contrasts$p.value < 0.01))
+  # Two conditions without events do not differ. Their ratio is 0 / 0.
+  d$y[d$g == "b"] <- 0
+  f <- fit_recommended(d, "y", "g", outcome_type = "binary", verbose = FALSE)
+  expect_equal(f$contrasts$estimate, c(Inf, Inf, NA))
+  expect_equal(f$contrasts$p.value[3], 1)
+  expect_match(f$text[5], "was not significant \\(\\$\\\\chi\\^2\\(1\\) = 0.00\\$, ")
+})
+
+
+test_that("one empty cell of events in a factorial design is found", {
+  skip_if_not_installed("emmeans")
+  skip_if_not_installed("car")
+  d <- expand.grid(r = 1:12, a = factor(c("a1", "a2")), b = factor(c("b1", "b2")))
+  d$y <- as.integer(d$r <= c(6, 5, 8, 0)[interaction(d$a, d$b)])
+  f <- fit_recommended(d, "y", c("a", "b"), outcome_type = "binary", verbose = FALSE)
+  expect_identical(f$separation, "`a` = a2 and `b` = b2")
+  sum_coded <- quiet(stats::glm(y ~ a * b, stats::binomial(), d, contrasts = list(a = "contr.sum", b = "contr.sum")))
+  ref <- quiet(car::Anova(sum_coded, type = 3, test.statistic = "LR"))
+  expect_equal(f$anova$statistic, ref[["LR Chisq"]], tolerance = 1e-4)
+  # Without the interaction, no coefficient is infinite.
+  f <- fit_recommended(d, "y", c("a", "b"), outcome_type = "binary", interaction = FALSE, verbose = FALSE)
+  expect_null(f$separation)
+  expect_identical(unique(f$anova$method), "Wald")
+})
+
+
+test_that("all models of counts, ratings and binary outcomes handle such conditions", {
+  skip_on_cran() # slow
+  for (p in c("lme4", "glmmTMB", "ordinal", "MASS", "emmeans")) skip_if_not_installed(p)
+  set.seed(1)
+  d <- expand.grid(trial = 1:4, g = factor(c("a", "b", "c")), id = factor(1:16))
+  u <- stats::rnorm(16, sd = 0.8)[d$id]
+  d$hit <- stats::rbinom(nrow(d), 1, stats::plogis(u))
+  d$errors <- stats::rpois(nrow(d), exp(0.5 + u))
+  d$tasks <- stats::rnbinom(nrow(d), mu = exp(0.8 + u), size = 1)
+  d$rating <- pmin(5, pmax(1, round(3 + u + stats::rnorm(nrow(d)))))
+  d[d$g == "c", c("hit", "errors", "tasks")] <- 0
+  d$rating[d$g == "c"] <- 5
+  d$stage <- factor(d$rating, ordered = TRUE)
+  binomial <- stats::binomial()
+  poisson <- stats::poisson()
+  nbinom2 <- glmmTMB::nbinom2()
+  one <- d[d$trial == 1, ]
+  one[one$g == "b", "tasks"] <- one[one$g == "b", "tasks"] * 4
+
+  check <- function(data, y, type, engine, fit, cluster = NULL) {
+    f <- quiet(fit_recommended(data, y, "g", cluster, outcome_type = type, random_slopes = if (!is.null(cluster)) character(0), verbose = FALSE))
+    expect_identical(f$engine, engine)
+    expect_identical(f$separation, "`g` = c", label = engine)
+    expect_true(f$converged, label = engine)
+    expect_length(grep("converge", f$warnings), 0L)
+    expect_equal(f$anova$statistic, lr(quiet(fit("1")), quiet(fit("g"))), tolerance = 1e-3, label = engine)
+    expect_lt(f$anova$p, 0.001)
+    expect_identical(is.finite(f$contrasts$estimate), c(TRUE, FALSE, FALSE), label = engine)
+    expect_true(all(f$contrasts$p.value[2:3] < 0.01), label = engine)
+    expect_length(grep("\\infty$, $\\chi^2(1) = ", f$text, fixed = TRUE), if (identical(type, "ordinal")) 0L else 2L)
+    expect_length(grep("R\\^2", f$text), 0L)
+    f
+  }
+  form <- function(y, rhs, re = "") stats::as.formula(paste(y, "~", rhs, re))
+  re <- "+ (1 | id)"
+  check(one, "tasks", "count", "glmnb", function(x) MASS::glm.nb(form("tasks", x), one))
+  check(one, "rating", "ordinal", "clm", function(x) ordinal::clm(form("stage", x), data = one))
+  check(d, "hit", "binary", "glmer", function(x) lme4::glmer(form("hit", x, re), d, binomial), "id")
+  check(d, "errors", "count", "glmer", function(x) lme4::glmer(form("errors", x, re), d, poisson), "id")
+  check(d, "tasks", "count", "glmmtmb", function(x) glmmTMB::glmmTMB(form("tasks", x, re), d, nbinom2), "id")
+  f <- check(d, "rating", "ordinal", "clmm", function(x) ordinal::clmm(form("stage", x, re), data = d), "id")
+  expect_equal(f$contrasts$estimate[2:3], c(-Inf, -Inf))
+  expect_match(f$text[length(f$text)], " = -\\infty$ (OR = 0), $\\chi^2(1) = ", fixed = TRUE)
+
+  # A condition with one outcome value has no information on its own random slope.
+  f <- quiet(fit_recommended(d, "hit", "g", cluster = "id", verbose = FALSE))
+  expect_true(f$random_effects_steps$singular[1])
+  expect_false(grepl("1 + g", f$random, fixed = TRUE))
+  expect_match(f$methods, "not identified (a condition has only one outcome value)", fixed = TRUE)
+})
+
+
+test_that("the reporters use likelihood-ratio tests for such conditions", {
+  skip_if_not_installed("parameters")
+  skip_if_not_installed("emmeans")
+  d <- successes()
+  m <- quiet(stats::glm(y ~ g + x, stats::binomial(), d))
+  s <- quiet(reportGLMM(m, dv = "y"))
+  ref <- quiet(stats::drop1(m, test = "LRT"))
+  expect_match(s[1], "With \\texttt{g} = c, \\texttt{y} has only one value", fixed = TRUE)
+  expect_match(s[1], "All tests are likelihood-ratio tests.", fixed = TRUE)
+  expect_match(s[2], sprintf("$\\chi^2(2) = %.2f$", ref["g", "LRT"]), fixed = TRUE)
+  expect_match(s[3], sprintf("$\\chi^2(1) = %.2f$", ref["x", "LRT"]), fixed = TRUE)
+  expect_match(s[5], "of \\textit{g} on y was significant ($OR = 0$, $\\chi^2(1) = ", fixed = TRUE)
+  expect_match(s[6], sprintf("The slope of .* 95.* CI .*2\\(1\\) = %.2f", ref["x", "LRT"]))
+
+  # A numeric predictor that separates the outcome
+  d$high <- as.integer(d$x > 9)
+  s <- quiet(reportGLMM(quiet(stats::glm(high ~ x, stats::binomial(), d)), dv = "high"))
+  expect_match(s[1], "A coefficient of the model is infinite or almost infinite (separation).", fixed = TRUE)
+  expect_match(s[3], "The slope of \\textit{x} on high was significant ($OR = \\infty$, $\\chi^2(1) = ", fixed = TRUE)
+
+  skip_if_not_installed("ordinal")
+  d$rating <- factor(ifelse(d$g == "c", 5, 1 + d$x %% 5), ordered = TRUE)
+  m <- quiet(ordinal::clm(rating ~ g, data = d))
+  s <- quiet(reportCLMM(m, dv = "rating"))
+  chisq <- lr(ordinal::clm(rating ~ 1, data = d), m)
+  expect_match(s[2], sprintf("was significant ($\\chi^2(2) = %.2f$", chisq), fixed = TRUE)
+  expect_match(s[3], "95\\% CI $[", fixed = TRUE)
+  expect_match(s[4], "$OR = \\infty$", fixed = TRUE)
+})
+
+
+test_that("the null models keep offsets, weights, random effects and rows", {
+  skip_if_not_installed("lme4")
+  set.seed(3)
+  d <- successes()
+  d$id <- factor(rep(1:15, 3))
+  d$n <- 6
+  d$s <- ifelse(d$g == "c", 0, stats::rbinom(45, 6, 0.4))
+  d$time <- stats::runif(45, 1, 5)
+  d$count <- ifelse(d$g == "c", 0, stats::rpois(45, d$time))
+  d$gap <- replace(d$g, 5, NA)
+  complete <- d[!is.na(d$gap), ]
+  binomial <- stats::binomial()
+  poisson <- stats::poisson()
+  check <- function(full, null) {
+    full <- quiet(full)
+    b <- colnames(.fixed_matrix(full))
+    L <- diag(length(b))[grepl("^g", b), , drop = FALSE]
+    colnames(L) <- b
+    expect_equal(.lrt(full, list(L))$chisq, lr(quiet(null), full), tolerance = 1e-6)
+    expect_length(.separation(full), 1L)
+  }
+  check(stats::glm(count ~ g + offset(log(time)), poisson, d), stats::glm(count ~ offset(log(time)), poisson, d))
+  check(stats::glm(count ~ g, poisson, d, offset = log(time)), stats::glm(count ~ 1, poisson, d, offset = log(time)))
+  check(stats::glm(s / n ~ g, binomial, d, weights = n), stats::glm(s / n ~ 1, binomial, d, weights = n))
+  check(stats::glm(cbind(s, n - s) ~ g, binomial, d), stats::glm(cbind(s, n - s) ~ 1, binomial, d))
+  check(stats::glm(y ~ g, binomial, d, subset = time > 2), stats::glm(y ~ 1, binomial, d, subset = time > 2))
+  check(stats::glm(y ~ gap, binomial, d), stats::glm(y ~ 1, binomial, complete))
+  check(stats::glm(y ~ 0 + x + g, binomial, d), stats::glm(y ~ 0 + x, binomial, d))
+  check(
+    lme4::glmer(count ~ gap + offset(log(time)) + (1 | id), d, poisson),
+    lme4::glmer(count ~ offset(log(time)) + (1 | id), complete, poisson)
+  )
+})
+
+
+test_that("a category that never occurs in a condition stops the test of a mixed nominal model", {
+  skip_on_cran() # slow
+  skip_if_not_installed("mgcv")
+  set.seed(1)
+  d <- expand.grid(trial = 1:4, `my g` = c("a", "b", "c"), id = factor(1:12))
+  d$pick <- sample(c("bus", "car", "bike"), nrow(d), TRUE)
+  d$pick[d$pick == "bike" & d[["my g"]] == "c"] <- "car"
+  expect_warning(
+    expect_warning(
+      expect_warning(
+        f <- fit_recommended(d, "pick", "my g", cluster = "id", verbose = FALSE),
+        "`pick` = bike does not occur with `my g` = c, so a coefficient of the model is infinite", fixed = TRUE
+      ), "step failure"
+    ), "did not converge"
+  )
+  expect_null(f$anova)
+})

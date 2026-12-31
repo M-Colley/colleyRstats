@@ -61,9 +61,9 @@ existing scripts. To reproduce the tests and numbers of 0.3.2 with
   the new `$random_effects_steps` record every step. The old rule dropped all
   slopes when one component was degenerate, and the test then had too small an
   error term. In simulated data without an effect, tests at the .05 level were
-  significant in 16.8% (linear, 20 participants, 6 levels) and 19.5% (negative
-  binomial, 16 participants, 4 levels) of 400 data sets. The new rule gives 7.7%
-  and 10.7%. **Re-run mixed models whose random slopes were dropped.**
+  significant in 16.8% (linear, 20 participants, 6 levels) and 15.0% (negative
+  binomial, 16 participants, 4 levels) of 400 data sets. The new rule gives 6.2%
+  and 7.2%. **Re-run mixed models whose random slopes were dropped.**
   `re_reduction = "legacy"` restores the old rule.
 - Mixed, ordinal and multinomial models of `fit_recommended()` get numeric
   predictors as `scale(x)`. The unit of a predictor used to decide whether such a
@@ -121,9 +121,9 @@ existing scripts. To reproduce the tests and numbers of 0.3.2 with
   contrast is then also tested for equivalence with two one-sided tests, using
   'emmeans' or 'TOSTER'. `$equivalence` holds the results, and every
   non-significant contrast gets a sentence.
-- `fit_recommended()` gains `omnibus_test = c("Wald", "LRT")`. `"LRT"` gives
-  likelihood-ratio tests for `glmer` (Type III) and `clmm` (Type II) fits. Wald
-  chi-square tests are liberal with few clusters.
+- `fit_recommended()` gains `omnibus_test = c("Wald", "LRT")`. `"LRT"` gives Type III
+  likelihood-ratio tests for all models of binary, count and ordinal outcomes. Wald
+  chi-square tests of mixed models are liberal with few clusters.
 - `fit_recommended()` checks the proportional-odds assumption of cumulative link
   models with `ordinal::nominal_test()` and `ordinal::scale_test()` on the
   fixed-effects model. The result is in `$methods` and `$proportional_odds`. The text
@@ -159,6 +159,14 @@ existing scripts. To reproduce the tests and numbers of 0.3.2 with
   instead of 5, 3 and 1. It also turned text into missing values. Factors are now
   read by label and text is an error. **Check scores that were computed with
   `reverse_code()` on a factor.** `score_questionnaire()` is not affected.
+- `fit_recommended()`, `reportGLMM()` and `reportCLMM()` missed the largest effects on
+  binary, count and ordinal outcomes. When a condition has only the lowest or only the
+  highest value, for example no error at all, a coefficient of the model is infinite,
+  and its Wald test is not significant. With 7, 9 and 0 successes of 15 participants,
+  p was .766. These models get likelihood-ratio tests now, which give p < .001 in the
+  example. The text names the condition and gives the ratio as infinity or zero.
+  `$separation` holds the condition. **Re-run models with a condition that has 0% or
+  100% successes, only zero counts, or only the lowest or the highest rating.**
 - `reportArtCon()` and `reportArtConTable()` computed the rank-biserial
   correlation of within-subjects contrasts as if the samples were independent,
   which understated it (.23 instead of .79 in an example with 16 participants).
@@ -260,6 +268,8 @@ existing scripts. To reproduce the tests and numbers of 0.3.2 with
   freedom, as the omnibus test does. They used Kenward-Roger.
 - Contrasts of cumulative link models are labelled `"log odds (latent)"`, and the
   sentences give the odds ratio as well.
+- The subtitle of `plot_fit()` gives one degree of freedom for a chi-square test. It
+  was "chi-squared(2, Inf)".
 - `reportggstatsplot()`, `reportDunnTest()`, `reportDunnTestTable()`,
   `reportArtCon()` and `reportArtConTable()` print effect sizes with confidence
   intervals. One-sided intervals of 'statsExpressions' are recomputed as

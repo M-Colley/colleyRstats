@@ -147,15 +147,12 @@ main-effect slopes only, then intercepts only. It drops every slope when one
 variance component is degenerate, which inflates the type I error of the
 corresponding fixed effects (Barr et al., 2013).}
 
-\item{omnibus_test}{\code{"Wald"} (default) or \code{"LRT"}. For generalized
-linear mixed models (\code{glmer}) \code{"LRT"} gives Type III
-likelihood-ratio tests (\code{afex::mixed(..., method = "LRT")}, sum-to-zero
-contrasts); for cumulative link mixed models (\code{clmm}) Type II
-likelihood-ratio tests from refitted models (for each term, the model
-without the term and its higher-order terms against the model with it).
-Wald chi-square tests are liberal with few clusters (Bolker et al., 2009).
-The tests are labelled in the sentences and in \code{$methods}. Other
-engines are unaffected. LRT refits one model per term, which is slower.}
+\item{omnibus_test}{Test of the terms in a model of a binary, count or ordinal
+outcome: \code{"Wald"} (default) or \code{"LRT"}. \code{"LRT"} gives Type III
+likelihood-ratio tests, for which the model is refitted under the null
+hypothesis of each term. This takes longer. Wald chi-square tests of mixed
+models are liberal with few clusters (Bolker et al., 2009). The sentences and
+\code{$methods} name the test. The tests of other outcomes do not change.}
 
 \item{equivalence_bounds}{\code{NULL} (default) or equivalence bounds in raw
 units of the outcome: one positive number (symmetric, \eqn{\pm\Delta}) or
@@ -184,15 +181,18 @@ with model coercions and any incomplete-participant exclusions applied),
 (a data frame with one row per random-effects fit tried: \code{step},
 \code{formula}, \code{random}, \code{singular}, \code{converged};
 \code{NULL} for other routes), \code{singular} and
-\code{converged} (flags), \code{anova} (the omnibus table: term, df1, df2,
-statistic, stat_name, p), \code{emmeans} (a named list of the estimated
+\code{converged} (flags), \code{separation} (if a coefficient is infinite, the
+conditions with only one outcome value, see above; otherwise \code{NULL}),
+\code{anova} (the omnibus table: term, df1, df2,
+statistic, stat_name, p, method), \code{emmeans} (a named list of the estimated
 marginal means grids) and \code{contrasts} (a data frame with one row per
 comparison: \code{term}, \code{by}, \code{contrast}, \code{level1} and
 \code{level2} (the two levels compared, named as in the data),
 \code{estimate}, \code{scale}, \code{SE}, \code{df}, confidence limits,
 \code{statistic}, \code{p.value}, \code{adjust}, \code{ci_adjust} for
 \pkg{emmeans} contrasts and Welch t-tests, \code{r_rb}, \code{r_rb_low},
-\code{r_rb_high} for ART-C contrasts, \code{note} and \code{averaged}, see
+\code{r_rb_high} for ART-C contrasts, \code{test} (\code{"LRT"}) if
+likelihood-ratio tests replace Wald tests, \code{note} and \code{averaged}, see
 "Post-hoc contrasts"; or \code{NULL}), \code{equivalence} (a data frame with one
 row per equivalence test, or \code{NULL}), \code{proportional_odds} (for
 cumulative link models: \code{note}, the tables \code{nominal} and
@@ -293,12 +293,22 @@ estimate cell comparisons across between-subjects levels, and
 \pkg{ARTool} up to 0.11.2 returns invalid cell contrasts for it.
 }
 
-\section{Groups in which all values are equal}{
+\section{Conditions in which all values are equal}{
 
 Welch's test and the HC3 tests have a limit when the variance of one group goes
 to zero, e.g. because nobody made an error there. They are computed with a tiny
 variance in this group, and \code{$methods} says so. For two groups the result
 is the one of \code{\link[stats:t.test]{stats::t.test()}}. Every group needs at least two observations.
+
+In a model of a binary, count or ordinal outcome, a coefficient is infinite when a
+condition has only the lowest or only the highest value (separation). A Wald test
+is then not significant, however large the effect is (Hauck & Donner, 1977). All
+tests of such a model are likelihood-ratio tests, and \code{$methods} names the
+condition. An infinite ratio is \code{Inf} or 0 in \code{$contrasts} and has no
+confidence interval. With very few events, these tests are slightly liberal: in
+simulations with 12 observations per condition, the type I error was up to .08.
+There is no such test for a nominal outcome with a \code{cluster}. If a category
+never occurs in a condition, \code{$anova} is \code{NULL} and a warning says why.
 }
 
 \section{Nominal outcomes}{
@@ -332,6 +342,10 @@ maximal. \emph{Journal of Memory and Language, 68}(3), 255--278.
 
 Bates, D., Kliegl, R., Vasishth, S., & Baayen, H. (2015). Parsimonious mixed
 models. \doi{10.48550/arXiv.1506.04967}
+
+Hauck, W. W., & Donner, A. (1977). Wald's test as applied to hypotheses in logit
+analysis. \emph{Journal of the American Statistical Association, 72}(360a),
+851--853. \doi{10.1080/01621459.1977.10479969}
 
 Matuschek, H., Kliegl, R., Vasishth, S., Baayen, H., & Bates, D. (2017).
 Balancing Type I error and power in linear mixed models. \emph{Journal of

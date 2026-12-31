@@ -98,6 +98,9 @@ corrections under "Wrong or missing results" apply to every setting.
   the items have unequal variances: .87 instead of .81 in an example with raw TLX
   ratings. The estimates come from maximum likelihood (`stats::factanal()`). With no
   more complete responses than items, they come from minimum residuals ('psych').
+- `emit_overleaf()` writes full-width figures by default (`columns = 2`), because the
+  test results in the figures of the pipeline do not fit into one column. `columns = 1`
+  restores the old size.
 
 ## NEW FEATURES
 
@@ -376,8 +379,7 @@ corrections under "Wrong or missing results" apply to every setting.
 - `save_paper_figure()` cut the test results of the plot wrappers at one column without a
   word. It warns now and names the titles that do not fit. It also saves grid graphics,
   such as the result of `gridExtra::arrangeGrob()`, where it stopped and left a blank
-  file. **`emit_overleaf()` writes full-width figures by default (`columns = 2`)**,
-  because the figures of the pipeline do not fit into one column.
+  file.
 - Without `xtext` and `ytext`, the axis titles of `generateEffectPlot()` were "testxlab"
   and "testylab". They are the names of the columns now.
 - `generateEffectPlot(effectLegend = TRUE)` drew a black point over the colour of each

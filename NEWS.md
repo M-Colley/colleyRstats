@@ -123,8 +123,8 @@ corrections under "Wrong or missing results" apply to every setting.
   'emmeans' or 'TOSTER'. `$equivalence` holds the results, and every
   non-significant contrast gets a sentence.
 - `fit_recommended()` gains `omnibus_test = c("Wald", "LRT")`. `"LRT"` gives Type III
-  likelihood-ratio tests for all models of binary, count and ordinal outcomes. Wald
-  chi-square tests of mixed models are liberal with few clusters.
+  likelihood-ratio tests for all models of binary, count, ordinal and nominal outcomes.
+  Wald chi-square tests of mixed models are liberal with few clusters.
 - `fit_recommended()` checks the proportional-odds assumption of cumulative link
   models with `ordinal::nominal_test()` and `ordinal::scale_test()` on the
   fixed-effects model. The result is in `$methods` and `$proportional_odds`. The text
@@ -218,13 +218,21 @@ corrections under "Wrong or missing results" apply to every setting.
 - `fit_recommended()` tests the predictors of a nominal outcome. It used to return
   the fitted model without any test or sentence. Independent observations get
   likelihood-ratio tests, and the mixed model gets Wald tests.
-- The mixed model for a nominal outcome is fitted with 'mgcv' instead of 'mclogit'.
+- The mixed model for a nominal outcome is fitted with 'glmmTMB' instead of 'mclogit'.
   'mclogit' 0.9.15 did not reach the optimum for three or more categories and warned
   about "false convergence" for every model. With its numeric gradient, it reported
   no variation between participants in up to 28% of simulated data sets that had
-  such variation. The new model has a random intercept per participant for each
-  category, and its tests do not depend on the reference category. `$model` is a
-  'gam' object.
+  such variation. The new model is the equivalent Poisson model of the counts (Chen &
+  Kuo, 2001), and `$model` is this 'glmmTMB' object. Its tests do not depend on the
+  reference category.
+- The mixed model for a nominal outcome has random effects per participant and
+  condition when trials repeat. A test with random intercepts only was significant in
+  17% to 37% of simulated data sets without an effect. With the new random effects, it
+  is 0% to 6%. The model gets likelihood-ratio tests when a category never occurs in a
+  condition.
+- `reportCLMM()` reports odds ratios and labelled contrasts for models of
+  `ordinal::clmm2()`, as for those of `ordinal::clmm()`. It used to print the
+  coefficients with the names of the model matrix (`tempwarm`).
 - Unusual column names no longer change the results of `fit_recommended()`. With a
   numeric predictor such as `log(x)` or `cost $`, the main effect of the condition
   was tested where this predictor is zero (p = .481 instead of p < .001 in an

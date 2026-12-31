@@ -147,12 +147,13 @@ main-effect slopes only, then intercepts only. It drops every slope when one
 variance component is degenerate, which inflates the type I error of the
 corresponding fixed effects (Barr et al., 2013).}
 
-\item{omnibus_test}{Test of the terms in a model of a binary, count or ordinal
-outcome: \code{"Wald"} (default) or \code{"LRT"}. \code{"LRT"} gives Type III
-likelihood-ratio tests, for which the model is refitted under the null
+\item{omnibus_test}{Test of the terms in a model of a binary, count, ordinal or
+nominal outcome: \code{"Wald"} (default) or \code{"LRT"}. \code{"LRT"} gives Type
+III likelihood-ratio tests, for which the model is refitted under the null
 hypothesis of each term. This takes longer. Wald chi-square tests of mixed
 models are liberal with few clusters (Bolker et al., 2009). The sentences and
-\code{$methods} name the test. The tests of other outcomes do not change.}
+\code{$methods} name the test. The tests of continuous outcomes do not change, and
+a nominal outcome without a \code{cluster} always gets likelihood-ratio tests.}
 
 \item{equivalence_bounds}{\code{NULL} (default) or equivalence bounds in raw
 units of the outcome: one positive number (symmetric, \eqn{\pm\Delta}) or
@@ -182,8 +183,9 @@ with model coercions and any incomplete-participant exclusions applied),
 \code{formula}, \code{random}, \code{singular}, \code{converged};
 \code{NULL} for other routes), \code{singular} and
 \code{converged} (flags), \code{separation} (if a coefficient is infinite, the
-conditions with only one outcome value; an empty vector with the attribute
-\code{sd} if participants differ extremely, see above; otherwise \code{NULL}),
+conditions with only one outcome value or without a category of a nominal
+outcome; an empty vector with the attribute \code{why} if the standard errors
+are not valid for another reason; otherwise \code{NULL}),
 \code{anova} (the omnibus table: term, df1, df2,
 statistic, stat_name, p, method), \code{emmeans} (a named list of the estimated
 marginal means grids) and \code{contrasts} (a data frame with one row per
@@ -227,7 +229,7 @@ negative-binomial (\pkg{MASS}) and logistic GLMs, Type III factorial ANOVA
 (\pkg{afex}, or \pkg{car}), heteroscedasticity-robust (HC3) factorial ANOVA
 (\pkg{car}), the aligned rank transform (\pkg{ARTool}), rank-based repeated
 measures (\pkg{nparLD}), multinomial regression (\pkg{nnet}) and its mixed
-counterpart (\pkg{mgcv}), and the classical one-way ANOVA / Welch /
+counterpart (\pkg{glmmTMB}), and the classical one-way ANOVA / Welch /
 Kruskal-Wallis / Wilcoxon tests. Model packages live in \code{Suggests}: a
 branch you use needs its package installed, and says which one if it is
 not.
@@ -311,8 +313,8 @@ tests of such a model are likelihood-ratio tests, and \code{$methods} names the
 condition. An infinite ratio is \code{Inf} or 0 in \code{$contrasts} and has no
 confidence interval. With very few events, these tests are slightly liberal: in
 simulations with 12 observations per condition, the type I error was up to .08.
-There is no such test for a nominal outcome with a \code{cluster}. If a category
-never occurs in a condition, \code{$anova} is \code{NULL} and a warning says why.
+The same happens in a model of a nominal outcome with a \code{cluster} when a category
+never occurs in a condition.
 }
 
 \section{Participants who differ extremely}{
@@ -329,10 +331,18 @@ says so.
 
 A multinomial model compares each category with a reference category, and the
 test of a predictor covers all of these comparisons. Independent observations
-get Type III likelihood-ratio tests (\code{car::Anova()}). The mixed model
-(\code{mgcv::gam()}, REML) has an independent random intercept per cluster for each
-category and no random slopes. It gets Type III Wald tests, which do not depend on
-the choice of the reference category. Pairwise contrasts are not computed.
+get Type III likelihood-ratio tests (\code{car::Anova()}). An outcome with two
+categories is binary.
+
+The mixed model has independent random effects for each category: an intercept per
+cluster and, when trials repeat, one per cluster and condition, e.g.
+\code{(1 | id) + (1 | id:cond)}. A numeric predictor gets an uncorrelated random slope.
+\code{glmmTMB::glmmTMB()} fits it with REML as the equivalent Poisson model of the
+number of rows with each category (Chen & Kuo, 2001), and \code{$model} is this Poisson
+model. Its tests are the Type III Wald tests of the interactions with the outcome. They
+do not depend on the choice of the reference category. Likelihood-ratio tests
+(\code{omnibus_test = "LRT"}) use maximum likelihood. Pairwise contrasts are not
+computed.
 }
 
 \examples{
@@ -356,6 +366,10 @@ maximal. \emph{Journal of Memory and Language, 68}(3), 255--278.
 
 Bates, D., Kliegl, R., Vasishth, S., & Baayen, H. (2015). Parsimonious mixed
 models. \doi{10.48550/arXiv.1506.04967}
+
+Chen, Z., & Kuo, L. (2001). A note on the estimation of the multinomial logit model
+with random effects. \emph{The American Statistician, 55}(2), 89--95.
+\doi{10.1198/000313001750358545}
 
 Hauck, W. W., & Donner, A. (1977). Wald's test as applied to hypotheses in logit
 analysis. \emph{Journal of the American Statistical Association, 72}(360a),

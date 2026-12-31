@@ -220,9 +220,30 @@
 }
 
 
+# Internal: a figure with the test `st` in its subtitle. 'ggstatsplot' keeps the test in the
+# environment of the plot, where extract_stats() finds it.
+.replace_test <- function(p, st, ...) {
+  st$expression <- NULL
+  st <- statsExpressions::add_expression_col(st, n = st$n.obs, ...)
+  assign("subtitle_df", st, envir = p$plot_env)
+  p + ggplot2::labs(subtitle = st$expression[[1L]])
+}
+
+
+# Internal: a between-subjects figure whose Welch ANOVA has omega squared and its interval from
+# the number of observations, as in the text (see .omega2()).
+.correct_omega2 <- function(p) {
+  st <- ggstatsplot::extract_stats(p)$subtitle_data
+  lim <- .omega2_ci(st$statistic, st$df, st$df.error, st$conf.level, st$n.obs)
+  st$estimate <- .omega2(st$statistic, st$df, st$n.obs)
+  st$conf.low <- lim[[1L]]
+  st$conf.high <- lim[[2L]]
+  .replace_test(p, st, digits.df.error = 2L)
+}
+
+
 # Internal: a within-subjects figure whose ANOVA has the Greenhouse-Geisser correction, which
-# 'afex' can leave out (see .gg_table()). 'ggstatsplot' keeps the test in the environment of the
-# plot, where extract_stats() finds it.
+# 'afex' can leave out (see .gg_table()).
 .add_gg_correction <- function(p, test) {
   nm <- test$frame$names
   d <- test$frame$data
@@ -237,14 +258,11 @@
   st$df.error <- df * (nrow(wide) - 1L)
   st$meansq <- st$sum.squares.error / st$df.error
   st$p.value <- stats::pf(st$statistic, st$df, st$df.error, lower.tail = FALSE)
-  st$expression <- NULL
-  st <- statsExpressions::add_expression_col(st, paired = TRUE, n = st$n.obs, digits.df = 2L)
-  assign("subtitle_df", st, envir = p$plot_env)
   message(
     "'afex' leaves out the Greenhouse-Geisser correction for these data (too few participants, or ",
     "conditions with equal values). The test in the figure has it."
   )
-  p + ggplot2::labs(subtitle = st$expression[[1L]])
+  .replace_test(p, st, paired = TRUE, digits.df = 2L)
 }
 
 
@@ -282,14 +300,15 @@
     ),
     .plot_type_args(plotType)
   )
+  anova <- test$defined && test$type == "parametric" && nlevels(test$frame$data[[nm[["x"]]]]) > 2L
   plot <- if (design == "within") {
     # Pair by participant, never by row order (see .require_subject()).
     args$subject.id <- nm[["subject"]]
     p <- rlang::exec(ggstatsplot::ggwithinstats, !!!args)
-    anova <- test$defined && test$type == "parametric" && nlevels(test$frame$data[[nm[["x"]]]]) > 2L
     if (anova) .add_gg_correction(p, test) else p
   } else {
-    rlang::exec(ggstatsplot::ggbetweenstats, !!!args)
+    p <- rlang::exec(ggstatsplot::ggbetweenstats, !!!args)
+    if (anova) .correct_omega2(p) else p
   }
   # These layers were created by this wrapper. Mark their size as relative to
   # the figure base so save_paper_figure() can resize them along with the theme.
@@ -1481,7 +1500,8 @@ ggwithinstatsWithPriorNormalityCheck <- function(data, x, y, ylab, xlabels = NUL
 #' (`selection = "prespecified"`) the figure shows Welch's t-test (two groups)
 #' or Welch's one-way ANOVA with Games-Howell post-hoc tests, and labels the
 #' means; none of these assume equal variances, which is why no Levene test is
-#' run. With `selection = "pretest"` a group-wise normality check
+#' run. Omega squared of Welch's ANOVA has the value of [reportggstatsplot()],
+#' which is smaller than the one of 'ggstatsplot'. With `selection = "pretest"` a group-wise normality check
 #' ([check_normality_by_group()]) decides: if it passes, the same tests are
 #' used, otherwise a Wilcoxon rank-sum (Mann-Whitney) or Kruskal-Wallis test
 #' with Dunn post-hoc tests, and the medians are labelled. The Games-Howell test

@@ -580,6 +580,15 @@ test_that("omega squared of Welch's ANOVA uses the number of observations", {
   p <- suppressWarnings(ggstatsplot::ggbetweenstats(d, g, y, pairwise.display = "none"))
   expect_message(txt <- reportggstatsplot(p, "g", "y"), "The figure shows omega squared = .* too large")
   expect_match(txt, paste0("$\\omega^{2}$ = ", clause[2], ", 95\\% CI: [", clause[3], ", ", clause[4], "]"), fixed = TRUE)
+
+  # The figures of this package show the value of the text.
+  own <- ggbetweenstatsWithPriorNormalityCheck(d, "g", "y", "Y", showPairwiseComp = FALSE)
+  expect_no_message(own_txt <- reportggstatsplot(own, "g", "y"), message = "too large")
+  expect_identical(own_txt, txt)
+  st <- ggstatsplot::extract_stats(own)$subtitle_data
+  expect_equal(c(st$estimate, st$conf.low, st$conf.high), as.numeric(clause[2:4]), tolerance = 0.03)
+  shown <- paste(deparse(ggplot2::get_labs(own)$subtitle), collapse = " ")
+  for (value in paste0("0", clause[2:4])) expect_match(shown, value, fixed = TRUE)
 })
 
 

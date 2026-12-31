@@ -961,11 +961,12 @@ reportMeanAndSD <- function(data, iv = "testiv", dv = "testdv", sink_to = NULL, 
 #' one-sided lower bound is printed and labelled as such. The interval of omega
 #' squared is wider than the one of [effectsize::F_to_omega2()], which covers the
 #' true value less often than its confidence level says. For Welch's ANOVA, omega
-#' squared is computed from the number of observations. The value in the figure is
-#' too large, because [effectsize::F_to_omega2()] uses the degrees of freedom of
-#' Welch's test instead. A message names both values. Bootstrap intervals
-#' (rank-based tests) are not seeded:
-#' call `set.seed()` (or fix the seed when making the plot) for reproducibility.
+#' squared is computed from the number of observations. The value in a figure of
+#' 'ggstatsplot' is too large, because [effectsize::F_to_omega2()] uses the
+#' degrees of freedom of Welch's test instead. A message names both values. The
+#' plot functions of this package show the correct value. Bootstrap intervals
+#' (rank-based tests) are not seeded: call `set.seed()` (or fix the seed when
+#' making the plot) for reproducibility.
 #'
 #' @param p the object returned by ggwithinstats or ggbetweenstats
 #' @param iv the independent variable

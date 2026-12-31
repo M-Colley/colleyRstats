@@ -288,7 +288,8 @@ the p-value and of the confidence interval; \pkg{emmeans} cannot invert
 step-down adjustments such as Holm into intervals and Bonferroni-adjusts
 those intervals. ART-C contrasts are differences in aligned ranks, so their
 sentences give the t test and a rank-biserial correlation with a two-sided
-95\% CI on the raw outcome instead of the estimate. When the omnibus ART
+95\% CI on the raw outcome instead of the estimate. A correlation of 1 or -1
+has no interval. When the omnibus ART
 uses \code{Error()} strata, main-effect ART-C contrasts use those strata
 (each within effect against its own error term), and simple effects come
 from the random-intercept ART model: ART-C on the strata model cannot

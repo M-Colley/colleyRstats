@@ -142,6 +142,12 @@ test_that("B2: one-sided statsExpressions intervals are never printed as two-sid
   expect_match(ci("Epsilon2 (rank)", 0.15, 0.05, 1), "one-sided", fixed = TRUE)
   # a genuine two-sided interval passes through
   expect_equal(ci("r (rank biserial)", -0.18, -0.5, 0.18), ", 95\\% CI: [-.50, .18]")
+  # Fisher's transformation has no value at 1, where effectsize returns [1, 1].
+  expect_equal(ci("r (rank biserial)", -1, -1, -1), "")
+  all_agree <- data.frame(id = rep(1:6, 2), cond = rep(c("A", "B"), each = 6), y = c(1:6, 2:7 + (1:6) / 10))
+  es <- .art_con_effect_size(all_agree, "cond", "y", "A", "B", paired = TRUE, id = "id")
+  expect_equal(es$r, 1)
+  expect_true(is.na(es$low) && is.na(es$high))
   expect_equal(ci("Hedges' g", 0.3, -0.2, 0.8), ", 95\\% CI: [-0.20, 0.80]")
 })
 

@@ -1126,6 +1126,12 @@ test_that("a model with interactions needs observations in every cell", {
   expect_false(anyNA(additive$anova$p))
   d$y[d$a == "a3" & d[["b b"]] == "b1"] <- NA
   expect_error(fit(), "(and in 1 other combination)", fixed = TRUE)
+  # The aligned rank transform has no model without interactions.
+  d$y <- stats::rexp(48)^2 * (1 + (d$a == "a2"))
+  d$y[1:8] <- NA
+  skip_if_not_installed("ARTool")
+  expect_identical(recommend_test(d, "y", c("a", "b b"), selection = "pretest")$model_function, "ARTool::art")
+  expect_error(fit(selection = "pretest"), "`interaction = FALSE` with `selection = \"prespecified\"`", fixed = TRUE)
   # A numeric predictor has no cells, and an unused level is none of them.
   d <- data.frame(g = factor(rep(c("u", "v"), 15), levels = c("u", "v", "w")), h = rep(c("p", "q", "q"), 10), x = 1:30, y = stats::rnorm(30))
   expect_no_error(colleyRstats:::.check_cells(d, c("g", "h")))
@@ -1433,11 +1439,30 @@ test_that("CLMM fits check the proportional-odds assumption (C12)", {
   v$rating <- ordered(pmin(5, pmax(1, round(3 + c(A = 0, B = 0, C = 0)[as.character(v$cond)] +
     stats::rnorm(n) * c(A = 0.3, B = 1.5, C = 4)[as.character(v$cond)] + rep(stats::rnorm(40, sd = .3), 3)))))
   po <- colleyRstats:::.po_check(v, "rating", "cond", TRUE)
-  skip_if(is.null(po))
-  if (po$violated) {
-    expect_match(po$note, "partial proportional-odds", fixed = TRUE)
-    expect_match(po$note, "nparLD", fixed = TRUE)
-  }
+  expect_true(po$violated)
+  expect_match(po$note, "There was evidence of scale effects for `cond` (p < .001).", fixed = TRUE)
+  expect_match(po$note, "`ordinal::clm\\(\\)` with .*`scale = ~ cond`")
+  # 'ordinal' stops for such a name in the formula of nominal or scale effects.
+  names(v)[2] <- "my cond"
+  po2 <- colleyRstats:::.po_check(v, "rating", "my cond", TRUE, cluster = "id")
+  expect_equal(po2$scale, po$scale, ignore_attr = TRUE)
+  expect_match(po2$note, "`ordinal::clmm2\\(\\)` with .*`scale = ~ `my cond``\\) or a rank-based analysis \\(nparLD\\)")
+})
+
+test_that("the text says which tests of proportional odds could not be computed", {
+  skip_if_not_installed("ordinal")
+  # Nobody rated `voice` with 1 or 3.
+  d <- data.frame(
+    ui = rep(c("menu", "voice"), each = 10),
+    rating = c(1, 1, 2, 3, 4, 4, 4, 5, 5, 5, 2, 4, 4, 4, 4, 4, 5, 5, 5, 5)
+  )
+  f <- suppressWarnings(fit_recommended(d, "rating", "ui", outcome_type = "ordinal", verbose = FALSE))
+  expect_identical(f$proportional_odds$violated, NA)
+  expect_match(f$methods, paste0(
+    "The test of non-proportional odds could not be computed for `ui`, because not every category of ",
+    "`rating` occurs in every condition. The test of scale effects was not significant for `ui` (p = .206)."
+  ), fixed = TRUE)
+  expect_no_match(f$methods, "p = NA", fixed = TRUE)
 })
 
 

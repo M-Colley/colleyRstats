@@ -192,7 +192,13 @@ comparison: \code{term}, \code{by}, \code{contrast}, \code{level1} and
 \code{estimate}, \code{scale}, \code{SE}, \code{df}, confidence limits,
 \code{statistic}, \code{p.value}, \code{adjust}, \code{ci_adjust} for
 \pkg{emmeans} contrasts and Welch t-tests, \code{r_rb}, \code{r_rb_low},
-\code{r_rb_high} for ART-C contrasts; or \code{NULL}), \code{methods} (plain
+\code{r_rb_high} for ART-C contrasts, \code{note} and \code{averaged}, see
+"Post-hoc contrasts"; or \code{NULL}), \code{equivalence} (a data frame with one
+row per equivalence test, or \code{NULL}), \code{proportional_odds} (for
+cumulative link models: \code{note}, the tables \code{nominal} and
+\code{scale}, and \code{violated}, which is \code{NA} when no test was significant
+and at least one could not be computed), \code{warnings} (those of the fitting
+functions), \code{methods} (plain
 text), \code{methods_tex} (LaTeX-escaped), \code{text} (result sentences,
 LaTeX), and \code{sentences} (\code{methods_tex} and \code{text}, in
 manuscript order -- what \code{sink_to} writes). A \code{print} method
@@ -258,6 +264,12 @@ its marginal means (averaged over the other factors), adjusted with
 \code{adjust} within that family. Simple effects -- one factor compared
 within each level of the others -- are added only for interactions that
 are in the model and significant in the Type III omnibus test.
+
+A comparison that averages over a variable with which the factor interacts
+significantly describes no existing condition. If there are simple effects with
+more variables held constant, \code{$contrasts$note} flags the comparison and it
+is not written out. Otherwise the sentence names what it averages over, e.g.
+"(at b = b1, averaged over c)". Numeric predictors are held at their mean.
 
 Welch's ANOVA is followed up with pairwise Welch t-tests
 (\code{stats::t.test()}), which do not assume equal variances either, and

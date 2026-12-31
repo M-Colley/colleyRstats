@@ -2593,6 +2593,11 @@
 #' condition. An infinite ratio is \code{Inf} or 0 in \code{$contrasts} and has no
 #' confidence interval. With very few events, these tests are slightly liberal: in
 #' simulations with 12 observations per condition, the type I error was up to .08.
+#' In a model with interactions, a main effect is an average over all conditions. When
+#' all levels of the factor have the same single value in one condition, their
+#' difference is not defined there, so this main effect has no test (\code{NA}), and a
+#' warning says so. Use \code{interaction = FALSE} or leave this condition out. The
+#' interaction is tested with the other conditions and has fewer degrees of freedom.
 #' The same happens in a model of a nominal outcome with a \code{cluster} when a category
 #' never occurs in a condition.
 #'
@@ -3015,8 +3020,11 @@ fit_recommended <- function(data, outcome, predictors = NULL, cluster = NULL,
   }
 
   # A result that could not be computed is a warning whatever `verbose` says,
-  # and is kept in $warnings.
-  record <- function(w) fit$warnings <<- c(fit$warnings, conditionMessage(w))
+  # and is kept in $warnings. The omnibus test and a comparison can have the same reason.
+  record <- function(w) {
+    if (conditionMessage(w) %in% fit$warnings) invokeRestart("muffleWarning")
+    fit$warnings <<- c(fit$warnings, conditionMessage(w))
+  }
 
   # Type III omnibus tests: from the fitted ANOVA table where the engine has
   # one, otherwise computed from the model.

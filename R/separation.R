@@ -543,7 +543,10 @@
 # coefficient, as emmeans gives them. A null model has the columns of X %*% N in place
 # of the design matrix X, where N spans the coefficients that fulfil the constraints.
 # Conditions with one outcome value whose coefficient is infinite under the null
-# hypothesis, too, are left out.
+# hypothesis, too, are left out. They have no information on it, so the degrees of freedom
+# are the constraints on the other rows. Without such a constraint, there is no test: when
+# nobody succeeds in condition c, the effect of `h` in c is a difference of two infinite
+# values, and so is its average over all conditions.
 .lrt <- function(model, hypotheses, limit = .limit_model(model)) {
   if (is.null(.ml_function(model)) || !is.finite(limit$loglik)) {
     stop("likelihood-ratio tests need a maximum likelihood fit of `glm()`, `glm.nb()`, `glmer()`, ",
@@ -557,17 +560,28 @@
     L <- .hypothesis(L, X)
     q <- qr(t(L))
     N <- qr.Q(q, complete = TRUE)[, -seq_len(q$rank), drop = FALSE]
-    keep <- setdiff(seq_len(nrow(X)), unlist(limit$rows[.can_cancel(L %*% limit$D)]))
+    cells <- limit$rows[.can_cancel(L %*% limit$D)]
+    keep <- setdiff(seq_len(nrow(X)), unlist(cells))
     W <- X %*% N
-    chisq <- if (rank(W[keep, , drop = FALSE]) == rank(X[keep, , drop = FALSE])) {
-      0 # The remaining rows say nothing about the hypothesis.
-    } else {
+    df <- rank(X[keep, , drop = FALSE]) - rank(W[keep, , drop = FALSE])
+    constant <- X[unlist(cells), , drop = FALSE]
+    chisq <- if (df > 0L) {
       tryCatch(max(0, 2 * (limit$loglik - .refit(model, W, keep)$loglik)), error = function(e) {
         .result_warning("A likelihood-ratio test could not be computed: ", conditionMessage(e))
         NA_real_
       })
+    } else if (rank(rbind(constant, L)) == rank(constant)) {
+      0 # It compares only conditions with the same single value.
+    } else {
+      .result_warning(
+        "All values are equal with ", paste(names(cells), collapse = ", and also with "), ". An effect that is ",
+        "averaged over these and other conditions is not defined, so it has no test. Leave out the interaction ",
+        "(`interaction = FALSE`) or these conditions."
+      )
+      NA_real_
     }
-    data.frame(chisq = chisq, df = q$rank, p = stats::pchisq(chisq, q$rank, lower.tail = FALSE))
+    if (df == 0L) df <- q$rank
+    data.frame(chisq = chisq, df = df, p = stats::pchisq(chisq, df, lower.tail = FALSE))
   }))
 }
 

@@ -2189,7 +2189,7 @@ print.colley_recommendation <- function(x, ...) {
         "\\F{", if (gg) sprintf("%.2f", r$df1) else .fmt_df(r$df1), "}{",
         if (gg) sprintf("%.2f", r$df2) else .fmt_df(r$df2), "}{", .fmt_num(r$statistic), "}"
       )
-    } else {
+    } else if (!is.na(r$statistic)) {
       paste0("$\\chi^2(", .fmt_df(r$df1), ") = ", .fmt_num(r$statistic), "$")
     }
     p_na <- is.na(r$p)
@@ -2202,7 +2202,7 @@ print.colley_recommendation <- function(x, ...) {
       "was not significant"
     }
     paste0(
-      "The ", what, " of ", name, " on ", dv_tex, " ", verdict, " (", stat, ", ", p_macro,
+      "The ", what, " of ", name, " on ", dv_tex, " ", verdict, " (", paste(c(stat, p_macro), collapse = ", "),
       if (gg) paste0(", $\\varepsilon_{\\mathrm{GG}}$ = ", .fmt_bounded(r$epsilon)) else "",
       .omnibus_effect_size(r), ")."
     )

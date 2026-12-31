@@ -98,6 +98,29 @@ test_that("one empty cell of events in a factorial design is found", {
 })
 
 
+test_that("an effect that is averaged over a condition without events has no test", {
+  skip_if_not_installed("emmeans")
+  # 4 and 15 successes of 20 for p and q in a and b, and none in c
+  d <- expand.grid(r = 1:20, g = c("a", "b", "c"), h = c("p", "q"))
+  d$y <- as.integer(d$r <= ifelse(d$h == "p", 4, 15) & d$g != "c")
+  d$y[d$g == "b" & d$r == 5] <- 1
+  warnings <- testthat::capture_warnings(f <- fit_recommended(d, "y", c("g", "h"), outcome_type = "binary", verbose = FALSE))
+  expect_length(warnings, 1L)
+  expect_match(warnings, "All values are equal with `g` = c and `h` = p, and also with `g` = c and `h` = q. An effect", fixed = TRUE)
+  expect_identical(f$warnings, warnings)
+  expect_identical(is.na(f$anova$p), c(FALSE, TRUE, FALSE))
+  expect_match(f$text, "The main effect of \\textit{h} on y could not be assessed ($p$ = NA).", fixed = TRUE, all = FALSE)
+  expect_identical(is.na(f$contrasts$p.value), f$contrasts$term == "h")
+  # The interaction and the additive model have the tests of the other conditions.
+  rest <- droplevels(d[d$g != "c", ])
+  fit <- function(formula) stats::glm(formula, stats::binomial(), rest)
+  expect_equal(f$anova$statistic[3], lr(fit(y ~ g + h), fit(y ~ g * h)), tolerance = 1e-6)
+  expect_equal(f$anova$df1, c(2, 1, 1))
+  f <- fit_recommended(d, "y", c("g", "h"), outcome_type = "binary", interaction = FALSE, verbose = FALSE)
+  expect_equal(f$anova$statistic[2], lr(fit(y ~ g), fit(y ~ g + h)), tolerance = 1e-6)
+})
+
+
 test_that("all models of counts, ratings and binary outcomes handle such conditions", {
   skip_on_cran() # slow
   for (p in c("lme4", "glmmTMB", "ordinal", "MASS", "emmeans")) skip_if_not_installed(p)

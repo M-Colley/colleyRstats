@@ -311,9 +311,24 @@
 
 
 # Internal: above 30, the outcome hardly varies within participants, and no test of the
-# model is valid. The value is a warning, or NULL.
+# model is valid. With correlated slopes, the limit is lower, see .re_sds(). The value is a
+# warning, or NULL.
 .extreme_sd_text <- function(model, info = .mixed_model_info(model)) {
-  sd <- if (info$link %in% c("logit", "probit", "cloglog", "loglog", "cauchit")) .intercept_sd(model) else 0
+  if (!info$link %in% c("logit", "probit", "cloglog", "loglog", "cauchit")) {
+    return(NULL)
+  }
+  if (any(lengths(.re_covariances(model)) > 1L)) {
+    # The SD of the sum. That of the intercepts depends on where the slopes are zero.
+    sd <- tryCatch(sqrt(insight::get_variance_random(model, tolerance = 0)), error = function(e) 0)
+    return(if (isTRUE(sd > .re_extreme_sd)) {
+      paste0(
+        "The random effects of this model have SD = ", .fmt_num(sd, 0), " on the scale of the linear predictor. With ",
+        "such a large SD and correlated random slopes, the p-values can be far too small. Fit uncorrelated components ",
+        "instead, for example `(1 | id) + (1 | id:condition)`."
+      )
+    })
+  }
+  sd <- .intercept_sd(model)
   if (sd > 30) {
     paste0(
       "The random intercepts of `", names(sd), "` have SD = ", .fmt_num(sd, 0), ", so the outcome hardly varies within `",

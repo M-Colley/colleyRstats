@@ -68,6 +68,15 @@ corrections under "Wrong or missing results" apply to every setting.
   binomial, 16 participants, 4 levels) of 400 data sets. The new rule gives 7.7%
   and 10.7%. **Re-run mixed models whose random slopes were dropped.**
   `re_reduction = "legacy"` restores the old rule.
+- `fit_recommended()` also replaces correlated random slopes of a binary, count or
+  ordinal model by uncorrelated components when the random effects have a standard
+  deviation above 5. Such a model can have p-values that are far too small. In an
+  example with 15 and 13 successes in 40 trials, the odds ratio was 9260, p = .002. It is
+  1.76 now, p = .92. In simulated data with 2 or 3 trials per condition, large differences
+  between participants and no effect, 16% of the tests with correlated slopes were
+  significant, and 5% of those with uncorrelated components. `reportGLMM()` and
+  `reportCLMM()` warn about such a model. **Re-run binary mixed models with random
+  slopes.**
 - Mixed, ordinal and multinomial models of `fit_recommended()` get numeric
   predictors as `scale(x)`. The unit of a predictor used to decide whether such a
   model converged, which random slopes it kept and how large p was. In an example

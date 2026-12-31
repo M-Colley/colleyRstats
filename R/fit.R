@@ -244,20 +244,32 @@
 }
 
 
-# Internal: the smallest standard deviation among the random effects, relative to
-# the residual one. The stepwise reduction calls a fit singular when it is below
-# 1%. For correlated random slopes it is the smallest principal component of their
-# contribution to the fitted values. That does not depend on the coding of a factor
-# or the unit of a numeric predictor, whereas lme4::isSingular() compares single
-# elements of theta, so that the order of the factor levels could decide which model
-# was reported.
+# Internal: the smallest standard deviation among the random effects and that of
+# their sum, relative to the residual one. The stepwise reduction calls a fit singular
+# when the smallest one is below 1%. For correlated random slopes it is the smallest
+# principal component of their contribution to the fitted values. That does not depend
+# on the coding of a factor or the unit of a numeric predictor, whereas
+# lme4::isSingular() compares single elements of theta, so that the order of the
+# factor levels could decide which model was reported.
 # A model for ratings, counts or yes/no answers has no residual variance: its
 # standard deviations are in the unit of the linear predictor.
+#
+# The likelihood of such a model is approximated. With few trials per condition and
+# correlated slopes, the approximation can lead to a huge standard deviation and to
+# standard errors that are far too small. Significant tests in simulated yes/no data
+# without an effect (461 data sets with 2 or 3 trials and large differences between
+# participants), by the standard deviation of the sum:
+#                           up to 5   5 to 8   8 to 10   above 10
+#   correlated slopes          5%       22%       30%        35%
+#   uncorrelated components    5%        6%        3%         7%
+# Correlated slopes with a standard deviation above 5 therefore count as singular.
 .re_singular_tol <- 0.01
-.re_smallest_sd <- function(m, terms, data) {
+.re_extreme_sd <- 5
+.re_sds <- function(m, terms, data) {
   v <- .re_covariances(m)
   if (length(v) > 1L || length(v[[1L]]) == 1L) {
-    return(min(sqrt(vapply(v, `[[`, numeric(1), 1L))))
+    variances <- vapply(v, `[[`, numeric(1), 1L)
+    return(c(smallest = sqrt(min(variances)), sum = sqrt(sum(variances))))
   }
   # The design matrix of the fit: clmm() ignores contrasts that are stored in the
   # data, the other functions use them.
@@ -270,7 +282,8 @@
   x <- stats::model.matrix(f, frame)
   e <- eigen(v[[1L]], symmetric = TRUE)
   root <- e$vectors %*% diag(sqrt(pmax(e$values, 0)))
-  min(svd(x[, rownames(v[[1L]]), drop = FALSE] %*% root, 0L, 0L)$d) / sqrt(nrow(x))
+  sds <- svd(x[, rownames(v[[1L]]), drop = FALSE] %*% root, 0L, 0L)$d / sqrt(nrow(x))
+  c(smallest = min(sds), sum = sqrt(sum(sds^2)))
 }
 
 
@@ -435,8 +448,10 @@
     res$control <- control
     res$converged <- !any(grepl(.conv_pattern, res$warnings, ignore.case = TRUE)) &&
       .has_standard_errors(res$model)
-    res$smallest <- .re_smallest_sd(res$model, re$full, data)
+    sds <- .re_sds(res$model, re$full, data)
+    res$smallest <- sds[["smallest"]]
     res$singular <- res$smallest < .re_singular_tol
+    res$extreme <- !inherits(res$model, "lmerMod") && sds[["sum"]] > .re_extreme_sd
     res$loglik <- as.numeric(stats::logLik(res$model))
     res
   }
@@ -467,7 +482,8 @@
     # A condition with one outcome value has no information on its own slope.
     separation <- if (correlated && is.null(res$error)) .separation(res$model)
     res$unidentified <- !is.null(separation) && is.null(attr(separation, "why"))
-    if (res$unidentified) res$singular <- TRUE
+    res$extreme <- correlated && isTRUE(res$extreme)
+    if (res$unidentified || res$extreme) res$singular <- TRUE
     res$random <- random
     res$slopes <- kept
     res$fun <- fun_chr
@@ -519,6 +535,8 @@
     "not estimable"
   } else if (first$unidentified) {
     "not identified (a condition has only one outcome value)"
+  } else if (first$extreme) {
+    paste("not reliable (correlated slopes with a standard deviation above", .re_extreme_sd, "on the scale of the linear predictor)")
   } else if (!isTRUE(first$converged)) {
     "not converged"
   } else {
@@ -686,7 +704,7 @@
     if (residual) {
       paste0(100 * .re_singular_tol, "% of the residual one")
     } else {
-      paste0(.fmt_num(.re_singular_tol), " on the scale of the linear predictor")
+      paste0(.fmt_num(.re_singular_tol), " on the scale of the linear predictor, or correlated slopes with one above ", .re_extreme_sd)
     },
     if (separated) ", or correlated slopes that include a condition with only one outcome value",
     "): ",
@@ -2652,6 +2670,12 @@
 #' p-values of all logistic and ordinal mixed models can be far too small, and a warning
 #' says so.
 #'
+#' With few trials per condition, a model with correlated random slopes can have a huge SD
+#' and p-values that are far too small. Above 5, uncorrelated components replace the
+#' slopes, e.g. \code{(1 | id) + (1 | id:cond)}. In simulated yes/no data with 2 or 3 trials,
+#' large differences between participants and no effect, 16% of the tests with correlated
+#' slopes were significant, and 5% of those with uncorrelated components.
+#'
 #' @section Nominal outcomes:
 #' A multinomial model compares each category with a reference category, and the
 #' test of a predictor covers all of these comparisons. Independent observations
@@ -2777,7 +2801,10 @@
 #'   generalized or cumulative link model. For correlated slopes this is the
 #'   smallest principal component of their contribution to the linear predictor,
 #'   which depends neither on the order of the factor levels nor on the unit of a
-#'   numeric predictor. \code{"legacy"} is the 0.3.2 rule: full structure,
+#'   numeric predictor. In a generalized or cumulative link model, correlated slopes
+#'   whose random effects have a standard deviation above 5 count as singular, too,
+#'   see "Participants who differ extremely".
+#'   \code{"legacy"} is the 0.3.2 rule: full structure,
 #'   main-effect slopes only, then intercepts only. It drops every slope when one
 #'   variance component is degenerate, which inflates the type I error of the
 #'   corresponding fixed effects (Barr et al., 2013).

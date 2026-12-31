@@ -1991,6 +1991,24 @@ test_that("a singular generalized mixed model is reduced to uncorrelated compone
 })
 
 
+test_that("correlated slopes with an extreme SD are replaced by uncorrelated components", {
+  skip_on_cran() # slow
+  skip_if_not_installed("lme4")
+  # 15 and 13 successes in 40 trials (signed-rank test: p = .71). With (1 + ui | id), the
+  # slopes had an SD of 26 and the odds ratio was 9260, p = .002.
+  hits <- as.integer(strsplit("1220020100210120100022000022000000220001", "")[[1]])
+  d <- expand.grid(trial = 1:2, id = factor(1:20), ui = c("a", "b"))
+  d$hit <- as.integer(d$trial <= rep(hits, each = 2))
+  fit <- suppressWarnings(fit_recommended(d, "hit", "ui", cluster = "id", verbose = FALSE))
+  expect_identical(fit$random_effects_steps$random, c("(1 + ui | id)", "(1 | id) + (1 | id:ui)"))
+  expect_gt(fit$anova$p, 0.5)
+  expect_match(fit$methods, "but the fit was not reliable (correlated slopes with a standard deviation above 5", fixed = TRUE)
+  expect_match(fit$methods, "or correlated slopes with one above 5): full model, `(1 + ui | id)` was singular;", fixed = TRUE)
+
+  m <- suppressMessages(lme4::glmer(hit ~ ui + (1 + ui | id), d, stats::binomial))
+  expect_warning(suppressMessages(reportGLMM(m, dv = "hit")), "correlated random slopes, the p-values can be far too small", fixed = TRUE)
+})
+
 test_that("ordinal and negative-binomial models keep the variation between conditions", {
   skip_on_cran() # slow
   skip_if_not_installed("lme4")

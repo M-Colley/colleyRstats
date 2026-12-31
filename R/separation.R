@@ -38,7 +38,7 @@
 # coefficients describe the number of rows.
 .separation <- function(model, info = .mixed_model_info(model), response = NULL) {
   if (!info$link %in% c("logit", "probit", "cloglog", "loglog", "cauchit", "log") ||
-      !grepl("^(quasi|beta)?binomial|^(quasi)?poisson|^negative binomial|^nbinom|^(gen|com)pois|^tweedie|^cumulative", info$family)) {
+      !grepl("^(quasi|beta)?binomial|^(quasi|truncated_)?poisson|^negative binomial|^(truncated_)?(nbinom|genpois|compois)|^tweedie|^cumulative", info$family)) {
     return(NULL)
   }
   tryCatch({
@@ -91,10 +91,15 @@
 
 # Internal: the conditions of a model in which the outcome has only its lowest or only
 # its highest value: the `rows` of the model frame for each of them, and the direction `D`
-# in which the coefficients grow (one column per condition). For counts, only zero is such
-# a value. A condition without a coefficient of its own is left out.
+# in which the coefficients grow (one column per condition). For counts, only the lowest
+# value is such a value. A condition without a coefficient of its own is left out.
 .constant_conditions <- function(model) {
   info <- .mixed_model_info(model)
+  truncated <- startsWith(info$family, "truncated")
+  # A hurdle model has another part for the zeros, so no row has the probability one.
+  if (truncated && !identical(deparse(model$modelInfo$allForm$ziformula), "~0")) {
+    return(NULL)
+  }
   mf <- .model_frame(model)
   y <- mf[[1L]]
   if (is.matrix(y)) {
@@ -103,7 +108,7 @@
   } else {
     # The first level of a factor is the failure in a binomial model.
     if (is.factor(y)) y <- if (info$is_cumulative) as.integer(droplevels(y)) - 1L else y != levels(y)[[1L]]
-    low <- y == 0
+    low <- y == if (truncated) 1 else 0
     high <- y == if (info$is_cumulative) max(y) else 1
   }
   if (identical(info$link, "log")) high <- FALSE

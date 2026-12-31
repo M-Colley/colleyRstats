@@ -347,7 +347,7 @@ test_that("numeric within-cluster covariates earn slopes with an explicit overri
   rec <- recommend_test(d, "y", c("time", "age"), cluster = "id", outcome_type = "continuous")
   expect_true(rec$within[["time"]])
   expect_false(rec$within[["age"]])
-  expect_identical(rec$random$term, "(1 + time | id)")
+  expect_identical(rec$random$term, "(1 + scale(time) | id)")
   intercept <- recommend_test(d, "y", "time", cluster = "id",
     outcome_type = "continuous", random_slopes = character(0))
   expect_identical(intercept$random$term, "(1 | id)")
@@ -674,6 +674,42 @@ test_that("mixed-model reports include R2, ICC, random effects and N (C9)", {
   sd_subject <- attr(lme4::VarCorr(m)$Subject, "stddev")[[1]]
   expect_match(txt, sprintf("SD Intercept (Subject) = %.2f", sd_subject), fixed = TRUE)
   expect_match(txt, "SD of the residuals", fixed = TRUE)
+})
+
+test_that("random effects are reported with their names, SDs and correlations", {
+  skip_if_not_installed("lme4")
+  table_of <- getFromNamespace(".re_table", "colleyRstats")
+  set.seed(4)
+  d <- expand.grid(r = 1:6, a = factor(c("a1", "a2")), id = factor(1:14))
+  d$x <- stats::rnorm(nrow(d))
+  d$y <- stats::rnorm(14)[d$id] + stats::rnorm(14)[d$id] * d$x + stats::rnorm(14)[d$id] * (d$a == "a2") + stats::rnorm(nrow(d))
+
+  m <- lme4::lmer(y ~ a + x + (1 + a + x | id), d)
+  v <- as.data.frame(lme4::VarCorr(m))
+  tab <- table_of(m)
+  expect_identical(tab$name, c("Intercept", "aa2", "x", "Intercept and aa2", "Intercept and x", "aa2 and x"))
+  expect_equal(tab$value, v$sdcor[v$grp == "id"])
+  expect_true(all(is.na(tab$low)))
+
+  skip_on_cran()
+  if (requireNamespace("ordinal", quietly = TRUE)) {
+    d$r5 <- cut(d$y, c(-Inf, -1, 0, 1, Inf), ordered_result = TRUE)
+    m <- ordinal::clmm(r5 ~ a + x + (1 + a + x | id), d)
+    r <- attr(ordinal::VarCorr(m)$id, "correlation")
+    txt <- suppressMessages(reportCLMM(m, "r5"))
+    expect_match(txt, sprintf("correlation aa2 and x (id) = %.2f", r["aa2", "x"]), fixed = TRUE, all = FALSE)
+  }
+  skip_if_not_installed("glmmTMB")
+  # version warnings of the binary package
+  suppressWarnings(m <- glmmTMB::glmmTMB(y ~ a + x + (1 | id) + (1 | id:a) + (0 + x | id), d))
+  tab <- table_of(m)
+  ci <- stats::confint(m, parm = "theta_")
+  expect_identical(tab$group, c("id", "id:a", "id"))
+  expect_equal(cbind(tab$low, tab$high, tab$value), unname(ci))
+  # glmmTMB::confint() gives wrong limits for the correlations of three effects
+  suppressWarnings(m <- glmmTMB::glmmTMB(y ~ a + x + (1 + a + x | id), d))
+  tab <- table_of(m)
+  expect_identical(is.na(tab$low), tab$kind == "correlation")
 })
 
 test_that("reportGLMM(coefficients = FALSE) drops factor coefficients and labels the rest honestly (B4, D6)", {

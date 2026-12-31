@@ -37,7 +37,8 @@ uses itself. All other results have the names of the data.}
 
 \item{outcome}{The dependent variable (column name as string).}
 
-\item{predictors}{Character vector of independent variable column names.}
+\item{predictors}{Character vector of independent variable column names. Each
+column needs at least two different values.}
 
 \item{cluster}{Optional column identifying the subject or cluster for
 repeated-measures data -- the random-effect grouping factor.}
@@ -123,9 +124,10 @@ error term.}
 \item{re_reduction}{How the random-effects structure of a mixed model is reduced
 when the full structure fails. \code{"stepwise"} (default) fits the full
 structure with correlated random slopes first. If this fit of an \pkg{lme4}
-model is singular or does not converge, it is repeated with the optimizers
-\code{bobyqa} and \code{nlminbwrap}, and the converged fit with the highest
-likelihood is used. If the full structure is still singular or does not
+model is singular, almost singular or does not converge, it is repeated with the
+optimizers \code{bobyqa} and \code{nlminbwrap}, and the converged fit with the
+highest likelihood is used. A singular fit is preferred to another one with the
+same likelihood. If the full structure is still singular or does not
 converge, uncorrelated variance components replace the random slopes. For a
 factor this is a random intercept per combination of cluster and level, e.g.
 \code{(1 | id) + (1 | id:a)} (complex random intercepts; Scandola & Tidoni,
@@ -235,6 +237,18 @@ that fit is singular or does not converge, the structure is simplified step
 by step down to random intercepts; what was dropped, and why, is announced
 and written into \code{$methods}. A singular final fit is flagged in
 \code{$singular}.
+}
+
+\section{Numeric predictors}{
+
+Mixed, ordinal and multinomial models are fitted by numerical optimization. They
+get each numeric predictor as \code{scale(x)}, so that its unit does not decide
+whether the model converges. The coefficients of \code{$model} are therefore per
+standard deviation. The result sentences give each slope per unit of the data.
+With interactions, they name the levels and means of the other predictors at which
+the slope was computed. The test of a factor is taken at the mean of the numeric
+predictors. \code{re_reduction = "legacy"} fits the numeric predictors of mixed
+models as they are.
 }
 
 \section{Post-hoc contrasts}{

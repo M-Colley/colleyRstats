@@ -249,6 +249,23 @@ classify_outcome <- function(y, ordinal_max_levels = 11L) {
 }
 
 
+# Internal: the predictors as terms of a formula, those in `scaled` as scale(x).
+# Models that are fitted by numerical optimization get standardized numeric
+# predictors in the fixed and in the random part. Otherwise the unit of a predictor
+# decides whether the optimizer finds the maximum: with milliseconds instead of
+# seconds, tests changed or the model did not converge. scale() keeps its mean and
+# SD, so predictions and emmeans take values in the unit of the data.
+.scaled_terms <- function(predictors, scaled = NULL) {
+  v <- .bt(predictors)
+  ifelse(predictors %in% scaled, paste0("scale(", v, ")"), v)
+}
+
+# Internal: the variables in such terms: "a:x" for "a:scale(x)".
+.unscaled_terms <- function(terms) {
+  gsub("scale\\(([^()]*)\\)", "\\1", gsub("`", "", terms, fixed = TRUE))
+}
+
+
 # Internal: random-effect terms, from the maximal justified structure down to
 # random intercepts only. Slopes are proposed for within-cluster factors
 # whose levels are replicated and numeric covariates with enough repeated
@@ -256,14 +273,15 @@ classify_outcome <- function(y, ordinal_max_levels = 11L) {
 # interaction slope only when the full within-cells are replicated (several
 # trials per participant and condition) and the fixed part has the interaction.
 .random_terms <- function(cluster, slopes = character(0), slope_interaction = FALSE,
-                          interaction = TRUE) {
+                          interaction = TRUE, scaled = NULL) {
   cl <- .bt(cluster)
   out <- character(0)
   if (length(slopes) > 0) {
+    v <- .scaled_terms(slopes, scaled)
     if (isTRUE(slope_interaction) && isTRUE(interaction) && length(slopes) > 1L) {
-      out <- c(out, paste0("(1 + ", paste(.bt(slopes), collapse = " * "), " | ", cl, ")"))
+      out <- c(out, paste0("(1 + ", paste(v, collapse = " * "), " | ", cl, ")"))
     }
-    out <- c(out, paste0("(1 + ", paste(.bt(slopes), collapse = " + "), " | ", cl, ")"))
+    out <- c(out, paste0("(1 + ", paste(v, collapse = " + "), " | ", cl, ")"))
   }
   c(out, paste0("(1 | ", cl, ")"))
 }
@@ -306,6 +324,7 @@ classify_outcome <- function(y, ordinal_max_levels = 11L) {
     }
   }
 
+  numeric <- setdiff(predictors[vapply(data[predictors], is.numeric, logical(1))], cat_preds)
   w <- names(within)[within]
   replicated <- stats::setNames(logical(length(w)), w)
   trial_replicates <- FALSE
@@ -357,7 +376,7 @@ classify_outcome <- function(y, ordinal_max_levels = 11L) {
   random <- NULL
   if (clustered) {
     cl_name <- if (has_cluster) cluster else "cluster_id"
-    cand <- .random_terms(cl_name, slopes, slope_interaction)
+    cand <- .random_terms(cl_name, slopes, slope_interaction, scaled = numeric)
     random <- list(
       term = cand[[1]], candidates = cand, slopes = slopes,
       slope_interaction = slope_interaction, dropped = NULL
@@ -367,7 +386,7 @@ classify_outcome <- function(y, ordinal_max_levels = 11L) {
   list(
     clustered = clustered, repeated = repeated, design = resolved,
     within = within, replicated = replicated,
-    trial_replicates = trial_replicates, random = random
+    trial_replicates = trial_replicates, random = random, numeric = numeric
   )
 }
 
@@ -507,8 +526,8 @@ classify_outcome <- function(y, ordinal_max_levels = 11L) {
     }
   }
 
-  fixed <- paste(.bt(predictors), collapse = " * ")
   model <- function(rhs) stats::as.formula(paste(.bt(outcome), "~", rhs))
+  fixed <- paste(.scaled_terms(predictors, if (isTRUE(dsg$clustered)) dsg$numeric), collapse = " * ")
   if (isTRUE(dsg$clustered) && !is.null(cluster)) {
     if (requireNamespace("lme4", quietly = TRUE)) {
       for (re in unique(c(dsg$random$term, utils::tail(dsg$random$candidates, 1)))) {
@@ -605,7 +624,11 @@ classify_outcome <- function(y, ordinal_max_levels = 11L) {
 # test it for over-dispersion. NULL when it cannot be assessed (lme4 missing for
 # a clustered design, or the fit failed).
 .count_dispersion <- function(data, outcome, predictors, cluster, dsg) {
-  fixed <- if (length(predictors) > 0) paste(.bt(predictors), collapse = " * ") else "1"
+  fixed <- if (length(predictors) > 0) {
+    paste(.scaled_terms(predictors, if (isTRUE(dsg$clustered)) dsg$numeric), collapse = " * ")
+  } else {
+    "1"
+  }
   m <- NULL
   probe <- NULL
   if (isTRUE(dsg$clustered) && !is.null(cluster)) {
@@ -821,6 +844,19 @@ recommend_test <- function(data, outcome, predictors = NULL, cluster = NULL,
   if (nrow(d) == 0L) {
     stop("No row has `", outcome, "`, the predictors and the cluster all non-missing.", call. = FALSE)
   }
+  for (v in c(outcome, predictors)) {
+    what <- paste0("The ", if (v == outcome) "outcome" else "predictor", " `", v, "` has ")
+    if (is.numeric(d[[v]]) && any(is.infinite(d[[v]]))) {
+      stop(what, "infinite values. Recode them or set them to `NA`.", call. = FALSE)
+    }
+    if (length(unique(d[[v]])) < 2L) {
+      stop(
+        what, "the same value in all ", nrow(d), " analysed rows, so ",
+        if (v == outcome) "there is nothing to test." else "its effect cannot be estimated. Leave it out of `predictors`.",
+        call. = FALSE
+      )
+    }
+  }
 
   if (identical(outcome_type, "auto")) {
     outcome_type <- .classify_outcome(d[[outcome]], ordinal_max_levels = ordinal_max_levels, name = outcome)
@@ -866,6 +902,7 @@ recommend_test <- function(data, outcome, predictors = NULL, cluster = NULL,
   rec <- .build_recommendation(list(
     outcome = outcome, outcome_type = outcome_type, predictors = predictors,
     cluster = cluster, clustered = dsg$clustered, categorical = categorical,
+    numeric = dsg$numeric,
     within = dsg$within, trial_replicates = dsg$trial_replicates,
     random = dsg$random, normal = normal, homogeneous = homogeneous,
     dispersion = dispersion, n_groups = n_groups, selection = selection,
@@ -955,10 +992,12 @@ recommend_test <- function(data, outcome, predictors = NULL, cluster = NULL,
 .build_recommendation <- function(ctx) {
   y <- .bt(ctx$outcome)
   predictors <- ctx$predictors
-  fixed_rhs <- if (length(predictors) > 0) paste(.bt(predictors), collapse = " * ") else "1"
+  rhs <- function(terms) if (length(terms) > 0) paste(terms, collapse = " * ") else "1"
+  fixed_rhs <- rhs(.bt(predictors))
   cl <- if (is.null(ctx$cluster)) "cluster_id" else ctx$cluster
   re <- if (isTRUE(ctx$clustered)) ctx$random$term else NULL
-  f_mixed <- paste0(y, " ~ ", fixed_rhs, if (!is.null(re)) paste0(" + ", re) else "")
+  f_scaled <- paste0(y, " ~ ", rhs(.scaled_terms(predictors, ctx$numeric)))
+  f_mixed <- paste0(f_scaled, if (!is.null(re)) paste0(" + ", re) else "")
   f_fixed <- paste0(y, " ~ ", fixed_rhs)
   clustered <- isTRUE(ctx$clustered)
 
@@ -983,7 +1022,7 @@ recommend_test <- function(data, outcome, predictors = NULL, cluster = NULL,
     } else {
       make(
         "Cumulative Link Model (CLM, proportional odds)", "ordinal::clm", "reportCLMM",
-        paste0("ordinal::clm(", f_fixed, ", data = your_data)  # outcome must be an ordered factor"),
+        paste0("ordinal::clm(", f_scaled, ", data = your_data)  # outcome must be an ordered factor"),
         "the outcome is ordinal and the observations are independent, so a proportional-odds cumulative link model is appropriate",
         family = "cumulative link (logit)",
         alternatives = if (isTRUE(ctx$n_groups == 2L)) {
@@ -1014,7 +1053,7 @@ recommend_test <- function(data, outcome, predictors = NULL, cluster = NULL,
     nominal = if (clustered) {
       make(
         "Multinomial logistic mixed model (baseline-category logit)", "mclogit::mblogit", NA_character_,
-        paste0("mclogit::mblogit(", f_fixed, ", random = ~ 1 | ", .bt(cl), ", data = your_data, use.gradient = \"numeric\")"),
+        paste0("mclogit::mblogit(", f_scaled, ", random = ~ 1 | ", .bt(cl), ", data = your_data, use.gradient = \"numeric\")"),
         "the outcome is unordered categorical with more than two levels and the observations are clustered, so a multinomial model with a random intercept is needed; an ordinary multinomial regression would treat each cluster's repeated choices as independent",
         family = "multinomial (baseline-category logit)",
         alternatives = "collapse to a binary outcome and use a binomial GLMM if the research question allows"
@@ -1022,7 +1061,7 @@ recommend_test <- function(data, outcome, predictors = NULL, cluster = NULL,
     } else {
       make(
         "Multinomial logistic regression", "nnet::multinom", NA_character_,
-        paste0("nnet::multinom(", f_fixed, ", data = your_data)"),
+        paste0("nnet::multinom(", f_scaled, ", data = your_data)"),
         "the outcome is unordered categorical with more than two levels, so a multinomial model is appropriate",
         family = "multinomial",
         alternatives = "collapse to a binary outcome and use logistic regression if the research question allows"
@@ -1434,7 +1473,7 @@ recommend_test <- function(data, outcome, predictors = NULL, cluster = NULL,
     initial <- if (!is.null(rnd$dropped) && length(rnd$dropped$slopes)) rnd$dropped else rnd
     tried <- initial$slopes
     if (length(tried) > 0) {
-      sl <- paste0("`", tried, "`", collapse = " and ")
+      sl <- .and_list(paste0("`", tried, "`"))
       if (isTRUE(initial$slope_interaction)) sl <- paste0(sl, " and their interaction")
       lead <- paste0(
         "To account for within-`", x$cluster, "` variation in ", sl,
@@ -1807,10 +1846,11 @@ print.colley_recommendation <- function(x, ...) {
 # y ~ cond * age, lmerTest's "main effect of cond" is the cond effect at age = 0,
 # which for ages of 20-60 years is a prediction nobody asked about (F = 0.11,
 # p = .74, against p < .001 for the same effect at the mean age, as the post-hoc
-# contrasts report). The covariate is therefore entered at its mean +/- 1: the
+# contrasts report). The covariate is therefore entered at its mean +/- 1 SD: the
 # factor effects are then averaged to the mean, and the covariate's own slope
-# and its interactions are still tested (for a term linear in the covariate,
-# the spacing of the two points does not change the test).
+# and its interactions are still tested. For a term linear in the covariate, the
+# spacing of the two points does not change the test, but points that are close
+# together in the unit of the data cause rounding errors.
 #
 # `response` names the outcome of a multinomial model. emmeans treats its
 # categories as a factor, and the interaction of a term with this factor is the
@@ -1846,9 +1886,7 @@ print.colley_recommendation <- function(x, ...) {
     args$lmerTest.limit <- stats::nobs(model) # the default uses z-tests beyond 3000 rows
     method <- if (has_lmertest) "Satterthwaite" else "asymptotic"
   }
-  if (length(covariates) > 0L) {
-    args$at <- lapply(covariates, function(v) v + c(-1, 1))
-  }
+  if (length(covariates) > 0L) args$cov.reduce <- function(x) mean(x) + c(-1, 1) * stats::sd(x)
   if (!is.null(response)) args$mode <- "latent"
   jt <- tryCatch(
     as.data.frame(suppressMessages(do.call(emmeans::joint_tests, args))),
@@ -2007,7 +2045,8 @@ print.colley_recommendation <- function(x, ...) {
 
 # Internal: how a model variable is coded -- a factor (levels, reference level,
 # treatment coding or not), a numeric covariate, or something else (a spline
-# basis, a matrix) that is labelled generically.
+# basis, a matrix) that is labelled generically. For scale(x) the coding holds the
+# name, the centre and the SD of x.
 .var_coding <- function(var, mf, contrasts) {
   vname <- gsub("^`|`$", "", var)
   x <- if (!is.null(mf)) mf[[vname]] else NULL
@@ -2024,6 +2063,12 @@ print.colley_recommendation <- function(x, ...) {
   }
   if (is.numeric(x) && is.null(dim(x))) {
     return(list(type = "numeric"))
+  }
+  if (startsWith(vname, "scale(") && !is.null(attr(x, "scaled:center")) && !is.null(attr(x, "scaled:scale"))) {
+    return(list(
+      type = "numeric", x = .unscaled_terms(vname),
+      center = attr(x, "scaled:center"), sd = attr(x, "scaled:scale")
+    ))
   }
   list(type = "other")
 }
@@ -2061,7 +2106,8 @@ print.colley_recommendation <- function(x, ...) {
 # covariates are 0. Returns a list keyed by coefficient name (backticks
 # removed), each entry list(label, cond); NULL when the coding is not
 # treatment coding, in which case coefficients are labelled generically.
-.coef_label_map <- function(model) {
+# With `data_units`, scale(x) is labelled as x.
+.coef_label_map <- function(model, data_units = FALSE) {
   tt <- tryCatch(.fixed_terms(model), error = function(e) NULL)
   if (is.null(tt)) {
     return(NULL)
@@ -2075,6 +2121,7 @@ print.colley_recommendation <- function(x, ...) {
   mf <- .model_frame(model)
   ctr <- .model_contrasts(model)
   coding <- stats::setNames(lapply(vars, .var_coding, mf = mf, contrasts = ctr), vars)
+  shown <- vapply(vars, function(v) if (data_units && !is.null(coding[[v]]$x)) coding[[v]]$x else v, character(1))
   if (any(vapply(coding, function(z) identical(z$type, "factor") && !isTRUE(z$treatment), logical(1)))) {
     return(NULL)
   }
@@ -2088,7 +2135,7 @@ print.colley_recommendation <- function(x, ...) {
       if (identical(vi$type, "factor")) {
         lapply(vi$levels[-1], function(L) list(var = v, level = L, ref = vi$ref, key = paste0(v, L)))
       } else if (identical(vi$type, "numeric")) {
-        list(list(var = v, level = NULL, key = v))
+        list(list(var = shown[[v]], level = NULL, key = v))
       } else {
         NULL
       }
@@ -2104,7 +2151,8 @@ print.colley_recommendation <- function(x, ...) {
       if (identical(vi$type, "factor")) {
         paste0("\\textit{", .esc_var(v), "} = \\textit{", latex_escape(vi$ref), "}")
       } else {
-        paste0("\\textit{", .esc_var(v), "} = 0")
+        zero <- if (data_units && !is.null(vi$x)) .fmt_num(vi$center, .decimals(vi$sd)) else "0"
+        paste0("\\textit{", .esc_var(shown[[v]]), "} = ", zero)
       }
     }, character(1), USE.NAMES = FALSE)
 
@@ -2193,10 +2241,39 @@ print.colley_recommendation <- function(x, ...) {
 }
 
 
+# Internal: the SDs and correlations of the random effects: kind, name, group, value,
+# and for glmmTMB models the limits of the 95% Wald interval. lme4 and ordinal offer
+# no such interval. glmmTMB 1.1.15.2 computes wrong limits for the correlations of three
+# or more random effects, so those are left out. parameters::model_parameters() is not
+# used, because version 0.32.0 loses the names of some correlations of a clmm and the
+# intervals of scale(x).
+.re_table <- function(model) {
+  v <- .re_covariances(model)
+  tab <- do.call(rbind, lapply(seq_along(v), function(i) {
+    sds <- sqrt(diag(v[[i]])) * if (inherits(model, "merMod")) stats::sigma(model) else 1
+    r <- stats::cov2cor(v[[i]])
+    k <- which(lower.tri(r), arr.ind = TRUE)
+    nm <- sub("^\\(Intercept\\)$", "Intercept", rownames(r))
+    data.frame(
+      kind = rep(c("SD", "correlation"), c(length(sds), nrow(k))),
+      name = c(nm, sprintf("%s and %s", nm[k[, 2L]], nm[k[, 1L]])),
+      group = names(v)[[i]], value = c(sds, r[k]), low = NA_real_, high = NA_real_,
+      valid = rep(c(TRUE, length(sds) == 2L), c(length(sds), nrow(k)))
+    )
+  }))
+  if (inherits(model, "glmmTMB")) {
+    ci <- tryCatch(stats::confint(model, parm = "theta_"), error = function(e) NULL)
+    if (isTRUE(all.equal(unname(ci[, "Estimate"]), tab$value))) {
+      tab[tab$valid, c("low", "high")] <- ci[tab$valid, 1:2]
+    }
+  }
+  tab[!is.na(tab$value), ]
+}
+
+
 # Internal: model-level reporting for mixed models: Nakagawa's marginal and
 # conditional R squared (performance::r2_nakagawa), the ICC
-# (performance::icc), random-effect SDs and correlations with Wald intervals
-# (parameters::model_parameters(effects = "random")), and the number of
+# (performance::icc), random-effect SDs and correlations, and the number of
 # observations and clusters. Each part is dropped silently when the package
 # cannot compute it for the model class. For count models insight refits the model
 # without predictors. When that fails, e.g. because the name of the cluster needs
@@ -2249,44 +2326,29 @@ print.colley_recommendation <- function(x, ...) {
   if (length(fit_txt)) {
     out <- c(out, paste0("The model had ", paste(fit_txt, collapse = " and "), "."))
   }
-  rp <- quiet(parameters::model_parameters(model, effects = "random"))
-  if (!is.null(rp) && nrow(rp) > 0L && "Coefficient" %in% names(rp)) {
-    group <- if ("Group" %in% names(rp)) as.character(rp$Group) else rep("", nrow(rp))
-    if (inherits(model, "merMod")) {
-      # parameters writes the grouping factor `id:a` as "id.a".
-      lme4_names <- names(lme4::getME(model, "cnms"))
-      k <- match(group, make.names(make.unique(lme4_names)))
-      group[!is.na(k)] <- lme4_names[stats::na.omit(k)]
-    }
-    one <- vapply(seq_len(nrow(rp)), function(i) {
-      nm <- gsub("~", " and ", sub("^(SD|Cor) \\((.*)\\)$", "\\2", rp$Parameter[[i]]), fixed = TRUE)
-      grp <- group[[i]]
-      kind <- if (startsWith(rp$Parameter[[i]], "Cor")) "correlation" else "SD"
-      if (identical(grp, "Residual") || identical(nm, "Observations")) {
-        nm <- "residual"
-        grp <- ""
-      }
-      ci <- if (all(c("CI_low", "CI_high") %in% names(rp)) && !anyNA(c(rp$CI_low[[i]], rp$CI_high[[i]]))) {
-        paste0(", 95\\% CI $[", .fmt_num(rp$CI_low[[i]]), ", ", .fmt_num(rp$CI_high[[i]]), "]$")
-      } else {
-        ""
-      }
-      paste0(
-        kind, " ", if (identical(nm, "residual")) "of the residuals" else plain(nm),
-        if (nzchar(grp) && !is.na(grp)) paste0(" (", plain(grp), ")") else "",
-        " = ", .fmt_num(rp$Coefficient[[i]]), ci
-      )
-    }, character(1))
+  re <- quiet(.re_table(model))
+  if (!is.null(re)) {
+    one <- paste0(
+      re$kind, " ", plain(re$name), " (", plain(re$group), ") = ", .fmt_num(re$value),
+      ifelse(is.na(re$low + re$high), "", paste0(", 95\\% CI $[", .fmt_num(re$low), ", ", .fmt_num(re$high), "]$"))
+    )
+    if (isTRUE(info$gaussian)) one <- c(one, paste0("SD of the residuals = ", .fmt_num(stats::sigma(model))))
     out <- c(out, paste0("The random effects had ", paste(one, collapse = "; "), "."))
   }
   out
 }
 
 
-# Internal: shared workhorse for reportGLMM()/reportCLMM().
-.report_mixed <- function(model, dv, info, exponentiate, include_intercept,
-                          conf_level, alpha, write_to_clipboard, sink_to,
-                          omnibus = TRUE, coefficients = TRUE) {
+# Internal: shared workhorse for reportGLMM()/reportCLMM(). `omnibus` can also be a
+# table of omnibus tests to report. With `data_units`, the slope of scale(x) is
+# reported per unit of x, not per SD.
+.report_mixed <- function(model, dv, info = .mixed_model_info(model), exponentiate = info$exponentiate,
+                          include_intercept = FALSE, conf_level = 0.95, alpha = 0.05,
+                          write_to_clipboard = FALSE, sink_to = NULL,
+                          omnibus = TRUE, coefficients = TRUE, data_units = FALSE) {
+  if (!requireNamespace("parameters", quietly = TRUE)) {
+    stop("Package 'parameters' is required to report a mixed model. Please install it.", call. = FALSE)
+  }
   ci_method <- .coef_ci_method(model, info)
   eff <- .mixed_fixed_effects(
     model,
@@ -2294,12 +2356,8 @@ print.colley_recommendation <- function(x, ...) {
     include_intercept = include_intercept, ci_method = ci_method
   )
 
-  omni <- NULL
-  override <- getOption("colleyRstats.omnibus_override")
-  if (isTRUE(omnibus) && is.data.frame(override)) {
-    # fit_recommended(omnibus_test = "LRT") hands over its likelihood-ratio table.
-    omni <- override
-  } else if (isTRUE(omnibus)) {
+  omni <- if (is.data.frame(omnibus)) omnibus
+  if (isTRUE(omnibus)) {
     omni <- tryCatch(.omnibus_table(model, info), error = function(e) {
       message(
         "Type III omnibus tests could not be computed (", conditionMessage(e),
@@ -2317,7 +2375,7 @@ print.colley_recommendation <- function(x, ...) {
   } else {
     "\\exp(b)"
   }
-  label_map <- .coef_label_map(model)
+  label_map <- .coef_label_map(model, data_units)
   intro <- .report_intro(info, dv_tex, omni, label, exponentiate, ci_method, labelled = !is.null(label_map) && isTRUE(attr(label_map, "has_factor")),
     coefficients = coefficients)
 
@@ -2331,19 +2389,24 @@ print.colley_recommendation <- function(x, ...) {
 
   ci_pct <- format(round(conf_level * 100))
   sentences <- .omnibus_sentences(omni, dv_tex, alpha)
+  coding <- lapply(eff$Parameter, .var_coding, mf = .model_frame(model), contrasts = list())
   if (!isTRUE(coefficients)) {
     # Omnibus tests only, plus the slopes of numeric covariates (no factor
     # contrasts: those come from adjusted post hoc comparisons).
-    mf <- .model_frame(model)
-    is_slope <- vapply(gsub("`", "", eff$Parameter), function(v) {
-      !is.null(mf) && v %in% names(mf) && is.numeric(mf[[v]]) && is.null(dim(mf[[v]]))
-    }, logical(1))
+    is_slope <- vapply(coding, function(v) identical(v$type, "numeric"), logical(1))
     eff <- eff[is_slope, , drop = FALSE]
+    coding <- coding[is_slope]
   }
   for (i in seq_len(nrow(eff))) {
     row <- eff[i, ]
-    est <- .fmt_num(row$Coefficient)
-    ci <- paste0("[", .fmt_num(row$CI_low), ", ", .fmt_num(row$CI_high), "]")
+    values <- unlist(row[c("Coefficient", "CI_low", "CI_high")])
+    if (data_units && !is.null(coding[[i]]$x)) {
+      sd <- coding[[i]]$sd
+      values <- if (exponentiate) values^(1 / sd) else values / sd
+    }
+    values <- .fmt_estimate(values)
+    est <- values[[1L]]
+    ci <- paste0("[", values[[2L]], ", ", values[[3L]], "]")
     stat_txt <- .fmt_stat(row$.stat_name, row$.stat, row$df_error)
     # A fixed effect can have an un-estimable p-value (NA) when the model is
     # rank-deficient or the optimiser did not converge for that term; report it
@@ -2364,7 +2427,7 @@ print.colley_recommendation <- function(x, ...) {
         if (length(lab$cond)) paste0(" (at ", paste(lab$cond, collapse = " and "), ")") else ""
       )
     } else {
-      paste0("the coefficient \\textit{", latex_escape(row$Parameter), "}")
+      paste0("the coefficient \\textit{", latex_escape(if (data_units && !is.null(coding[[i]]$x)) coding[[i]]$x else row$Parameter), "}")
     }
     subject <- paste0(toupper(substr(subject, 1, 1)), substring(subject, 2))
     sentence <- paste0(
@@ -2466,9 +2529,6 @@ reportGLMM <- function(model, dv = "Testdependentvariable", exponentiate = "auto
   not_empty(model)
   not_empty(dv)
   .check_alpha(alpha)
-  if (!requireNamespace("parameters", quietly = TRUE)) {
-    stop("Package 'parameters' is required for reportGLMM(). Please install it.", call. = FALSE)
-  }
 
   info <- .mixed_model_info(model)
   exp <- if (identical(exponentiate, "auto")) info$exponentiate else isTRUE(exponentiate)
@@ -2545,9 +2605,6 @@ reportCLMM <- function(model, dv = "Testdependentvariable", exponentiate = "auto
       ". Use reportGLMM() for lme4/glmmTMB models.",
       call. = FALSE
     )
-  }
-  if (!requireNamespace("parameters", quietly = TRUE)) {
-    stop("Package 'parameters' is required for reportCLMM(). Please install it.", call. = FALSE)
   }
 
   info <- .mixed_model_info(model)

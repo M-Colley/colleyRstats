@@ -11,12 +11,14 @@
 
 # Internal: build the model formula implied by a recommendation. Names are
 # backtick-quoted, so "tlx-mental" or "Condition ID" survive being pasted into
-# a formula. `random` overrides the default random-intercept term.
-.fit_formula <- function(outcome, predictors, cluster = NULL, interaction = TRUE, random = NULL) {
-  fixed <- if (is.null(predictors) || length(predictors) == 0) {
+# a formula. `random` overrides the default random-intercept term. The predictors
+# in `scaled` are standardized (.scaled_terms()).
+.fit_formula <- function(outcome, predictors, cluster = NULL, interaction = TRUE, random = NULL,
+                         scaled = NULL) {
+  fixed <- if (length(predictors) == 0) {
     "1"
   } else {
-    paste(.bt(predictors), collapse = if (interaction) " * " else " + ")
+    paste(.scaled_terms(predictors, scaled), collapse = if (interaction) " * " else " + ")
   }
   re <- if (!is.null(random)) {
     random
@@ -327,8 +329,8 @@
 # per slope term: a random intercept for each combination of cluster and factor
 # level, `(1 | id:a)`, or the slope of a numeric predictor. These complex random
 # intercepts (Scandola & Tidoni, 2024) do not depend on the coding of a factor or
-# the order of its levels, unlike the dummy variables of the `||` syntax. Numeric
-# predictors are standardized, so that their unit has no influence.
+# the order of its levels, unlike the dummy variables of the `||` syntax. The slopes
+# in `numeric` are standardized (.scaled_terms()).
 .re_structures <- function(cluster, slopes, numeric, crossed) {
   cl <- .bt(cluster)
   out <- list(full = paste0("(1 | ", cl, ")"), components = character(0), intercept = paste0("(1 | ", cl, ")"))
@@ -336,13 +338,14 @@
     return(out)
   }
   v <- .bt(slopes)
+  scaled <- .scaled_terms(slopes, numeric)
   z <- slopes %in% numeric
   op <- if (crossed) " * " else " + "
-  out$full <- paste0("(1 + ", paste(ifelse(z, paste0("scale(", v, ")"), v), collapse = op), " | ", cl, ")")
+  out$full <- paste0("(1 + ", paste(scaled, collapse = op), " | ", cl, ")")
   used <- attr(stats::terms(stats::as.formula(paste("~", paste(v, collapse = op)))), "factors") > 0
   out$components <- vapply(colnames(used), function(term) {
     u <- used[, term]
-    lhs <- if (any(u & z)) paste0("0 + ", paste0("scale(", v[u & z], ")", collapse = ":")) else "1"
+    lhs <- if (any(u & z)) paste0("0 + ", paste(scaled[u & z], collapse = ":")) else "1"
     paste0("(", lhs, " | ", paste(c(cl, v[u & !z]), collapse = ":"), ")")
   }, character(1))
   out
@@ -387,10 +390,10 @@
 # is what lme4::allFit() does, but in lme4 2.1-0 it does not find the data of a
 # model that was fitted inside a function.
 .fit_mixed_stepwise <- function(fun, fun_chr, outcome, predictors, cluster, data,
-                                slopes, slope_interaction, interaction = TRUE,
+                                slopes, slope_interaction, interaction = TRUE, scaled = NULL,
                                 extra = list(), extra_str = NULL, controls = list()) {
   re <- .re_structures(cluster, slopes,
-    numeric = slopes[vapply(data[slopes], is.numeric, logical(1))],
+    numeric = scaled,
     crossed = isTRUE(slope_interaction) && isTRUE(interaction) && length(slopes) > 1L
   )
   steps <- list()
@@ -407,7 +410,8 @@
     res$control <- control
     res$converged <- !any(grepl(.conv_pattern, res$warnings, ignore.case = TRUE)) &&
       .has_standard_errors(res$model)
-    res$singular <- .re_smallest_sd(res$model, re$full, data) < .re_singular_tol
+    res$smallest <- .re_smallest_sd(res$model, re$full, data)
+    res$singular <- res$smallest < .re_singular_tol
     res$loglik <- as.numeric(stats::logLik(res$model))
     res
   }
@@ -415,15 +419,18 @@
     if (!is.null(new$error) || !is.null(old$error)) {
       return(is.null(new$error))
     }
-    new$converged > old$converged ||
-      (new$converged == old$converged && new$loglik > old$loglik + 1e-4)
+    gain <- new$loglik - old$loglik
+    new$converged > old$converged || (new$converged == old$converged &&
+      (gain > 1e-4 || (gain > -1e-4 && new$singular && !old$singular)))
   }
   try_fit <- function(step, terms, kept) {
     random <- paste(terms, collapse = " + ")
-    fml <- .fit_formula(outcome, predictors, cluster, interaction, random = random)
+    fml <- .fit_formula(outcome, predictors, cluster, interaction, random = random, scaled = scaled)
     res <- fit_with(fml)
     correlated <- length(steps) == 0L && length(kept) > 0L
-    if (!isTRUE(res$converged) || (correlated && res$singular)) {
+    # The likelihood is flat where a variance is almost zero, so each optimizer stops
+    # at another value there. A singular fit with the same likelihood decides.
+    if (!isTRUE(res$converged) || (correlated && res$smallest < 5 * .re_singular_tol)) {
       for (optimizer in names(controls)) {
         new <- fit_with(fml, controls[[optimizer]])
         if (better(new, res)) res <- c(new, list(optimizer = optimizer))
@@ -508,14 +515,14 @@
   if (identical(fit$engine, "glmer")) {
     .fit_need("afex", "likelihood-ratio tests of a generalized linear mixed model")
     binary <- identical(rec$outcome_type, "binary")
-    fml <- .fit_formula(outcome, predictors, cluster, interaction, random = re)
+    fml <- .fit_formula(outcome, predictors, cluster, interaction, random = re, scaled = fit$scaled)
     r <- .fit_eval(quote(afex::mixed), fml, data,
       family = if (binary) quote(stats::binomial()) else quote(stats::poisson()),
       method = "LRT", type = 3, progress = FALSE
     )
     a <- as.data.frame(stats::anova(r$model))
     return(data.frame(
-      term = gsub("`", "", rownames(a)), df1 = a[["Chi Df"]], df2 = NA_real_,
+      term = .unscaled_terms(rownames(a)), df1 = a[["Chi Df"]], df2 = NA_real_,
       statistic = a[["Chisq"]], stat_name = "chisq", p = a[["Pr(>Chisq)"]],
       method = "LRT", stringsAsFactors = FALSE
     ))
@@ -523,7 +530,7 @@
   if (identical(fit$engine, "clmm")) {
     .fit_need("ordinal", "likelihood-ratio tests of a cumulative link mixed model")
     tt <- stats::terms(stats::as.formula(paste(
-      "~", paste(.bt(predictors), collapse = if (interaction) " * " else " + ")
+      "~", paste(.scaled_terms(predictors, fit$scaled), collapse = if (interaction) " * " else " + ")
     )))
     labs <- attr(tt, "term.labels")
     fac <- attr(tt, "factors")
@@ -542,7 +549,7 @@
       stat <- 2 * (as.numeric(l1) - as.numeric(l0))
       df <- attr(l1, "df") - attr(l0, "df")
       data.frame(
-        term = gsub("`", "", t), df1 = df, df2 = NA_real_,
+        term = .unscaled_terms(t), df1 = df, df2 = NA_real_,
         statistic = stat, stat_name = "chisq",
         p = stats::pchisq(stat, df, lower.tail = FALSE),
         method = "LRT-II", stringsAsFactors = FALSE
@@ -568,8 +575,10 @@
   b
 }
 
+# Internal: equivalence bounds as text, with at least two decimals and unrounded.
 .eq_bounds_txt <- function(b) {
-  if (isTRUE(all.equal(b[[1]], -b[[2]]))) paste0("+/-", .fmt_num(b[[2]])) else paste0("[", .fmt_num(b[[1]]), ", ", .fmt_num(b[[2]]), "]")
+  txt <- vapply(b, format, character(1), nsmall = 2, scientific = FALSE)
+  if (isTRUE(all.equal(b[[1]], -b[[2]]))) paste0("+/-", txt[[2]]) else paste0("[", txt[[1]], ", ", txt[[2]], "]")
 }
 
 # Internal: equivalence bounds are in raw outcome units, so they need a
@@ -868,7 +877,9 @@
   if (!requireNamespace("ordinal", quietly = TRUE) || length(predictors) == 0L) {
     return(NULL)
   }
-  fml <- .fit_formula(outcome, predictors, NULL, interaction = interaction)
+  fml <- .fit_formula(outcome, predictors, NULL,
+    interaction = interaction, scaled = predictors[vapply(data[predictors], is.numeric, logical(1))]
+  )
   # nominal_test()/scale_test() refit via update(), which re-evaluates the
   # call: the data go into it as a value, not as a name that may not resolve.
   m <- tryCatch(
@@ -884,6 +895,7 @@
       return(NULL)
     }
     tab <- tab[!rownames(tab) %in% "<none>" & !is.na(tab[["Pr(>Chi)"]]), , drop = FALSE]
+    rownames(tab) <- .unscaled_terms(rownames(tab))
     if (nrow(tab) == 0L) NULL else tab
   }
   nom <- grab(ordinal::nominal_test)
@@ -1094,6 +1106,8 @@
   if (is.null(categorical)) categorical <- .categorical_predictors(data, predictors, cluster)
   cat_preds <- names(categorical)[categorical]
   no_re <- .fit_formula(outcome, predictors, NULL, interaction = interaction)
+  scaled <- predictors[vapply(data[predictors], is.numeric, logical(1))]
+  no_re_scaled <- .fit_formula(outcome, predictors, NULL, interaction = interaction, scaled = scaled)
   candidates <- if (!is.null(cluster)) {
     .random_terms(cluster, rec$random$slopes, rec$random$slope_interaction, interaction)
   } else {
@@ -1104,9 +1118,10 @@
                      anova = NULL, random = NULL, dropped = NULL, singular = FALSE,
                      converged = NULL, warnings = character(0), messages = character(0),
                      notes = character(0), art_error = NULL, re_steps = NULL,
-                     rm_within = NULL, con_model = NULL, level_map = NULL, slopes = NULL) {
+                     rm_within = NULL, con_model = NULL, level_map = NULL, slopes = NULL,
+                     scaled = NULL) {
     list(art_error = art_error, re_steps = re_steps, rm_within = rm_within, con_model = con_model,
-      level_map = level_map, slopes = slopes,
+      level_map = level_map, slopes = slopes, scaled = scaled,
       model = model, engine = engine, reporter = reporter, fun = fun,
       call_str = call_str, report_object = report_object, anova = anova,
       random = random, dropped = dropped, singular = singular,
@@ -1120,14 +1135,14 @@
     if (identical(re_reduction, "stepwise")) {
       r <- .fit_mixed_stepwise(fun, fun_chr, outcome, predictors, cluster, data,
         slopes = rec$random$slopes, slope_interaction = isTRUE(rec$random$slope_interaction),
-        interaction = interaction, extra = extra, extra_str = extra_str,
+        interaction = interaction, scaled = scaled, extra = extra, extra_str = extra_str,
         controls = controls
       )
       return(result(
         r$model, engine, reporter, r$fun, r$call_str,
         random = r$random, dropped = r$dropped, singular = r$singular,
         converged = r$converged, warnings = r$warnings, messages = r$messages,
-        re_steps = r$steps, slopes = r$slopes
+        re_steps = r$steps, slopes = r$slopes, scaled = scaled
       ))
     }
     r <- .fit_mixed(fun, outcome, predictors, cluster, candidates, data,
@@ -1186,7 +1201,9 @@
     },
     "ordinal::clm" = {
       .fit_need("ordinal", "a cumulative link model")
-      single("ordinal::clm", quote(ordinal::clm), no_re, engine = "clm", reporter = "report_clmm")
+      single("ordinal::clm", quote(ordinal::clm), no_re_scaled,
+        engine = "clm", reporter = "report_clmm", scaled = scaled
+      )
     },
     "lme4::glmer" = {
       .fit_need("lme4", "a generalized linear mixed model")
@@ -1489,10 +1506,10 @@
     "stats::lm" = single("stats::lm", quote(stats::lm), no_re, engine = "lm", reporter = "report_glmm"),
     "nnet::multinom" = {
       .fit_need("nnet", "a multinomial logistic regression")
-      r <- .fit_eval(quote(nnet::multinom), no_re, data, trace = FALSE, maxit = 1000)
+      r <- .fit_eval(quote(nnet::multinom), no_re_scaled, data, trace = FALSE, maxit = 1000)
       result(
-        r$model, "multinom", NA_character_, "nnet::multinom", .call_string("nnet::multinom", no_re),
-        warnings = r$warnings, messages = r$messages
+        r$model, "multinom", NA_character_, "nnet::multinom", .call_string("nnet::multinom", no_re_scaled),
+        warnings = r$warnings, messages = r$messages, scaled = scaled
       )
     },
     "mclogit::mblogit" = {
@@ -1511,16 +1528,16 @@
       # with trace = FALSE; its warnings are still captured by .fit_eval().
       r <- NULL
       invisible(utils::capture.output(utils::capture.output(
-        r <- .fit_eval(quote(mclogit::mblogit), no_re, data,
+        r <- .fit_eval(quote(mclogit::mblogit), no_re_scaled, data,
           random = rnd, trace = FALSE, use.gradient = "numeric"
         ),
         type = "message"
       )))
       result(
         r$model, "mblogit", NA_character_, "mclogit::mblogit",
-        .call_string("mclogit::mblogit", no_re, paste0("random = ~ 1 | ", .bt(cluster), ", use.gradient = \"numeric\"")),
+        .call_string("mclogit::mblogit", no_re_scaled, paste0("random = ~ 1 | ", .bt(cluster), ", use.gradient = \"numeric\"")),
         random = paste0("(1 | ", .bt(cluster), ")"),
-        warnings = r$warnings, messages = r$messages
+        warnings = r$warnings, messages = r$messages, scaled = scaled
       )
     },
     stop(
@@ -1535,7 +1552,7 @@
 # Internal: Type III omnibus tests of a multinomial model. The test of a term covers
 # its coefficients in all comparisons with the reference category.
 #   * nnet::multinom(): likelihood-ratio tests. car::Anova() needs sum-to-zero
-#     contrasts and covariates centred at their means, so the model is refitted.
+#     contrasts, so the model is refitted. scale() centres the covariates.
 #   * mclogit::mblogit(): Wald tests, because it maximizes a quasi-likelihood.
 .omnibus_nominal <- function(fit, rec, data) {
   if (identical(fit$engine, "mblogit")) {
@@ -1545,17 +1562,11 @@
     stop("the 'car' package is needed for omnibus tests of this model class", call. = FALSE)
   }
   data[[rec$outcome]] <- droplevels(data[[rec$outcome]])
-  for (v in rec$predictors) {
-    if (isTRUE(rec$categorical[[v]])) {
-      stats::contrasts(data[[v]]) <- "contr.sum"
-    } else {
-      data[[v]] <- data[[v]] - mean(data[[v]])
-    }
-  }
+  for (v in setdiff(rec$predictors, fit$scaled)) stats::contrasts(data[[v]]) <- "contr.sum"
   model <- .fit_eval(quote(nnet::multinom), stats::formula(fit$model), data, trace = FALSE, maxit = 1000)$model
   tab <- car::Anova(model, type = 3, trace = FALSE)
   data.frame(
-    term = gsub("`", "", rownames(tab)), df1 = tab$Df, df2 = Inf, statistic = tab$`LR Chisq`,
+    term = .unscaled_terms(rownames(tab)), df1 = tab$Df, df2 = Inf, statistic = tab$`LR Chisq`,
     stat_name = "chisq", p = tab$`Pr(>Chisq)`, method = "LRT", stringsAsFactors = FALSE
   )
 }
@@ -1956,6 +1967,7 @@
     padj <- if (.adjustment_is_none(r$adjust)) c("p", "pminor") else c("padj", "padjminor")
     verdict <- if (p_na) "could not be assessed" else if (r$p.value < alpha) "was significant" else "was not significant"
     p_txt <- if (p_na) "$p$ = NA" else .fmt_p_macro(r$p.value, padj[[1]], padj[[2]])
+    values <- .fmt_estimate(c(r$estimate, r$lower.CL, r$upper.CL))
     if (identical(r$scale, "aligned ranks")) {
       # The ART-C estimate is a difference in aligned ranks: report the test
       # and the rank-biserial correlation on the raw outcome instead.
@@ -1974,14 +1986,14 @@
     paste0(
       "The contrast ", contrast, " of \\textit{", latex_escape(vars[[1]]), "}", at, " on ", dv_tex, " ",
       if (p_na) "could not be assessed" else if (r$p.value < alpha) "was significant" else "was not significant",
-      " ($", lab, " = ", .fmt_num(r$estimate), "$", or_txt, ", ",
+      " ($", lab, " = ", values[[1L]], "$", or_txt, ", ",
       if (!is.null(r$ci_adjust) && !is.na(r$ci_adjust) && !.adjustment_is_none(r$ci_adjust)) {
         paste0(.adjust_label(r$ci_adjust), "-adjusted ")
       } else {
         ""
       },
       format(round(conf_level * 100)), "\\% CI $[",
-      .fmt_num(r$lower.CL), ", ", .fmt_num(r$upper.CL), "]$", stat, ", ",
+      values[[2L]], ", ", values[[3L]], "]$", stat, ", ",
       if (p_na) "$p$ = NA" else .fmt_p_macro(r$p.value, padj[[1]], padj[[2]]), adj, ")."
     )
   }, character(1))
@@ -2166,6 +2178,16 @@
 #' and written into \code{$methods}. A singular final fit is flagged in
 #' \code{$singular}.
 #'
+#' @section Numeric predictors:
+#' Mixed, ordinal and multinomial models are fitted by numerical optimization. They
+#' get each numeric predictor as \code{scale(x)}, so that its unit does not decide
+#' whether the model converges. The coefficients of \code{$model} are therefore per
+#' standard deviation. The result sentences give each slope per unit of the data.
+#' With interactions, they name the levels and means of the other predictors at which
+#' the slope was computed. The test of a factor is taken at the mean of the numeric
+#' predictors. \code{re_reduction = "legacy"} fits the numeric predictors of mixed
+#' models as they are.
+#'
 #' @section Post-hoc contrasts:
 #' Each categorical predictor gets its own family of pairwise comparisons of
 #' its marginal means (averaged over the other factors), adjusted with
@@ -2207,7 +2229,8 @@
 #'   these versions, and \code{$emmeans} shows them for names that \pkg{emmeans}
 #'   uses itself. All other results have the names of the data.
 #' @param outcome The dependent variable (column name as string).
-#' @param predictors Character vector of independent variable column names.
+#' @param predictors Character vector of independent variable column names. Each
+#'   column needs at least two different values.
 #' @param cluster Optional column identifying the subject or cluster for
 #'   repeated-measures data -- the random-effect grouping factor.
 #' @param design One of \code{"auto"} (default; clustered when some
@@ -2278,9 +2301,10 @@
 #' @param re_reduction How the random-effects structure of a mixed model is reduced
 #'   when the full structure fails. \code{"stepwise"} (default) fits the full
 #'   structure with correlated random slopes first. If this fit of an \pkg{lme4}
-#'   model is singular or does not converge, it is repeated with the optimizers
-#'   \code{bobyqa} and \code{nlminbwrap}, and the converged fit with the highest
-#'   likelihood is used. If the full structure is still singular or does not
+#'   model is singular, almost singular or does not converge, it is repeated with the
+#'   optimizers \code{bobyqa} and \code{nlminbwrap}, and the converged fit with the
+#'   highest likelihood is used. A singular fit is preferred to another one with the
+#'   same likelihood. If the full structure is still singular or does not
 #'   converge, uncorrelated variance components replace the random slopes. For a
 #'   factor this is a random intercept per combination of cluster and level, e.g.
 #'   \code{(1 | id) + (1 | id:a)} (complex random intercepts; Scandola & Tidoni,
@@ -2644,15 +2668,19 @@ fit_recommended <- function(data, outcome, predictors = NULL, cluster = NULL,
     # Names as plain text, as in every other sentence fit_recommended() writes:
     # $sentences and sink_to are standalone LaTeX with no \providecommand stubs,
     # so a name macro such as \B{} would be an undefined control sequence.
-    op <- options(colleyRstats.name_macros = FALSE, colleyRstats.omnibus_override = if (!is.null(lrt_note)) omni)
+    op <- options(colleyRstats.name_macros = FALSE)
     text <- withCallingHandlers(tryCatch(
-      suppressMessages(do.call(fit$reporter, c(
-        list(report_object, dv = outcome),
-        # Mixed-model reporters: omnibus tests only. The pairwise sentences come
-        # from the Holm-adjusted $contrasts below, not from unadjusted
-        # treatment-coded coefficient tests.
-        if (fit$reporter %in% c("report_glmm", "report_clmm")) list(coefficients = FALSE, alpha = alpha)
-      ))),
+      suppressMessages(if (fit$reporter %in% c("report_glmm", "report_clmm")) {
+        # The omnibus tests and the slopes only. The pairwise sentences come from the
+        # Holm-adjusted $contrasts below, not from unadjusted treatment-coded
+        # coefficient tests.
+        .report_mixed(report_object,
+          dv = outcome, omnibus = if (is.null(omni)) FALSE else omni,
+          coefficients = FALSE, alpha = alpha, data_units = TRUE
+        )
+      } else {
+        do.call(fit$reporter, list(report_object, dv = outcome))
+      }),
       error = function(e) {
         warning("The result sentences could not be written: ", conditionMessage(e), call. = FALSE)
         NULL
@@ -2771,7 +2799,15 @@ fit_recommended <- function(data, outcome, predictors = NULL, cluster = NULL,
   rec$methods_text <- .recommendation_methods_text(rec)
   rec$methods_tex <- .methods_tex(rec$methods_text)
 
-  notes <- c(fit$notes, lrt_note, if (!is.null(equivalence)) paste0(
+  scaled_note <- if (length(fit$scaled) > 0L) {
+    several <- length(fit$scaled) > 1L
+    paste0(
+      "The numeric predictor", if (several) "s", " ", .and_list(paste0("`", fit$scaled, "`")),
+      if (several) " were" else " was", " standardized for the fit (`scale()`).",
+      if (!nominal) paste0(" ", if (several) "Their slopes are" else "Its slope is", " reported per unit of the data.")
+    )
+  }
+  notes <- c(scaled_note, fit$notes, lrt_note, if (!is.null(equivalence)) paste0(
     "Equivalence was tested with two one-sided tests (TOST; Lakens, 2017) against bounds of ",
     .eq_bounds_txt(eq_bounds), " in raw units of `", outcome, "`",
     if (.adjustment_is_none(equivalence$adjust[[1]])) {

@@ -377,7 +377,8 @@ test_that("numeric covariates are not silently turned into factors", {
     fit <- fit_recommended(sm, "y", c("cond", "age"), cluster = "id"),
     "Kept numeric predictor `age`"
   )
-  expect_true(is.numeric(stats::model.frame(fit$model)$age))
+  expect_true(is.numeric(fit$data$age))
+  expect_true("scale(age)" %in% names(stats::model.frame(fit$model)))
 
   # Integer condition codes are treated as categorical -- announced -- unless
   # `factors` says otherwise.
@@ -391,7 +392,7 @@ test_that("numeric covariates are not silently turned into factors", {
   expect_true(is.factor(stats::model.frame(f_codes$model)$cond))
   f_num <- fit_recommended(cd, "y", "cond", cluster = "id", factors = character(0), verbose = FALSE,
     rm_method = "lmm")
-  expect_true(is.numeric(stats::model.frame(f_num$model)$cond))
+  expect_true("scale(cond)" %in% names(stats::model.frame(f_num$model)))
 })
 
 
@@ -480,6 +481,79 @@ test_that("the results do not depend on the names of the columns", {
   expect_named(as.data.frame(both$emmeans[[1]])[1], "Condition (UI)")
   skip_if_not_installed("performance")
   check("n", "ui", outcome_type = "count")
+})
+
+
+test_that("the unit of a numeric predictor does not change the results", {
+  skip_if_not_installed("lmerTest")
+  skip_if_not_installed("emmeans")
+  skip_if_not_installed("ordinal")
+  set.seed(2)
+  d <- expand.grid(trial = 1:6, ui = c("a1", "a2"), id = 1:12)
+  d$time <- round(stats::runif(nrow(d), 0.2, 3), 3)
+  z <- d$time - 1.6
+  eta <- stats::rnorm(12, 0, 0.7)[d$id] + (0.3 + stats::rnorm(12, 0, 0.4)[d$id]) * z + 0.4 * (d$ui == "a2")
+  d$y <- eta + stats::rnorm(nrow(d))
+  d$hit <- stats::rbinom(nrow(d), 1, stats::plogis(eta))
+  d$rating <- as.integer(cut(d$y, c(-Inf, -1, 0, 1, Inf)))
+  d$choice <- cut(d$y, c(-Inf, 0, 1, Inf), labels = c("x", "y", "z"))
+  # The slope at `ui` = a1 per unit, in the text and from the model
+  expect_slope <- function(f, digits, transform = identity) {
+    txt <- grep("The slope of", f$text, value = TRUE)
+    per_unit <- lme4::fixef(f$model)[["scale(time)"]] / stats::sd(f$data$time)
+    expect_equal(as.numeric(sub("^.* = (-?[0-9.]+)\\$, 95.*$", "\\1", txt)), round(transform(per_unit), digits))
+  }
+  check <- function(outcome, type, cluster = "id", ...) {
+    run <- function(time) {
+      d$time <- time
+      fit_recommended(d, outcome, c("ui", "time"), cluster, outcome_type = type, verbose = FALSE, ...)
+    }
+    ref <- run(d$time)
+    # milliseconds since another origin
+    f <- run(1000 * d$time + 50000)
+    expect_equal(f$anova, ref$anova, tolerance = 1e-3)
+    expect_equal(f$contrasts, ref$contrasts, tolerance = 1e-3)
+    expect_identical(f$random, ref$random)
+    expect_identical(f$converged, ref$converged)
+    expect_identical(grep("The model had", f$text, value = TRUE), grep("The model had", ref$text, value = TRUE))
+    list(ref, f)
+  }
+  lmm <- check("y", "continuous")
+  expect_match(lmm[[1]]$recommendation$fit_call, "y ~ ui * scale(time)", fixed = TRUE)
+  expect_match(lmm[[1]]$methods, "The numeric predictor `time` was standardized for the fit (`scale()`). Its slope is reported per unit of the data.", fixed = TRUE)
+  expect_slope(lmm[[1]], 2)
+  expect_slope(lmm[[2]], 5)
+  check("rating", "ordinal", cluster = NULL)
+  if (requireNamespace("nnet", quietly = TRUE)) check("choice", "nominal", cluster = NULL)
+  skip_on_cran()
+  glmm <- check("hit", "binary", omnibus_test = "LRT")
+  expect_slope(glmm[[2]], 4, exp)
+  check("rating", "ordinal", omnibus_test = "LRT", random_slopes = character(0))
+})
+
+
+test_that("a column that is constant or infinite is refused by name", {
+  d <- data.frame(y = c(2.1, 3.4, 1.9, 4.2, 3.3, 2.8), g = factor(rep(c("a", "b"), 3)), `my x` = 3, check.names = FALSE)
+  d$one <- factor("only", levels = c("only", "never"))
+  expect_error(fit_recommended(d, "y", c("g", "my x"), verbose = FALSE), "The predictor `my x` has the same value in all 6 analysed rows", fixed = TRUE)
+  expect_error(recommend_test(d, "y", c("g", "one")), "Leave it out of `predictors`.", fixed = TRUE)
+  d$z <- c(1, 2, 3, Inf, 5, 6)
+  expect_error(recommend_test(d, "y", c("g", "z")), "The predictor `z` has infinite values", fixed = TRUE)
+  # p = 1 from a model of a constant outcome
+  d$hit <- 1
+  expect_error(fit_recommended(d, "hit", "g", outcome_type = "count", verbose = FALSE), "The outcome `hit` has the same value in all 6", fixed = TRUE)
+})
+
+
+test_that("estimates and equivalence bounds keep the decimals that they need", {
+  est <- getFromNamespace(".fmt_estimate", "colleyRstats")
+  expect_identical(est(c(0.256, -0.1, 0.612)), c("0.26", "-0.10", "0.61"))
+  expect_identical(est(c(0.00039, 0.00005, 0.00073)), c("0.00039", "0.00005", "0.00073"))
+  expect_identical(est(c(NA, NA, NA)), c("NA", "NA", "NA"))
+  bounds <- getFromNamespace(".eq_bounds_txt", "colleyRstats")
+  expect_identical(bounds(c(-0.005, 0.005)), "+/-0.005")
+  expect_identical(bounds(c(-0.5, 0.25)), "[-0.50, 0.25]")
+  expect_identical(bounds(c(-100000, 100000)), "+/-100000.00")
 })
 
 
@@ -1455,13 +1529,34 @@ test_that("other optimizers compete when the default one fails, and the call nam
   internal <- function(name) getFromNamespace(name, "colleyRstats")
   f <- internal(".fit_mixed_stepwise")(
     fails_by_default, "lme4::lmer", "Reaction", "Days", "Subject", lme4::sleepstudy,
-    slopes = "Days", slope_interaction = FALSE,
+    slopes = "Days", slope_interaction = FALSE, scaled = "Days",
     controls = internal(".retry_controls")(quote(lme4::lmerControl))
   )
   expect_true(f$converged)
   expect_identical(f$random, "(1 + scale(Days) | Subject)")
   expect_match(f$steps$step, "^full model \\(optimizer (bobyqa|nlminbwrap)\\)$")
   expect_match(f$call_str, "control = lme4::lmerControl(optimizer = ", fixed = TRUE)
+})
+
+test_that("a singular fit with the same likelihood decides, wherever the default optimizer stops", {
+  skip_if_not_installed("lme4")
+  set.seed(20)
+  d <- expand.grid(r = 1:3, x = c(-1, 0, 1), id = factor(1:8))
+  d$y <- stats::rnorm(8)[d$id] + stats::rnorm(nrow(d))
+  # The SD of the slope is 0.02 or 0 (relative to the residuals), without a search.
+  at <- function(formula, data, control = NULL) {
+    lme4::lmer(formula, data,
+      start = c(1, 0, if (is.null(control)) 0.02 else 0), control = lme4::lmerControl(optimizer = NULL)
+    )
+  }
+  same <- function(control) as.numeric(stats::logLik(suppressMessages(at(y ~ x + (1 + x | id), d, control))))
+  expect_lt(abs(same(NULL) - same("other")), 1e-4)
+  f <- getFromNamespace(".fit_mixed_stepwise", "colleyRstats")(
+    at, "lme4::lmer", "y", "x", "id", d,
+    slopes = "x", slope_interaction = FALSE, controls = list(other = quote("other"))
+  )
+  expect_identical(f$steps$step[[1]], "full model (optimizer other)")
+  expect_true(f$steps$singular[[1]])
 })
 
 test_that("a zero component does not remove the other variation of a multi-level factor", {
@@ -1494,8 +1589,6 @@ test_that("the unit of a numeric predictor does not decide which random slope is
   expect_identical(fits[[1]]$random, "(1 + scale(trial) | id)")
   expect_identical(fits[[2]]$random, "(1 + scale(block) | id)")
   expect_equal(fits[[1]]$anova$p, fits[[2]]$anova$p, tolerance = 1e-4)
-  # The slope is still reported in the unit of the data.
-  expect_equal(unname(lme4::fixef(fits[[2]]$model)[[2]]), 150 * unname(lme4::fixef(fits[[1]]$model)[[2]]), tolerance = 1e-4)
 })
 
 test_that("a singular generalized mixed model is reduced to uncorrelated components (C2)", {

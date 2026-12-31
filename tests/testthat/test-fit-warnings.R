@@ -43,8 +43,7 @@ test_that("a missing 'FSA' is a warning, and the methods text does not claim Dun
 
 test_that("a report sentence that cannot be written is a warning", {
   skip_if_not_installed("lme4")
-  testthat::local_mocked_bindings(reportGLMM = function(...) stop("no sentence"), .package = "colleyRstats")
-  testthat::local_mocked_bindings(report_glmm = function(...) stop("no sentence"), .package = "colleyRstats")
+  testthat::local_mocked_bindings(.report_mixed = function(...) stop("no sentence"), .package = "colleyRstats")
   set.seed(3)
   d <- data.frame(x = rnorm(30))
   d$y <- d$x + rnorm(30)

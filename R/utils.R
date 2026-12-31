@@ -353,6 +353,15 @@ expand_latex_macros <- function(x) {
   sub("^-(0(\\.0*)?)$", "\\1", sprintf(paste0("%.", digits, "f"), x))
 }
 
+# Internal: the number of decimals for values that differ by about `width`: two, or
+# more when `width` is below .05. A slope per millisecond is not "0.00 [0.00, 0.00]".
+.decimals <- function(width) {
+  if (isTRUE(width > 0 && width < 0.05)) 1 + ceiling(-log10(width)) else 2
+}
+
+# Internal: an estimate and its confidence limits, c(estimate, low, high), as text.
+.fmt_estimate <- function(x) .fmt_num(x, .decimals(x[[3L]] - x[[2L]]))
+
 # Internal: degrees of freedom for display. Integer dfs stay integers; the
 # fractional ones produced by Greenhouse-Geisser corrections or Kenward-Roger /
 # Welch approximations are rounded, so a sentence reads "F(1.81, 66.92)"

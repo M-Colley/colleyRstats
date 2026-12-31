@@ -368,6 +368,28 @@ test_that("a 'glmmTMB' model with a flat likelihood still gets its tests", {
 })
 
 
+test_that("counts without zeros are constant when all of them are one", {
+  skip_on_cran() # slow
+  skip_if_not_installed("glmmTMB")
+  skip_if_not_installed("emmeans")
+  set.seed(12)
+  d <- expand.grid(trial = 1:3, id = factor(1:12), g = factor(c("a", "b", "c")))
+  d$y <- ifelse(d$g == "c", 1, 1 + stats::rpois(nrow(d), exp(0.8 + stats::rnorm(12, sd = 0.4)[d$id])))
+  # With zeros, which have a part of their own in a hurdle model
+  d$z <- d$y * (d$trial > 1)
+  for (family in c("truncated_poisson", "truncated_nbinom2")) for (zi in c(~0, ~1)) {
+    d$count <- if (identical(zi, ~0)) d$y else d$z
+    fit <- function(formula) quiet(glmmTMB::glmmTMB(formula, d, get(family, asNamespace("glmmTMB"))(), ziformula = zi))
+    m <- fit(count ~ g + (1 | id))
+    expect_identical(quiet(.separation(m)), if (identical(zi, ~0)) "`g` = c" else character(0), label = family)
+    test <- quiet(.omnibus_table(m))
+    expected <- 2 * (fit(count ~ 1 + (1 | id))$fit$objective - m$fit$objective)
+    expect_equal(test$statistic, expected, tolerance = 1e-3, label = family)
+    expect_lt(test$p, 1e-6)
+  }
+})
+
+
 test_that("a 'glmmTMB' model without over-dispersion gets the tests of the plain model", {
   skip_on_cran() # slow
   skip_if_not_installed("glmmTMB")

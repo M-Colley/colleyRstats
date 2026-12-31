@@ -1817,7 +1817,7 @@
     return(list(grid = con, table = .art_contrast_effect_sizes(tab, f, at, rec, data)))
   }
 
-  args <- list(fit$model, specs = f)
+  args <- list(fit$model, specs = f, cov.keep = 0)
   if (length(by)) args$by <- by
   if (identical(fit$engine, "lm_hc3")) args$vcov. <- car::hccm(fit$model, type = "hc3")
   # A separate error term per contrast: no sphericity assumption.

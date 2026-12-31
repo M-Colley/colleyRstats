@@ -111,6 +111,16 @@ test_that("save_paper_figure() names the titles that the output cuts", {
   expect_warning(save(p + ggplot2::labs(caption = strrep(wide, 3)), columns = 2), "caption. Use a larger `width`")
   expect_identical(grDevices::dev.cur(), before)
 
+  # The check adds no copy of a warning of the plot, and its own errors do not matter.
+  limited <- p + ggplot2::ylim(11, 40)
+  expect_length(capture_warnings(save(limited)), 1L)
+  local_mocked_bindings(.cut_titles = function(...) stop("invalid font type"))
+  expect_no_error(save(p))
+})
+
+test_that("the figures of the plot wrappers need two columns", {
+  file <- withr::local_tempfile(fileext = ".pdf")
+  save <- function(...) suppressMessages(save_paper_figure(..., filename = file))
   wrapper <- suppressMessages(suppressWarnings(ggbetweenstatsWithPriorNormalityCheck(mtcars, "cyl", "mpg", "MPG")))
   expect_warning(save(wrapper), "subtitle, right axis title")
   expect_no_warning(save(wrapper, columns = 2))

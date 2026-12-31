@@ -163,8 +163,8 @@ that varies within clusters and whose levels are replicated within a
 cluster, or a numeric covariate with enough repeated observations,
 by-cluster random slopes are added (Barr et al., 2013);
 \code{\link[=fit_recommended]{fit_recommended()}} simplifies the structure when the fit is singular.
-For a binary outcome with one answer per combination of conditions, a random
-slope needs at least three answers per cluster and level.
+For a binary or nominal outcome with one answer per combination of conditions, a
+random slope needs at least three answers per cluster and level.
 \item \strong{For a continuous outcome, which test does the design call
 for?} By default (\code{selection = "prespecified"}) the design alone
 decides: Welch's test for independent groups, Type III HC3 tests for a
@@ -184,8 +184,8 @@ models, cumulative link models, multinomial models, and their mixed-model
 counterparts: linear mixed models (LMM), generalized linear mixed models
 (GLMM, \code{lme4}/\code{glmmTMB}), cumulative link mixed models (CLMM,
 \code{ordinal}) and multinomial mixed models (fitted with \code{glmmTMB} as
-the equivalent Poisson model; Chen & Kuo, 2001). A nominal outcome with one answer
-per participant and condition gets the generalized Cochran-Mantel-Haenszel test,
+the equivalent Poisson model; Chen & Kuo, 2001). A nominal outcome with one
+categorical predictor that varies within clusters gets a permutation test (\pkg{coin}),
 unless \code{random_slopes} is given.
 \code{selection = "pretest"} adds ordinary ANOVA (Type III sums of squares
 for factorial designs) and the rank-based methods (Kruskal--Wallis with

@@ -288,7 +288,8 @@ corrections under "Wrong or missing results" apply to every setting.
   of .231 in an example. The Type III tests need sum-to-zero contrasts.
 - `fit_recommended()` tests the predictors of a nominal outcome. It used to return
   the fitted model without any test or sentence. Independent observations get
-  likelihood-ratio tests, and the mixed model gets Wald tests.
+  likelihood-ratio tests, a single condition that varies within participants gets a
+  permutation test, and mixed models get Wald tests.
 - The mixed model for a nominal outcome is fitted with 'glmmTMB' instead of 'mclogit'.
   'mclogit' 0.9.15 did not reach the optimum for three or more categories and warned
   about "false convergence" for every model. With its numeric gradient, it reported
@@ -296,13 +297,16 @@ corrections under "Wrong or missing results" apply to every setting.
   such variation. The new model is the equivalent Poisson model of the counts (Chen &
   Kuo, 2001), and `$model` is this 'glmmTMB' object. Its tests do not depend on the
   reference category.
-- A nominal outcome with one answer per participant and condition is analysed with the
-  generalized Cochran-Mantel-Haenszel test (`stats::mantelhaen.test()`), with the
-  participants as strata. The tests of a mixed model find effects that do not exist in
-  such data: 16% of them were significant in simulations with 16 participants, three
-  conditions and no effect. With several predictors, a mixed model whose random effects
-  have an SD above 20 gets no likelihood-ratio tests. In an example without an effect, the
-  interaction had chi-square(2) = 100.
+- A nominal outcome with one condition that varies within participants is analysed with a
+  permutation test of 'coin'. With one answer per participant and condition, it is the
+  generalized Cochran-Mantel-Haenszel test (`coin::cmh_test()`). With several answers, the
+  same test compares the shares of the answers (`coin::independence_test()`). In
+  simulations with 16 participants, three conditions and no effect, 4% to 5% of these
+  tests were significant. With one answer per condition, it was 16% for a mixed model.
+  `random_slopes` requests the mixed model.
+- With several predictors and a cluster, a nominal outcome gets a mixed model. A model
+  whose random effects have an SD above 20 gets no likelihood-ratio tests. In an example
+  without an effect, the interaction had chi-square(2) = 100.
 - The mixed model for a nominal outcome has random effects per participant and
   condition when trials repeat. A test with random intercepts only was significant in
   17% to 37% of simulated data sets without an effect. With the new random effects, it

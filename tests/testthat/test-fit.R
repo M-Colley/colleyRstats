@@ -736,7 +736,7 @@ test_that("a clustered nominal outcome is fitted with random effects for its cat
   latent <- stats::rnorm(20, 0, 1.2)[d$id] + 0.5 * (d$cond == "B") + stats::rlogis(nrow(d))
   d$`my pick` <- cut(latent, c(-Inf, -0.5, 1, Inf), labels = c("p", "q", "r"))
   run <- function(outcome) {
-    fit_recommended(d, outcome, "cond", cluster = "id", outcome_type = "nominal", verbose = FALSE)
+    fit_recommended(d, outcome, "cond", cluster = "id", outcome_type = "nominal", random_slopes = "cond", verbose = FALSE)
   }
   sds <- function(f) {
     txt <- grep("random intercepts", f$text, value = TRUE)
@@ -781,12 +781,16 @@ test_that("participants can differ in the effect of a condition on a nominal out
   d <- expand.grid(trial = 1:8, ui = factor(c("a", "b", "c")), id = factor(1:12))
   eta <- cbind(0, matrix(stats::rnorm(24), 12)[d$id, ] + matrix(stats::rnorm(72), 36)[interaction(d$id, d$ui), ])
   d$pick <- apply(exp(eta), 1, function(z) sample(c("red", "green", "blue"), 1, prob = z))
-  run <- function(...) fit_recommended(d, "pick", "ui", cluster = "id", verbose = FALSE, ...)
+  run <- function(random_slopes = "ui") {
+    fit_recommended(d, "pick", "ui", cluster = "id", random_slopes = random_slopes, verbose = FALSE)
+  }
   fit <- run()
   expect_equal(fit$anova$statistic, 4.92, tolerance = 0.05)
   expect_match(fit$methods, "It has the random effects `(1 | id) + (1 | id:ui)` for each category", fixed = TRUE)
   # Without these random effects, the test is wrong.
-  expect_lt(run(random_slopes = character(0))$anova$p, 0.01)
+  expect_lt(run(character(0))$anova$p, 0.01)
+  # The permutation test needs no model of these differences.
+  expect_gt(run(NULL)$anova$p, 0.1)
 
   # Participants do not differ here. The REML fit has SDs of zero and no standard errors.
   skip_if_not_installed("nnet")
@@ -1025,13 +1029,18 @@ test_that("a nominal outcome with one answer per condition is compared within pa
   d$choice <- strsplit("wuvvvuvwuuuuvuvuvuvvvuvuuuuuuuvvwuvvuuwwvuuuwvvv", "")[[1]]
   run <- function(data, ..., verbose = FALSE) fit_recommended(data, "choice", "ui", cluster = "P ID", verbose = verbose, ...)
   expect_message(fit <- run(d, verbose = TRUE), "No pairwise post-hoc comparisons", fixed = TRUE)
-  expect_identical(fit$recommendation$model_function, "stats::mantelhaen.test")
+  expect_identical(fit$recommendation$model_function, "coin::cmh_test")
   expect_equal(unlist(fit$anova[c("statistic", "df1", "p")]), c(statistic = 6.71, df1 = 4, p = 0.152), tolerance = 1e-3)
   expect_match(fit$text, "The generalized Cochran--Mantel--Haenszel test of choice across ui was not significant", fixed = TRUE)
-  expect_match(fit$methods, "The test uses the answers of 8 of 16 levels of `P ID`.", fixed = TRUE)
+  expect_match(fit$methods, "The test uses the answers of 8 of 16 levels of `P ID`. The others have no information on the effect: 8 with the same answer in all rows.", fixed = TRUE)
   expect_match(ggplot2::get_labs(plot_fit(fit))$subtitle, "chi-squared(4) = 6.71, p = .152", fixed = TRUE)
-  your_data <- d
-  expect_equal(eval(str2lang(fit$recommendation$fit_call))$p.value, fit$anova$p)
+  # The reported call works with the raw data.
+  p_of_call <- function(fit, your_data) as.numeric(coin::pvalue(eval(str2lang(fit$recommendation$fit_call))))
+  expect_equal(p_of_call(fit, transform(d, ui = ordered(ui), check.names = FALSE)), fit$anova$p)
+  missing <- transform(d, choice = replace(choice, c(1, 17, 40), NA), check.names = FALSE)
+  fit <- run(missing)
+  expect_equal(p_of_call(fit, missing), fit$anova$p)
+  expect_match(fit$methods, "1 with a single level of `ui`", fixed = TRUE)
 
   # Two conditions and three categories: the Stuart-Maxwell test, here from the formula of
   # Fleiss and Everitt (1971).
@@ -1050,16 +1059,45 @@ test_that("a nominal outcome with one answer per condition is compared within pa
   two$choice[same] <- "w"
   expect_equal(run(two)$anova[c("statistic", "p")], data.frame(statistic = expected$statistic, p = expected$p.value), ignore_attr = TRUE)
 
-  # A few repeated answers do not change the test. An explicit choice of the random
-  # effects or repeated answers in most conditions lead to the mixed model.
-  route <- function(data, ...) recommend_test(data, "choice", "ui", cluster = "P ID", ...)$model_function
-  expect_identical(route(rbind(d, d[1:3, ])), "stats::mantelhaen.test")
-  expect_identical(route(d, random_slopes = character(0)), "glmmTMB::glmmTMB")
-  expect_identical(route(rbind(d, d)), "glmmTMB::glmmTMB")
+  # Six participants answer a, then b. Six others answer c, then d. The covariance matrix of
+  # the test is singular.
+  pairs <- data.frame(`P ID` = rep(1:12, 2), ui = rep(c("x", "y"), each = 12), choice = rep(c("a", "c", "b", "d"), each = 6), check.names = FALSE)
+  expect_equal(unlist(run(pairs)$anova[c("statistic", "df1")]), c(statistic = 12, df1 = 2))
+  few <- pairs[c(1:12, 13, 19), ]
+  expect_warning(run(few), "Only 2 of 12 levels of `P ID` have several levels of `ui`", fixed = TRUE)
+})
 
-  # Half of the participants use only the categories u and v, the others only x and y.
-  d$choice <- ifelse(as.integer(d$`P ID`) > 8, c(u = "x", v = "y", w = "x")[d$choice], c(u = "u", v = "v", w = "u")[d$choice])
-  expect_error(run(d), "some categories of `choice` or some levels of `ui` never occur together", fixed = TRUE)
+test_that("a nominal outcome with several answers per condition is compared within participants", {
+  skip_if_not_installed("coin")
+  # The same answer four times in one condition is no additional information.
+  set.seed(4)
+  d <- expand.grid(ui = c("a", "b", "c"), id = 1:16)
+  d$choice <- sample(c("left", "right", "none"), 48, TRUE)
+  run <- function(data, ...) fit_recommended(data, "choice", "ui", cluster = "id", verbose = FALSE, ...)
+  repeated <- d[rep(1:48, rep(c(1, 1, 4), 16)), ]
+  expect_equal(run(repeated)$anova$p, run(d)$anova$p)
+
+  # With two conditions, a permutation can only change the sign of the difference of a
+  # participant. The covariance matrix of the sum is therefore the sum of the squares.
+  two <- expand.grid(trial = 1:5, ui = c("a", "b"), id = 1:20)
+  two$choice <- sample(c("left", "right", "none"), 200, TRUE)
+  fit <- run(two)
+  share <- prop.table(table(two$id, two$ui, two$choice), 1:2)
+  gap <- share[, "a", 1:2] - share[, "b", 1:2]
+  expect_equal(fit$anova$statistic, drop(colSums(gap) %*% solve(crossprod(gap), colSums(gap))))
+  expect_match(fit$text, "The permutation test of choice across ui was", fixed = TRUE)
+  your_data <- two
+  expect_equal(as.numeric(coin::pvalue(eval(str2lang(fit$recommendation$fit_call)))), fit$anova$p)
+
+  # An explicit choice of the random effects requests the mixed model.
+  route <- function(...) recommend_test(two, "choice", "ui", cluster = "id", ...)$model_function
+  expect_identical(route(), "coin::independence_test")
+  expect_identical(route(random_slopes = character(0)), "glmmTMB::glmmTMB")
+  expect_message(run(two, omnibus_test = "LRT"), NA)
+  expect_message(
+    fit_recommended(two, "choice", "ui", cluster = "id", omnibus_test = "LRT"),
+    "The test is unchanged: Permutation test of the shares of the answers", fixed = TRUE
+  )
 })
 
 test_that("a multinomial mixed model that is not estimable has no tests", {
@@ -1069,16 +1107,19 @@ test_that("a multinomial mixed model that is not estimable has no tests", {
   # to 300, and the likelihood-ratio tests gave chisq(2) = 100 for the interaction.
   d <- expand.grid(id = factor(1:20), a = c("a1", "a2"), b = c("b1", "b2"))
   d$choice <- strsplit("uwwvvwuuvuvvuwwuuvwwuwwvuwwvvuvvuuvuuvwwvwuvvwuwuuvvuwvvuvuvuwuvuwuwvuvvuuwuuvwv", "")[[1]]
-  warned <- testthat::capture_warnings(
-    fit <- fit_recommended(d, "choice", c("a", "b"), cluster = "id", verbose = FALSE)
-  )
+  run <- function(...) fit_recommended(d, "choice", ..., cluster = "id", verbose = FALSE)
+  warned <- testthat::capture_warnings(fit <- run(c("a", "b"), random_slopes = c("a", "b")))
   expect_length(grep("the likelihood of this multinomial mixed model is not reliable", warned), 1L)
   expect_true(all(is.na(fit$anova$p)))
+  expect_match(fit$methods, "have no tests, because its random effects are too large", fixed = TRUE)
   expect_match(fit$text, "effect of \\textit{a} on choice could not be assessed", fixed = TRUE, all = FALSE)
 
-  # The combination of both factors has a test.
+  # By default, such a model has only random intercepts. A single factor and the combination
+  # of both have a permutation test.
+  expect_identical(recommend_test(d, "choice", c("a", "b"), cluster = "id")$random$term, "(1 | id)")
+  expect_gt(run("a")$anova$p, 0.05)
   d$both <- interaction(d$a, d$b)
-  expect_equal(fit_recommended(d, "choice", "both", cluster = "id", verbose = FALSE)$anova$p, 0.611, tolerance = 1e-3)
+  expect_equal(run("both")$anova$p, 0.611, tolerance = 1e-3)
 })
 
 test_that("the predictors of a nominal outcome are tested", {
@@ -1196,7 +1237,7 @@ test_that("a clustered nominal outcome stored as text is fitted", {
   set.seed(8)
   d <- data.frame(id = factor(rep(1:20, each = 6)), cond = factor(rep(c("A", "B"), 60)))
   d$choice <- sample(c("p", "q", "r"), 120, TRUE)
-  f <- suppressWarnings(fit_recommended(d, "choice", "cond", cluster = "id", verbose = FALSE))
+  f <- suppressWarnings(fit_recommended(d, "choice", "cond", cluster = "id", random_slopes = "cond", verbose = FALSE))
   expect_identical(f$engine, "multinom_mixed")
 })
 
@@ -1206,7 +1247,8 @@ test_that("a nominal outcome is counted whatever the columns are called", {
   d <- data.frame(id = rep(1:20, each = 6), cond = rep(c("A", "B"), 60), choice = sample(c("p", "q", "r"), 120, TRUE))
   fit <- function(names) {
     names(d) <- names
-    suppressWarnings(fit_recommended(d, names[3], names[2], cluster = names[1], outcome_type = "nominal", verbose = FALSE))
+    suppressWarnings(fit_recommended(d, names[3], names[2], cluster = names[1], outcome_type = "nominal",
+                                     random_slopes = names[2], verbose = FALSE))
   }
   expected <- fit(names(d))$anova[-1]
   # Arguments of dplyr::count(), and the column with the counts

@@ -41,6 +41,7 @@ Suggests:
     callr,
     car,
     clipr,
+    coin,
     conflicted,
     easystats,
     emmeans,

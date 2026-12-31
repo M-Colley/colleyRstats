@@ -68,19 +68,27 @@ designs <- list(
     d$y <- factor(findInterval(latent, c(-1.5, -0.5, 0.5, 1.5)) + 1, ordered = TRUE)
     list(d, c("a", "b"), "ordinal")
   },
-  # One of three categories, with one answer or two to three answers per condition.
-  nominal_single = function() nominal(1L),
-  nominal_repeated = function() nominal(pick(2, 3))
+  # One of three categories: one answer per condition, another number of answers in each
+  # condition, and one answer per combination of two factors.
+  nominal_single = function() nominal(crossed(pick(12, 16, 24, 36), a = levels_of(3)), "a"),
+  nominal_repeated = function() {
+    d <- crossed(pick(12, 16, 24, 36), a = levels_of(3))
+    nominal(d[rep(seq_len(nrow(d)), c(1, 1, pick(1, 3, 6))[d$a]), ], "a")
+  },
+  nominal_factorial = function() {
+    nominal(crossed(pick(12, 16, 24, 36), a = levels_of(2), b = levels_of(pick(2, 3))), c("a", "b"))
+  }
 )
-nominal <- function(trials) {
-  d <- crossed(pick(16, 24, 36), a = levels_of(3), trial = seq_len(trials))
+# Participants differ in their preferences and in the effect of `a`.
+nominal <- function(d, predictors) {
+  differ <- function(g, sd) rnorm(nlevels(g), 0, sd)[g]
   sd <- pick(0, 0.7, 1.5)
   rare <- pick(0.05, 0.1, 0.2, 0.33)
-  utility <- cbind(log(0.6 * (1 - rare)), log(0.4 * (1 - rare)) + rnorm(nlevels(d$id), 0, sd)[d$id],
-    log(rare) + rnorm(nlevels(d$id), 0, sd)[d$id])
+  utility <- log(c(0.6 * (1 - rare), 0.4 * (1 - rare), rare)) +
+    t(replicate(3, differ(d$id, sd) + differ(interaction(d$id, d$a), sd)))
   gumbel <- -log(-log(runif(3 * nrow(d))))
-  d$y <- c("x", "y", "z")[max.col(utility + gumbel)]
-  if (length(unique(d$y)) == 3) list(d, "a", "nominal")
+  d$y <- c("x", "y", "z")[max.col(t(utility) + gumbel)]
+  if (length(unique(d$y)) == 3) list(d, predictors, "nominal")
 }
 
 one <- function(seed, design) {

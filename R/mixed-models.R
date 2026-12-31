@@ -318,22 +318,38 @@ classify_outcome <- function(y, ordinal_max_levels = 11L) {
 }
 
 
-# Internal: the test of a nominal outcome when the participants have one answer per level
-# of the only predictor: the generalized Cochran-Mantel-Haenszel test with the participants
-# as strata (Agresti, 2013). Participants who always give the same answer have no
-# information in it. A category that only they chose would make its covariance matrix
-# singular.
+# Internal: the test of a nominal outcome when the only predictor is a condition that varies
+# within participants. With one answer per participant and condition, it is the generalized
+# Cochran-Mantel-Haenszel test with the participants as strata (Agresti, 2013). With several
+# answers, the same permutation test (Hothorn et al., 2006) compares the shares of the
+# answers. A participant with a single condition has no information, and 'coin' refuses it.
 #
-# The mixed model is not reliable for this design, because the Laplace approximation of its
-# likelihood is far off. In simulations with 16 participants, three conditions and no
-# effect, 16% of its tests were significant, and 3% of these tests.
-.cmh_call <- function(outcome, predictor, cluster) {
+# The mixed model is less reliable for this design. With one answer per condition, the
+# Laplace approximation of its likelihood is far off. Significant tests in simulated data
+# (16 participants, three conditions, three categories; the effect differs between
+# participants and is zero on average):
+#                                      this test   mixed model   CMH test of all answers
+#   1 answer per condition                    4%           16%                        4%
+#   1, 1 and 6 answers                        5%            0%                       11%
+# With an effect, 45% of these tests and 39% of those of the mixed model were significant
+# for 4 answers per condition, and 23% and 29% for 10 answers.
+.nominal_within_call <- function(outcome, predictor, cluster, several) {
   y <- .bt(outcome)
+  x <- .bt(predictor)
   id <- .bt(cluster)
+  by_condition <- paste0(" ~ factor(", x, ", ordered = FALSE) | factor(", id, "), data = _")
   paste0(
-    "dplyr::filter(your_data, dplyr::n_distinct(", y, ") > 1, .by = ", id, ") |> stats::xtabs(~ ",
-    paste(.bt(predictor), y, id, sep = " + "), ", data = _, drop.unused.levels = TRUE) |> ",
-    "stats::mantelhaen.test(correct = FALSE)"
+    "tidyr::drop_na(your_data, ", paste(c(y, x, id), collapse = ", "), ") |> ",
+    "dplyr::filter(dplyr::n_distinct(", x, ") > 1, .by = ", id, ") |> ",
+    if (several) {
+      paste0(
+        "dplyr::mutate(", y, " = factor(", y, ")) |> ",
+        "dplyr::summarise(.share = rbind(proportions(table(", y, "))), .by = c(", x, ", ", id, ")) |> ",
+        "coin::independence_test(.share", by_condition, ", teststat = \"quadratic\")"
+      )
+    } else {
+      paste0("coin::cmh_test(factor(", y, ")", by_condition, ")")
+    }
   )
 }
 
@@ -362,11 +378,13 @@ classify_outcome <- function(y, ordinal_max_levels = 11L) {
 # interaction slope only when the full within-cells are replicated (several
 # trials per participant and condition) and the fixed part has the interaction.
 #
-# A binary answer has little information, and the likelihood of a model with several
-# random effects is approximated. So with one answer per cell, a slope needs three answers
-# per level. Without this rule, 11% of the tests of the interaction were significant in 167
-# simulated designs (2 x 2 or 2 x 3, no interaction), and 39% of those with slopes for both
-# factors. With random intercepts only, it was 6%.
+# A binary or nominal answer has little information, and the likelihood of a model with
+# several random effects is approximated. So with one answer per cell, a slope needs three
+# answers per level. Without this rule, 11% of the tests of the interaction were significant
+# in 167 simulated designs with a binary outcome (2 x 2 or 2 x 3, no interaction), and 39%
+# of those with slopes for both factors. With random intercepts only, it was 6%. For a
+# nominal outcome (2 x 2), 76% of 79 models with slopes could not be estimated, and one of
+# 798 models with random intercepts.
 .random_terms <- function(cluster, slopes = character(0), slope_interaction = FALSE,
                           interaction = TRUE, scaled = NULL) {
   cl <- .bt(cluster)
@@ -388,7 +406,7 @@ classify_outcome <- function(y, ordinal_max_levels = 11L) {
 # reason for a random effect, and lme4 refuses one. `design = "between"` with
 # repeated rows per cluster still has to model the cluster: ignoring it would
 # treat each participant's trials as independent observations.
-.design_info <- function(data, predictors, categorical, cluster, design, random_slopes = NULL, binary = FALSE) {
+.design_info <- function(data, predictors, categorical, cluster, design, random_slopes = NULL, few_answers = FALSE) {
   has_cluster <- !is.null(cluster)
   repeated <- has_cluster && anyDuplicated(data[[cluster]]) > 0L
   if (identical(design, "within") && has_cluster && !repeated) {
@@ -445,7 +463,7 @@ classify_outcome <- function(y, ordinal_max_levels = 11L) {
     trial_replicates <- length(wc) > 0 && rep_share(interaction(data[wc], drop = TRUE))
   }
   slopes <- names(replicated)[replicated]
-  if (binary && !trial_replicates) {
+  if (few_answers && !trial_replicates) {
     slopes <- Filter(function(p) !categorical[[p]] || rep_share(data[[p]], 3), slopes)
   }
   if (!is.null(random_slopes)) {
@@ -821,8 +839,8 @@ classify_outcome <- function(y, ordinal_max_levels = 11L) {
 #'     cluster, or a numeric covariate with enough repeated observations,
 #'     by-cluster random slopes are added (Barr et al., 2013);
 #'     [fit_recommended()] simplifies the structure when the fit is singular.
-#'     For a binary outcome with one answer per combination of conditions, a random
-#'     slope needs at least three answers per cluster and level.
+#'     For a binary or nominal outcome with one answer per combination of conditions, a
+#'     random slope needs at least three answers per cluster and level.
 #'   \item \strong{For a continuous outcome, which test does the design call
 #'     for?} By default (\code{selection = "prespecified"}) the design alone
 #'     decides: Welch's test for independent groups, Type III HC3 tests for a
@@ -841,8 +859,8 @@ classify_outcome <- function(y, ordinal_max_levels = 11L) {
 #' counterparts: linear mixed models (LMM), generalized linear mixed models
 #' (GLMM, \code{lme4}/\code{glmmTMB}), cumulative link mixed models (CLMM,
 #' \code{ordinal}) and multinomial mixed models (fitted with \code{glmmTMB} as
-#' the equivalent Poisson model; Chen & Kuo, 2001). A nominal outcome with one answer
-#' per participant and condition gets the generalized Cochran-Mantel-Haenszel test,
+#' the equivalent Poisson model; Chen & Kuo, 2001). A nominal outcome with one
+#' categorical predictor that varies within clusters gets a permutation test (\pkg{coin}),
 #' unless \code{random_slopes} is given.
 #' \code{selection = "pretest"} adds ordinary ANOVA (Type III sums of squares
 #' for factorial designs) and the rank-based methods (Kruskal--Wallis with
@@ -1022,7 +1040,9 @@ recommend_test <- function(data, outcome, predictors = NULL, cluster = NULL,
   if (identical(outcome_type, "nominal") && length(unique(d[[outcome]])) == 2L) outcome_type <- "binary"
 
   categorical <- .categorical_predictors(d, predictors, cluster, factors)
-  dsg <- .design_info(d, predictors, categorical, cluster, design, random_slopes, binary = identical(outcome_type, "binary"))
+  dsg <- .design_info(d, predictors, categorical, cluster, design, random_slopes,
+    few_answers = outcome_type %in% c("binary", "nominal")
+  )
   if (dsg$clustered && !is.null(cluster) && nrow(unique(d[c(outcome, cluster)])) == length(unique(d[[cluster]]))) {
     stop(
       "The outcome `", outcome, "` has the same value in all rows of each `", cluster,
@@ -1073,9 +1093,8 @@ recommend_test <- function(data, outcome, predictors = NULL, cluster = NULL,
     random = dsg$random, normal = normal, homogeneous = homogeneous,
     dispersion = dispersion, n_groups = n_groups, selection = selection,
     n_categories = length(unique(d[[outcome]])),
-    # One answer per cluster and level of the only predictor, apart from a few cells.
-    one_answer = dsg$clustered && is.null(random_slopes) && length(predictors) == 1L &&
-      all(categorical, dsg$within) && !any(dsg$replicated),
+    only_within = dsg$clustered && is.null(random_slopes) && length(predictors) == 1L && all(categorical, dsg$within),
+    several_answers = anyDuplicated(d[c(cluster, predictors)]) > 0L,
     safe_names = .safe_names(d, intersect(c(outcome, predictors, cluster), names(d))),
     rm_anova = identical(rm_method, "anova") && isTRUE(rm_design$needs_strata),
     rm_complete = isTRUE(rm_design$complete), art_strata = identical(art_error, "strata"),
@@ -1096,7 +1115,7 @@ recommend_test <- function(data, outcome, predictors = NULL, cluster = NULL,
     re <- .re_structures(cluster, random$slopes, dsg$numeric, random$slope_interaction)
     random$term <- random$candidates <- paste(c(re$intercept, re$components), collapse = " + ")
   }
-  if (rec$model_function %in% c("nparLD::nparLD", "stats::mantelhaen.test")) random <- NULL
+  if (rec$model_function %in% .classical_tests) random <- NULL
 
   n_clusters <- if (dsg$clustered && !is.null(cluster)) length(unique(d[[cluster]])) else NA_integer_
 
@@ -1231,15 +1250,21 @@ recommend_test <- function(data, outcome, predictors = NULL, cluster = NULL,
       )
     },
     count = .recommend_count(ctx, f_mixed, f_fixed, make, if (clustered) points("lme4::glmer")),
-    nominal = if (isTRUE(ctx$one_answer)) {
+    nominal = if (isTRUE(ctx$only_within)) {
+      several <- isTRUE(ctx$several_answers)
       make(
-        paste0("Generalized Cochran-Mantel-Haenszel test (strata: ", cl, ")"), "stats::mantelhaen.test", NA_character_,
-        .cmh_call(ctx$outcome, predictors, cl),
         paste0(
-          "the outcome is unordered categorical with one answer per `", cl, "` and level of `", predictors,
-          "`, so the answers are compared within each `", cl, "`"
+          if (several) "Permutation test of the shares of the answers" else "Generalized Cochran-Mantel-Haenszel test",
+          " (strata: ", cl, ")"
         ),
-        alternatives = "a multinomial logistic mixed model (glmmTMB) with several answers per condition"
+        if (several) "coin::independence_test" else "coin::cmh_test", NA_character_,
+        .nominal_within_call(ctx$outcome, predictors, cl, several),
+        paste0(
+          "the outcome is unordered categorical and each `", cl, "` has ",
+          if (several) "answers at several levels" else "one answer per level", " of `", predictors,
+          "`, so the ", if (several) "shares of the ", "answers are compared within each `", cl, "`"
+        ),
+        alternatives = "a multinomial logistic mixed model (glmmTMB), which `random_slopes` requests"
       )
     } else if (clustered) {
       new <- function(x) ifelse(x %in% names(ctx$safe_names), ctx$safe_names[x], x)
@@ -1732,8 +1757,8 @@ recommend_test <- function(data, outcome, predictors = NULL, cluster = NULL,
 
 # Internal: the routes that run a test without fitting a model.
 .classical_tests <- c(
-  "stats::t.test", "stats::oneway.test", "stats::wilcox.test", "stats::kruskal.test", "stats::mantelhaen.test",
-  "nparLD::nparLD"
+  "stats::t.test", "stats::oneway.test", "stats::wilcox.test", "stats::kruskal.test", "coin::cmh_test",
+  "coin::independence_test", "nparLD::nparLD"
 )
 
 
@@ -1751,7 +1776,7 @@ recommend_test <- function(data, outcome, predictors = NULL, cluster = NULL,
   }
   # Descriptive first words lose their capital; names and acronyms keep it.
   article <- .indefinite_article(s)
-  if (grepl("^(Factorial|Generalized Cochran|Intercept|Linear regression|Logistic|Mixed-design|Multinomial|Negative|One-way|Rank|Repeated)", s)) {
+  if (grepl("^(Factorial|Generalized Cochran|Intercept|Linear regression|Logistic|Mixed-design|Multinomial|Negative|One-way|Permutation|Rank|Repeated)", s)) {
     substr(s, 1L, 1L) <- tolower(substr(s, 1L, 1L))
   }
   paste(article, s)
@@ -2457,7 +2482,7 @@ print.colley_recommendation <- function(x, ...) {
     " was fitted for ", dv_tex, "."
   )
   df_txt <- if (!is.null(ci_method)) paste0(", using ", .df_method_label(ci_method)) else ""
-  if (!is.null(omni) && nrow(omni) > 0) {
+  if (!is.null(omni) && any(!is.na(omni$p))) {
     lrt <- "method" %in% names(omni) && all(omni$method == "LRT")
     test <- if (lrt) {
       "likelihood-ratio $\\chi^2$ tests"

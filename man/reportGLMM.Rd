@@ -97,6 +97,11 @@ of a model for a binary, count or ordinal outcome has only the lowest or only th
 highest value. All tests are then likelihood-ratio tests, and the text says why;
 see "Conditions in which all values are equal" in \code{\link[=fit_recommended]{fit_recommended()}}.
 
+\strong{Quadrature.} Fit a \code{glmer()} with one random intercept and few
+observations per participant with \code{nAGQ = 20}. The default of \pkg{lme4}, the
+Laplace approximation of the likelihood, is far off for few binary observations.
+Likelihood-ratio tests use quadrature for such a model in any case.
+
 \strong{Degrees of freedom.} Coefficient \eqn{t}-tests of linear mixed
 models use Satterthwaite's degrees of freedom (\pkg{lmerTest}; the
 asymptotic normal approximation when it is not installed), and the sentence

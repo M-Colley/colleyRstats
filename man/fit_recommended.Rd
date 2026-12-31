@@ -325,6 +325,17 @@ The same happens in a model of a nominal outcome with a \code{cluster} when a ca
 never occurs in a condition.
 }
 
+\section{Quadrature}{
+
+The likelihood of a mixed model for a binary, count or ordinal outcome is an integral
+over the random effects. The default of the fitting functions is the Laplace
+approximation, which is far off when a participant has few binary answers. A model with
+one random intercept in \code{lme4::glmer()} or \code{ordinal::clmm()} is fitted with
+adaptive Gauss-Hermite quadrature: \code{nAGQ = 20}, or 50 when the SD of the random
+intercepts is above 5. These functions have no quadrature for several random effects,
+and \code{glmmTMB::glmmTMB()} has none at all.
+}
+
 \section{Participants who differ extremely}{
 
 Participants who give almost the same answer in all conditions lead to random

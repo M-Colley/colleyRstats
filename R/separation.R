@@ -234,11 +234,16 @@
 }
 
 
-# Internal: is this a clmm() with one random intercept and without quadrature? Its
-# standard errors can be wrong, so that p is 0 without any effect. ordinal 2026.7-26 stops
-# the inner iterations before it updates the curvature, so the log-likelihood jumps between
-# neighbouring points. The standard errors come from finite differences, which turn a tiny
-# jump into a huge curvature.
+# Internal: does this clmm() or glmer() with one random intercept have fewer quadrature
+# points than it needs? The default is one point, the Laplace approximation of the
+# likelihood. With few binary observations per participant, it is far off. In an example
+# with three trials per participant, the likelihood-ratio test of a condition without errors
+# was 2.09 instead of 12.51.
+#
+# The standard errors of such a clmm() can be wrong, so that p is 0 without any effect.
+# ordinal 2026.7-26 stops the inner iterations before it updates the curvature, so the
+# log-likelihood jumps between neighbouring points. The standard errors come from finite
+# differences, which turn a tiny jump into a huge curvature.
 #
 # Standard errors that differed by more than 25% from the exact ones of 'glmmTMB', in
 # simulated data by the SD of the participants:
@@ -246,14 +251,37 @@
 #   20 points: 0 of 248 data sets up to an estimated SD of 5
 # Above, they can be wrong with any number of points, see .unreliable_se(). With several
 # random terms, clmm() uses other code. 0 of 1500 data sets had this error.
-.is_laplace <- function(model) {
-  inherits(model, "clmm") && length(model$ST) == 1L && length(model$ST[[1L]]) == 1L &&
-    model$nAGQ %in% 0:4
+.is_coarse <- function(model) {
+  one <- if (inherits(model, "clmm")) {
+    length(model$ST) == 1L && length(model$ST[[1L]]) == 1L
+  } else if (inherits(model, "glmerMod")) {
+    identical(unname(lme4::getME(model, "cnms")), list("(Intercept)"))
+  } else {
+    .is_glmer_model(model)
+  }
+  one && .n_points(model) < .points(model)
 }
 
 
-# Internal: the number of quadrature points that such a model needs.
-.clmm_points <- function(model) if (model$ST[[1L]][[1L]] > 5) 50 else 20
+# Internal: the number of quadrature points that such a model has, and that it needs.
+.n_points <- function(model) {
+  as.numeric(if (isS4(model)) model@devcomp$dims[["nAGQ"]] else if (inherits(model, "clmm")) model$nAGQ else 1)
+}
+.points <- function(model) if (.intercept_sd(model) > 5) 50 else 20
+
+
+# Internal: is this a model of 'glmmTMB' that lme4::glmer() can fit with quadrature?
+# 'glmmTMB' has only the Laplace approximation.
+.is_glmer_model <- function(model) {
+  if (!inherits(model, "glmmTMB")) {
+    return(FALSE)
+  }
+  parts <- model$modelInfo
+  stats::family(model)$family %in% c("binomial", "poisson") &&
+    identical(deparse(parts$allForm$ziformula), "~0") && is.null(parts$map) &&
+    identical(unname(parts$reTrms$cond$cnms), list("(Intercept)")) &&
+    identical(names(parts$reStruc$condReStruc[[1L]]$blockCode), "us") && requireNamespace("lme4", quietly = TRUE)
+}
 
 
 # Internal: the largest SD of random intercepts, with the name of its grouping factor.
@@ -298,7 +326,7 @@
 
 # Internal: stop when the standard errors of a clmm() are wrong.
 .check_clmm <- function(model) {
-  if (!.is_laplace(model) || length(model$beta) == 0L) {
+  if (!inherits(model, "clmm") || !.is_coarse(model) || length(model$beta) == 0L) {
     return(invisible())
   }
   X <- scale(.fixed_matrix(model), scale = FALSE)
@@ -316,7 +344,7 @@
     stop(
       "The standard errors of this `clmm()` model are wrong, for example ", signif(se[[i]], 2), " instead of ",
       signif(right[[i]], 2), " for `", colnames(X)[[i]], "`, so its tests are not valid. This numerical error of ",
-      "'ordinal' can occur with one random intercept. Fit the model with `nAGQ = ", .clmm_points(model), "`.",
+      "'ordinal' can occur with one random intercept. Fit the model with `nAGQ = ", .points(model), "`.",
       call. = FALSE
     )
   }
@@ -396,7 +424,8 @@
 # fitted the model has taken its data with it. Returns the `model`, its `loglik` and its
 # design matrix `B` with the intercept.
 .refit <- function(model, W, keep) {
-  fun <- .ml_function(model)
+  fun <- if (.is_glmer_model(model)) quote(lme4::glmer) else .ml_function(model)
+  by_lme4 <- identical(fun[[2L]], quote(lme4))
   ordinal <- inherits(model, c("clm", "clmm"))
   f <- stats::formula(model)
   outside <- if (is.null(environment(f))) globalenv() else environment(f)
@@ -444,11 +473,11 @@
   # variables in its call can be gone with the function that fitted it.
   original <- stats::getCall(model)
   value <- function(a) tryCatch(eval(original[[a]], outside), error = function(e) NULL)
-  cl <- list(control = value("control"))
+  cl <- list(control = if (!by_lme4 || isS4(model)) value("control"))
+  if (by_lme4 || inherits(model, "clmm")) cl$nAGQ <- if (.is_coarse(model)) .points(model) else .n_points(model)
   if (ordinal) {
     cl <- c(cl, model[c("link", "threshold")], model$formulas[c("nominal", "scale")])
-    if (inherits(model, "clmm")) cl$nAGQ <- if (.is_laplace(model)) .clmm_points(model) else model$nAGQ
-  } else if (inherits(model, "glmmTMB")) {
+  } else if (identical(fun, quote(glmmTMB::glmmTMB))) {
     # Parameters with a given value, e.g. an SD. The coefficients are different here.
     given <- list(start = value("start"), map = model$modelInfo$map)
     if (!is.null(given$map) && is.null(given$start) && !is.null(original$start)) stop("the values of `start` are not available")
@@ -456,9 +485,8 @@
     cl <- c(cl, lapply(given, function(values) values[setdiff(names(values), "beta")]))
   } else if (inherits(model, "negbin")) {
     cl$link <- stats::family(model)$link
-  } else {
-    if (!identical(fun, quote(lme4::glmer.nb))) cl$family <- stats::family(model)
-    if (isS4(model)) cl$nAGQ <- model@devcomp$dims[["nAGQ"]]
+  } else if (!identical(fun, quote(lme4::glmer.nb))) {
+    cl$family <- stats::family(model)
   }
   cl <- lapply(Filter(Negate(is.null), cl), function(a) if (inherits(a, "formula")) rename(a) else a)
   if (!is.null(offset)) {
@@ -482,8 +510,13 @@
     )
   }
   best <- fit()
+  # The random intercepts can differ more under the null hypothesis.
+  if (.is_coarse(best)) {
+    cl$nAGQ <- .points(best)
+    best <- fit()
+  }
   # The default optimizer of lme4 can stop with an error, or below the maximum.
-  if (isS4(model) && (inherits(best, "error") || length(best@optinfo$conv$lme4$messages) > 0L)) {
+  if (by_lme4 && (inherits(best, "error") || length(best@optinfo$conv$lme4$messages) > 0L)) {
     for (control in .retry_controls(quote(lme4::glmerControl))) {
       other <- fit(control)
       if (!inherits(other, "error") && (inherits(best, "error") || .loglik(other) > .loglik(best))) best <- other
@@ -516,8 +549,8 @@
   cells <- if (flexible) .constant_conditions(model)
   out <- list(X = X, rows = cells$rows, D = if (is.null(cells)) matrix(0, ncol(X), 0L) else cells$D)
   rest <- setdiff(seq_len(nrow(X)), unlist(out$rows))
-  # .refit() uses maximum likelihood, and quadrature for a clmm() without it.
-  by_ml <- (isS4(model) || !isTRUE(model$modelInfo$REML)) && !.is_laplace(model) && is.null(.plain_family(model))
+  # .refit() uses maximum likelihood, and quadrature for a model that needs it.
+  by_ml <- (isS4(model) || !isTRUE(model$modelInfo$REML)) && !.is_coarse(model) && is.null(.plain_family(model))
   fit <- if ((length(out$rows) > 0L || !by_ml) && length(rest) > 0L) {
     tryCatch(.refit(model, X, rest), error = function(e) NULL)
   }

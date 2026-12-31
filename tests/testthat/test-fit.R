@@ -1990,7 +1990,7 @@ test_that("omnibus_test = 'LRT' gives Type III likelihood-ratio tests (C8)", {
   expect_identical(unique(fw$anova$method), "Wald")
   expect_identical(unique(fl$anova$method), "LRT")
   ref <- suppressMessages(afex::mixed(z ~ A * B + (1 | id), d,
-    family = stats::binomial(), method = "LRT", type = 3, progress = FALSE
+    family = stats::binomial(), method = "LRT", type = 3, progress = FALSE, nAGQ = 20
   ))$anova_table
   expect_equal(fl$anova$statistic, ref$Chisq, tolerance = 1e-4)
   expect_equal(fl$anova$df1, ref[["Chi Df"]])

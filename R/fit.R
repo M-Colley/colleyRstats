@@ -510,54 +510,6 @@
 }
 
 
-# Internal: why the tests of a model are likelihood-ratio tests, for $methods and the
-# reports. `cells` is the value of .separation().
-.separation_text <- function(cells, outcome) {
-  paste0(
-    if (length(cells) > 0L) {
-      paste0(
-        "With ", paste(cells, collapse = ", and also with "), ", `", outcome,
-        "` has only one value, so a coefficient of the model is infinite (separation). "
-      )
-    } else {
-      "A coefficient of the model is infinite or almost infinite (separation). "
-    },
-    "Wald tests are not valid then (Hauck & Donner, 1977)."
-  )
-}
-
-
-# Internal: which differences on the scale of the linear predictor are infinite. The
-# value is `est` with infinite differences, or NA for a difference between two
-# conditions that both have only one outcome value.
-.infinite_estimates <- function(est, se, chisq) {
-  flat <- !is.na(se) & se > 10
-  infinite <- (flat & chisq > 1e-3) | (is.na(se) & abs(est) > 5)
-  est[infinite] <- sign(est[infinite]) * Inf
-  est[flat & !infinite] <- NA
-  est
-}
-
-
-# Internal: a contrast table with likelihood-ratio tests, for a model with an infinite
-# coefficient. An infinite difference has no standard error and no confidence interval.
-.lrt_contrasts <- function(tab, con, model, adjust) {
-  L <- con@linfct
-  tests <- .lrt(model, lapply(seq_len(nrow(L)), function(i) L[i, , drop = FALSE]))
-  b <- colnames(.fixed_matrix(model))
-  se <- suppressWarnings(sqrt(rowSums((L[, b, drop = FALSE] %*% .fixed_vcov(model)[b, b]) * L[, b, drop = FALSE])))
-  est <- .infinite_estimates(drop(L %*% con@bhat), se, tests$chisq)
-  odd <- !is.finite(est)
-  tab$estimate[odd] <- if (all(tab$scale %in% c("odds ratio", "ratio"))) exp(est[odd]) else est[odd]
-  tab[odd | is.na(se), c("SE", "lower.CL", "upper.CL")] <- NA_real_
-  tab$statistic <- tests$chisq
-  tab$df <- tests$df
-  tab$p.value <- stats::ave(tests$p, ifelse(is.na(tab$by), "", tab$by), FUN = function(p) stats::p.adjust(p, adjust))
-  tab$test <- "LRT"
-  tab
-}
-
-
 # Internal: validate `equivalence_bounds` and return c(lower, upper) or NULL.
 .check_equivalence_bounds <- function(b) {
   if (is.null(b)) return(NULL)
@@ -1667,7 +1619,7 @@
     for (category in if (length(factors) > 0L) unique(y)) {
       missing <- .cells_where(data, stats::terms(stats::reformulate(factors)), function(i) !category %in% y[i])
       if (length(missing) > 0L) {
-        stop("`", rec$outcome, "` = ", category, " does not occur with ", missing[[1L]],
+        stop("`", rec$outcome, "` = ", category, " does not occur with ", names(missing)[[1L]],
           ", so a coefficient of the model is infinite (separation). Merge rare categories or leave them out.",
           call. = FALSE
         )
@@ -2126,7 +2078,7 @@
     )
     # Latent-scale log odds differences are also given as odds ratios.
     or_txt <- if (identical(r$scale, "log odds (latent)")) {
-      paste0(" (OR = ", .fmt_or(exp(r$estimate)), ")")
+      paste0(" ($OR = ", .fmt_or(exp(r$estimate)), "$)")
     } else {
       ""
     }

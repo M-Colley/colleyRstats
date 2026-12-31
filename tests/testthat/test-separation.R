@@ -133,13 +133,96 @@ test_that("all models of counts, ratings and binary outcomes handle such conditi
   check(d, "tasks", "count", "glmmtmb", function(x) glmmTMB::glmmTMB(form("tasks", x, re), d, nbinom2), "id")
   f <- check(d, "rating", "ordinal", "clmm", function(x) ordinal::clmm(form("stage", x, re), data = d), "id")
   expect_equal(f$contrasts$estimate[2:3], c(-Inf, -Inf))
-  expect_match(f$text[length(f$text)], " = -\\infty$ (OR = 0), $\\chi^2(1) = ", fixed = TRUE)
+  expect_match(f$text[length(f$text)], " = -\\infty$ ($OR = 0$), $\\chi^2(1) = ", fixed = TRUE)
 
   # A condition with one outcome value has no information on its own random slope.
   f <- quiet(fit_recommended(d, "hit", "g", cluster = "id", verbose = FALSE))
   expect_true(f$random_effects_steps$singular[1])
   expect_false(grepl("1 + g", f$random, fixed = TRUE))
   expect_match(f$methods, "not identified (a condition has only one outcome value)", fixed = TRUE)
+})
+
+
+test_that("the tests are right when the model does not converge", {
+  for (p in c("lme4", "ordinal", "emmeans")) skip_if_not_installed(p)
+  # The Hessian of clmm() is wrong here, with a standard error below 0.1 for the infinite
+  # coefficient. The expected values come from nested models.
+  d <- data.frame(
+    id = factor(rep(1:12, 3)), g = rep(c("a", "b", "c"), each = 12),
+    y = c(4, 3, 2, 3, 5, 1, 1, 5, 2, 3, 4, 2, rep(5, 12), 2, 4, 2, 3, 5, 1, 1, 3, 2, 5, 4, 1)
+  )
+  f <- fit_recommended(d, "y", "g", "id", outcome_type = "ordinal", verbose = FALSE)
+  expect_identical(f$separation, "`g` = b")
+  expect_equal(f$anova$statistic, 36.319, tolerance = 1e-4)
+  expect_equal(f$contrasts$statistic, c(30.846, 0.4129, 32.662), tolerance = 1e-4)
+  # Everything that is finite is the same as without condition b.
+  m <- summary(ordinal::clmm(ordered(y) ~ g + (1 | id), data = d[d$g != "b", ]))$coefficients
+  expect_equal(f$contrasts$estimate, c(-Inf, -m["gc", "Estimate"], Inf), tolerance = 1e-3)
+  expect_equal(f$contrasts$SE[2], m["gc", "Std. Error"], tolerance = 1e-3)
+  expect_match(f$text[length(f$text)], "= \\infty$ ($OR = \\infty$), ", fixed = TRUE)
+
+  # glmer() stops with an error for the null model in which b and c are equal.
+  d <- data.frame(id = factor(rep(1:12, 4)), g = rep(c("a", "b", "c", "d"), each = 12), y = 0L)
+  d$y[c(18, 25, 28, 30, 32, 34:36, (37:48)[-c(6, 10)])] <- 1L
+  f <- fit_recommended(d, "y", "g", "id", verbose = FALSE)
+  chisq <- c(1.4298, 12.674, 21.788, 7.3680, 15.407, 1.8605)
+  expect_equal(f$contrasts$statistic, chisq, tolerance = 1e-4)
+  expect_equal(f$contrasts$p.value, stats::p.adjust(stats::pchisq(chisq, 1, lower.tail = FALSE), "holm"), tolerance = 1e-3)
+  expect_length(f$warnings, 0L)
+})
+
+
+test_that("the conditions that are infinite under a null hypothesis are found", {
+  expect_identical(.can_cancel(matrix(c(1, -2, 0), 1)), c(TRUE, TRUE, TRUE))
+  expect_identical(.can_cancel(matrix(c(1, 2, 0), 1)), c(FALSE, FALSE, TRUE))
+  expect_identical(.can_cancel(cbind(c(1, 0), c(0, 1), c(-1, -1), c(1, 1))), rep(TRUE, 4))
+  expect_identical(.can_cancel(cbind(c(1, 0), c(0, 1), c(-1, 0))), c(TRUE, FALSE, TRUE))
+  expect_identical(.can_cancel(matrix(0, 1, 0)), logical(0))
+})
+
+
+test_that("the reports do not need the data of the fit", {
+  for (p in c("parameters", "emmeans", "lme4", "glmmTMB")) skip_if_not_installed(p)
+  d <- successes()
+  d$id <- factor(rep(1:15, 3))
+  binomial <- stats::binomial()
+  report <- function(m) quiet(reportGLMM(m, dv = "y"))
+  m <- quiet(stats::glm(y ~ g + x, binomial, d))
+  before <- report(m)
+  d <- d[order(d$y), ][1:20, ]
+  expect_identical(report(m), before)
+
+  d <- successes()
+  d$id <- factor(rep(1:15, 3))
+  form <- y ~ g + (1 | id)
+  m <- quiet(lme4::glmer(form, d, binomial))
+  inside <- function(f, dat, ...) quiet(f(form, data = dat, family = binomial, ...))
+  expect_identical(report(inside(lme4::glmer, d)), report(m))
+  # A REML fit has no likelihood ratio, so the model is refitted.
+  expect_identical(report(inside(glmmTMB::glmmTMB, d, REML = TRUE))[2:4], report(m)[2:4])
+})
+
+
+test_that("infinite coefficients are not tested without a likelihood", {
+  skip_if_not_installed("parameters")
+  skip_if_not_installed("emmeans")
+  d <- successes()
+  m <- quiet(stats::glm(y ~ g, stats::quasipoisson(), d))
+  text <- testthat::capture_messages(s <- reportGLMM(m, dv = "y"))
+  expect_match(text, "could not be computed (likelihood-ratio tests need a maximum likelihood fit of", fixed = TRUE, all = FALSE)
+  expect_match(s[1], "Such coefficients are not tested.", fixed = TRUE)
+  expect_match(s[2], "$IRR = 1.29$, 95\\% CI $[", fixed = TRUE)
+  expect_match(s[3], "on y could not be assessed ($IRR = 0$, $p$ = NA).", fixed = TRUE)
+
+  skip_if_not_installed("ordinal")
+  d$rating <- factor(ifelse(d$g == "c", 5, 1 + d$x %% 5), ordered = TRUE)
+  d$id <- factor(rep(1:15, 3))
+  # The functions of 'ordinal' find each other only when the package is attached.
+  suppressPackageStartupMessages(withr::local_package("ordinal"))
+  m <- quiet(ordinal::clmm2(rating ~ g, random = id, data = d, Hess = TRUE))
+  s <- quiet(reportCLMM(m, dv = "rating"))
+  expect_match(s[2], "The contrast \\textit{b} vs.\\ \\textit{a} of \\textit{g} on rating was not significant ($OR = ", fixed = TRUE)
+  expect_match(s[3], "on rating could not be assessed ($OR = \\infty$, $p$ = NA).", fixed = TRUE)
 })
 
 
@@ -205,6 +288,11 @@ test_that("the null models keep offsets, weights, random effects and rows", {
   check(
     lme4::glmer(count ~ gap + offset(log(time)) + (1 | id), d, poisson),
     lme4::glmer(count ~ offset(log(time)) + (1 | id), complete, poisson)
+  )
+  skip_if_not_installed("glmmTMB")
+  check(
+    glmmTMB::glmmTMB(count ~ g + (1 | id), d, poisson, offset = log(time)),
+    glmmTMB::glmmTMB(count ~ (1 | id), d, poisson, offset = log(time))
   )
 })
 

@@ -188,13 +188,13 @@ fit$text   # shortened here: model fit and random effects follow the main effect
 #> The main effect of \textit{condition} on rating was significant
 #>   ($\chi^2(2) = 14.68$, \pminor{.001}).
 #> The contrast \textit{A} vs.\ \textit{B} of \textit{condition} on rating was not significant
-#>   ($b_{\mathrm{logit}} = -1.30$ (OR = 0.27), Bonferroni-adjusted 95\% CI $[-2.72, 0.13]$,
+#>   ($b_{\mathrm{logit}} = -1.30$ ($OR = 0.27$), Bonferroni-adjusted 95\% CI $[-2.72, 0.13]$,
 #>   $z = -2.17$, \padj{.060}, Holm-adjusted).
 #> The contrast \textit{A} vs.\ \textit{C} of \textit{condition} on rating was significant
-#>   ($b_{\mathrm{logit}} = -2.51$ (OR = 0.08), Bonferroni-adjusted 95\% CI $[-4.07, -0.94]$,
+#>   ($b_{\mathrm{logit}} = -2.51$ ($OR = 0.08$), Bonferroni-adjusted 95\% CI $[-4.07, -0.94]$,
 #>   $z = -3.83$, \padjminor{.001}, Holm-adjusted).
 #> The contrast \textit{B} vs.\ \textit{C} of \textit{condition} on rating was not significant
-#>   ($b_{\mathrm{logit}} = -1.21$ (OR = 0.30), Bonferroni-adjusted 95\% CI $[-2.56, 0.14]$,
+#>   ($b_{\mathrm{logit}} = -1.21$ ($OR = 0.30$), Bonferroni-adjusted 95\% CI $[-2.56, 0.14]$,
 #>   $z = -2.14$, \padj{.060}, Holm-adjusted).
 
 fit$contrasts[c("term", "level1", "level2", "estimate", "SE", "statistic", "p.value", "adjust")]

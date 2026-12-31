@@ -136,8 +136,19 @@
     insight::get_modelmatrix(model)
   }
   if (is.list(X)) X <- X$X # ordinal::clm()
-  b <- .fixed_coef(model)
-  X[, !colnames(X) %in% c("(Intercept)", names(b)[is.na(b)]), drop = FALSE]
+  X[, !colnames(X) %in% c("(Intercept)", .dropped_coefs(model)), drop = FALSE]
+}
+
+
+# Internal: the names of the fixed effects that the fitting function dropped, because
+# their columns of the model matrix follow from other columns.
+.dropped_coefs <- function(model) {
+  if (inherits(model, "clmm")) { # coef() leaves them out
+    columns <- setdiff(colnames(insight::get_modelmatrix(model)), "(Intercept)")
+    return(if (length(columns) > length(model$beta)) setdiff(columns, names(model$beta)))
+  }
+  b <- if (inherits(model, "merMod")) lme4::fixef(model, add.dropped = TRUE) else .fixed_coef(model)
+  names(b)[is.na(b)]
 }
 
 

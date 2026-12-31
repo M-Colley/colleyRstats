@@ -1945,11 +1945,13 @@ print.colley_recommendation <- function(x, ...) {
   }
   # Cumulative-link models: keep exactly the location coefficients ($beta).
   # This drops thresholds named "1|2", but also the "threshold.1" / "spacing"
-  # parameters of equidistant or symmetric thresholds.
-  if (inherits(model, c("clm", "clmm")) && !is.null(model$beta)) {
+  # parameters of equidistant or symmetric thresholds. A level such as "tap|swipe"
+  # has the same sign, so the name alone does not identify a threshold.
+  if (inherits(model, c("clm", "clmm", "clm2", "clmm2"))) {
     df <- df[gsub("`", "", df$Parameter) %in% gsub("`", "", names(model$beta)), , drop = FALSE]
+  } else if (!inherits(model, c("lm", "merMod", "glmmTMB", "polr"))) {
+    df <- df[!grepl("|", df$Parameter, fixed = TRUE), , drop = FALSE]
   }
-  df <- df[!grepl("|", df$Parameter, fixed = TRUE), , drop = FALSE]
   if (!isTRUE(include_intercept)) {
     df <- df[df$Parameter != "(Intercept)", , drop = FALSE]
   }

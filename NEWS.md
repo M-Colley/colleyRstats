@@ -227,6 +227,8 @@ corrections under "Wrong or missing results" apply to every setting.
   these tests were significant in simulated data without an effect. The figures and
   `fit_recommended()` add the correction now (3.4%), also to interactions such as 4 x 4
   conditions with 8 participants.
+- `reportGLMM()` and `reportCLMM()` left out the contrast of a level with the sign `|` in
+  its name, e.g. "tap|swipe", without a message.
 - `report_all()` lost all results when one dependent variable could not be analysed. It
   continues with the other ones now, and a warning names the variable and the reason.
 - `reportggstatsplotPostHoc()` names the pairs of conditions that have no test, e.g. two

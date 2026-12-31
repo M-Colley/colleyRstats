@@ -575,6 +575,20 @@ test_that("only location / conditional-mean coefficients are reported", {
   expect_true(all(grepl("IRR", out_z[grepl("vs.", out_z, fixed = TRUE)])))
 })
 
+test_that("a level with the sign | in its name keeps its contrast", {
+  # Such a coefficient was taken for a threshold ("1|2") and disappeared without a message.
+  skip_if_not_installed("ordinal")
+  set.seed(1)
+  d <- data.frame(id = gl(12, 6), cond = factor(rep(c("base", "tap|swipe", "zoom"), 24)), y = stats::rnorm(72))
+  d$r <- factor(sample(4, 72, TRUE), ordered = TRUE)
+  contrasts <- function(text) sum(grepl("vs.", text, fixed = TRUE))
+  expect_identical(contrasts(suppressMessages(reportGLMM(stats::lm(y ~ cond, d), dv = "y"))), 2L)
+  expect_identical(contrasts(suppressMessages(reportCLMM(ordinal::clm(r ~ cond, data = d), dv = "r"))), 2L)
+  # Nominal effects are thresholds that differ between the conditions.
+  nominal <- ordinal::clm(r ~ 1, nominal = ~cond, data = d)
+  expect_identical(contrasts(suppressMessages(reportCLMM(nominal, dv = "r"))), 0L)
+})
+
 test_that("reportGLMM can write to a .tex sink", {
   skip_if_not_installed("lme4")
   skip_if_not_installed("parameters")

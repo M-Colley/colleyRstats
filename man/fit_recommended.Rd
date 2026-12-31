@@ -220,7 +220,7 @@ negative-binomial (\pkg{MASS}) and logistic GLMs, Type III factorial ANOVA
 (\pkg{afex}, or \pkg{car}), heteroscedasticity-robust (HC3) factorial ANOVA
 (\pkg{car}), the aligned rank transform (\pkg{ARTool}), rank-based repeated
 measures (\pkg{nparLD}), multinomial regression (\pkg{nnet}) and its mixed
-counterpart (\pkg{mclogit}), and the classical one-way ANOVA / Welch /
+counterpart (\pkg{mgcv}), and the classical one-way ANOVA / Welch /
 Kruskal-Wallis / Wilcoxon tests. Model packages live in \code{Suggests}: a
 branch you use needs its package installed, and says which one if it is
 not.
@@ -285,9 +285,10 @@ estimate cell comparisons across between-subjects levels, and
 
 A multinomial model compares each category with a reference category, and the
 test of a predictor covers all of these comparisons. Independent observations
-get Type III likelihood-ratio tests (\code{car::Anova()}). The mixed model has a
-random intercept only and gets Type III Wald tests
-(\code{emmeans::joint_tests()}). Pairwise contrasts are not computed.
+get Type III likelihood-ratio tests (\code{car::Anova()}). The mixed model
+(\code{mgcv::gam()}, REML) has an independent random intercept per cluster for each
+category and no random slopes. It gets Type III Wald tests, which do not depend on
+the choice of the reference category. Pairwise contrasts are not computed.
 }
 
 \examples{

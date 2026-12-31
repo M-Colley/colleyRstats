@@ -174,7 +174,8 @@ ANOVA, repeated-measures ANOVA (\pkg{afex}), linear and generalized linear
 models, cumulative link models, multinomial models, and their mixed-model
 counterparts: linear mixed models (LMM), generalized linear mixed models
 (GLMM, \code{lme4}/\code{glmmTMB}), cumulative link mixed models (CLMM,
-\code{ordinal}) and multinomial mixed models (\code{mclogit::mblogit}).
+\code{ordinal}) and multinomial mixed models (\code{mgcv::gam} with the
+\code{multinom} family).
 \code{selection = "pretest"} adds ordinary ANOVA (Type III sums of squares
 for factorial designs) and the rank-based methods (Kruskal--Wallis with
 Dunn's test, Wilcoxon, the Aligned Rank Transform, nparLD).

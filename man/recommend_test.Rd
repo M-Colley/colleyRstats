@@ -143,9 +143,13 @@ follows a transparent three-question tree:
 \enumerate{
 \item \strong{What is the outcome's measurement scale?}
 (via \code{\link[=classify_outcome]{classify_outcome()}}: continuous, ordinal, binary, count, nominal.)
-This fixes the model family. A count is checked for over-dispersion
-(\code{performance::check_overdispersion()}, Pearson
-\eqn{\chi^2}/df); an over-dispersed count is modelled as negative
+This fixes the model family. A count is checked for over-dispersion: with
+the Pearson \eqn{\chi^2} statistic for independent observations
+(\code{performance::check_overdispersion()}), and with a likelihood-ratio
+test of a negative-binomial against a Poisson model for clustered
+observations. The Pearson statistic misses the over-dispersion of clustered
+counts, because its degrees of freedom ignore the random intercepts. An
+over-dispersed count is modelled as negative
 binomial (\code{glmmTMB::glmmTMB(family = nbinom2)} when clustered,
 \code{MASS::glm.nb()} otherwise).
 \item \strong{Are the observations independent or clustered?}

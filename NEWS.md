@@ -167,6 +167,14 @@ existing scripts. To reproduce the tests and numbers of 0.3.2 with
   example. The text names the condition and gives the ratio as infinity or zero.
   `$separation` holds the condition. **Re-run models with a condition that has 0% or
   100% successes, only zero counts, or only the lowest or the highest rating.**
+- The check for over-dispersion missed most over-dispersed counts of repeated-measures
+  designs, so `recommend_test()` and `fit_recommended()` used a Poisson model whose
+  p-values are too small. With 20 participants, two conditions and one count per
+  condition, the check found 16% of the over-dispersed data sets, and 15.5% of 400
+  data sets without any effect were significant. A likelihood-ratio test against a
+  negative-binomial model decides now. It finds 62%, and 11.0% are significant. A
+  condition with zeros only no longer hides the over-dispersion of the other conditions.
+  **Re-run Poisson mixed models of counts.**
 - `reportArtCon()` and `reportArtConTable()` computed the rank-biserial
   correlation of within-subjects contrasts as if the samples were independent,
   which understated it (.23 instead of .79 in an example with 16 participants).

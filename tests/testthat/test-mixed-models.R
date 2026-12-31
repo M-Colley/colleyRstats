@@ -195,7 +195,8 @@ test_that("over-dispersed counts are recommended a negative-binomial model", {
   expect_true(r$dispersion$overdispersed)
   expect_gt(r$dispersion$ratio, 3)
   expect_identical(r$model_function, "MASS::glm.nb")
-  expect_match(r$methods_text, "over-dispersed")
+  expect_match(r$methods_text, "over-dispersed (dispersion ratio = ", fixed = TRUE)
+  expect_output(print(r), "Dispersion     : over-dispersed (dispersion ratio = ", fixed = TRUE)
 
   skip_if_not_installed("lme4")
   set.seed(6)
@@ -205,6 +206,41 @@ test_that("over-dispersed counts are recommended a negative-binomial model", {
   expect_identical(r_cl$model_function, "glmmTMB::glmmTMB")
   expect_match(r_cl$fit_call, "nbinom2")
 })
+
+test_that("over-dispersion of clustered counts is found with few rows per cluster", {
+  quiet <- function(expr) suppressWarnings(suppressMessages(expr))
+  skip_if_not_installed("lme4")
+  skip_if_not_installed("glmmTMB")
+  # The Pearson statistic of the Poisson model gave p = .249, because its degrees of
+  # freedom ignore the random intercepts.
+  set.seed(5)
+  d <- data.frame(id = factor(rep(1:20, each = 2)), g = factor(rep(c("a", "b"), 20)))
+  d$y <- MASS::rnegbin(40, exp(1.1 + rep(rnorm(20, 0, 0.4), each = 2)), theta = 1.5)
+  r <- quiet(recommend_test(d, "y", "g", "id", outcome_type = "count"))
+  expect_identical(r$model_function, "glmmTMB::glmmTMB")
+  poisson <- quiet(glmmTMB::glmmTMB(y ~ g + (1 | id), d, stats::poisson()))
+  nb <- quiet(glmmTMB::glmmTMB(y ~ g + (1 | id), d, glmmTMB::nbinom2()))
+  chisq <- 2 * as.numeric(stats::logLik(nb) - stats::logLik(poisson))
+  expect_equal(r$dispersion$chisq, chisq, tolerance = 1e-4)
+  expect_equal(r$dispersion$p, stats::pchisq(chisq, 1, lower.tail = FALSE) / 2, tolerance = 1e-3)
+  expect_match(r$methods_text, "over-dispersed (likelihood-ratio test against a negative-binomial model: chi", fixed = TRUE)
+})
+
+
+test_that("a condition with zeros only does not hide the over-dispersion of the others", {
+  quiet <- function(expr) suppressWarnings(suppressMessages(expr))
+  set.seed(4)
+  d <- data.frame(g = factor(rep(c("a", "b", "c"), each = 15)))
+  d$y <- c(MASS::rnegbin(30, 3, theta = 2), rep(0, 15))
+  r <- quiet(recommend_test(d, "y", "g", outcome_type = "count"))
+  expect_identical(r$model_function, "MASS::glm.nb")
+  rest <- droplevels(d[d$g != "c", ])
+  expect_equal(r$dispersion, quiet(recommend_test(rest, "y", "g", outcome_type = "count"))$dispersion)
+  # Only one condition with counts is left.
+  one <- droplevels(d[d$g != "b", ])
+  expect_false(is.na(quiet(recommend_test(one, "y", "g", outcome_type = "count"))$dispersion$p))
+})
+
 
 test_that("a clustered nominal outcome is recommended a multinomial mixed model", {
   set.seed(8)

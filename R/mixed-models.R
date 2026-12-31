@@ -608,8 +608,11 @@ classify_outcome <- function(y, ordinal_max_levels = 11L) {
 # performance::check_overdispersion() (Pearson chi-squared / residual df; the
 # deterministic "normal" residuals for mixed models, so the recommendation does
 # not change between runs) and falls back to the same statistic computed
-# directly when 'performance' is unavailable.
-.overdispersion_test <- function(m) {
+# directly when 'performance' is unavailable. With a negative-binomial model `nb` of
+# the same data, the test is the likelihood-ratio test of the two models: the residual
+# df of a mixed model ignore the random intercepts, so the Pearson statistic misses
+# over-dispersion when a cluster has few rows.
+.overdispersion_test <- function(m, nb = NULL) {
   res <- NULL
   if (requireNamespace("performance", quietly = TRUE)) {
     res <- tryCatch(
@@ -639,8 +642,25 @@ classify_outcome <- function(y, ordinal_max_levels = 11L) {
       method = "Pearson chi-squared / residual df"
     )
   }
+  if (!is.null(nb)) {
+    # Poisson is at the boundary of the parameter space, which halves the p-value.
+    res$chisq <- max(0, 2 * (.loglik(nb) - .loglik(m)))
+    res$df <- 1
+    res$p <- stats::pchisq(res$chisq, df = 1, lower.tail = FALSE) / 2
+    res$method <- "likelihood-ratio test against a negative-binomial model"
+  }
   res$overdispersed <- isTRUE(res$p < 0.05)
   res
+}
+
+
+# Internal: the result of .overdispersion_test() as text.
+.dispersion_text <- function(dp) {
+  if (startsWith(dp$method, "likelihood-ratio")) {
+    paste0(dp$method, ": chi-squared(1) = ", .fmt_num(dp$chisq), ", ", .fmt_p_text(dp$p))
+  } else {
+    paste0("dispersion ratio = ", .fmt_num(dp$ratio), ", ", .fmt_p_text(dp$p))
+  }
 }
 
 
@@ -648,12 +668,22 @@ classify_outcome <- function(y, ordinal_max_levels = 11L) {
 # test it for over-dispersion. NULL when it cannot be assessed (lme4 missing for
 # a clustered design, or the fit failed).
 .count_dispersion <- function(data, outcome, predictors, cluster, dsg) {
+  # A condition with zeros only has no residuals, but it would add its rows to the
+  # residual degrees of freedom and hide the over-dispersion of the others.
+  factors <- setdiff(predictors, dsg$numeric)
+  if (length(factors) > 0L) {
+    cell <- interaction(data[factors], drop = TRUE)
+    data <- data[stats::ave(data[[outcome]], cell, FUN = max) > 0, , drop = FALSE]
+    varies <- vapply(data[predictors], function(x) length(unique(x)) > 1L, logical(1))
+    predictors <- predictors[varies]
+  }
   fixed <- if (length(predictors) > 0) {
     paste(.scaled_terms(predictors, if (isTRUE(dsg$clustered)) dsg$numeric), collapse = " * ")
   } else {
     "1"
   }
   m <- NULL
+  nb <- NULL
   probe <- NULL
   if (isTRUE(dsg$clustered) && !is.null(cluster)) {
     if (!requireNamespace("lme4", quietly = TRUE)) {
@@ -663,6 +693,9 @@ classify_outcome <- function(y, ordinal_max_levels = 11L) {
     pr <- .probe_fit(lme4::glmer(f, data = data, family = stats::poisson()))
     m <- pr$model
     probe <- pr[c("converged", "singular", "warnings")]
+    if (!is.null(m) && requireNamespace("glmmTMB", quietly = TRUE)) {
+      nb <- .probe_fit(glmmTMB::glmmTMB(f, data = data, family = glmmTMB::nbinom2()))$model
+    }
   } else {
     f <- stats::as.formula(paste(.bt(outcome), "~", fixed))
     m <- tryCatch(
@@ -673,7 +706,7 @@ classify_outcome <- function(y, ordinal_max_levels = 11L) {
   if (is.null(m)) {
     return(NULL)
   }
-  out <- .overdispersion_test(m)
+  out <- .overdispersion_test(m, nb)
   out$probe <- probe
   out
 }
@@ -687,9 +720,13 @@ classify_outcome <- function(y, ordinal_max_levels = 11L) {
 #' \enumerate{
 #'   \item \strong{What is the outcome's measurement scale?}
 #'     (via [classify_outcome()]: continuous, ordinal, binary, count, nominal.)
-#'     This fixes the model family. A count is checked for over-dispersion
-#'     (\code{performance::check_overdispersion()}, Pearson
-#'     \eqn{\chi^2}/df); an over-dispersed count is modelled as negative
+#'     This fixes the model family. A count is checked for over-dispersion: with
+#'     the Pearson \eqn{\chi^2} statistic for independent observations
+#'     (\code{performance::check_overdispersion()}), and with a likelihood-ratio
+#'     test of a negative-binomial against a Poisson model for clustered
+#'     observations. The Pearson statistic misses the over-dispersion of clustered
+#'     counts, because its degrees of freedom ignore the random intercepts. An
+#'     over-dispersed count is modelled as negative
 #'     binomial (\code{glmmTMB::glmmTMB(family = nbinom2)} when clustered,
 #'     \code{MASS::glm.nb()} otherwise).
 #'   \item \strong{Are the observations independent or clustered?}
@@ -920,9 +957,8 @@ recommend_test <- function(data, outcome, predictors = NULL, cluster = NULL,
     dispersion <- .count_dispersion(dm, outcome, predictors, cluster, dsg)
     if (isTRUE(dispersion$overdispersed)) {
       message(
-        "`", outcome, "`: the Poisson model is over-dispersed (dispersion ratio = ",
-        .fmt_num(dispersion$ratio), ", ", .fmt_p_text(dispersion$p),
-        "), so a negative-binomial model is recommended instead."
+        "`", outcome, "`: the Poisson model is over-dispersed (",
+        .dispersion_text(dispersion), "), so a negative-binomial model is recommended instead."
       )
     }
   }
@@ -1115,11 +1151,11 @@ recommend_test <- function(data, outcome, predictors = NULL, cluster = NULL,
     "; over-dispersion could not be assessed, so check it before relying on the Poisson model"
   } else if (od) {
     paste0(
-      "; the Poisson model is over-dispersed (dispersion ratio = ", .fmt_num(dp$ratio),
-      ", ", .fmt_p_text(dp$p), "), so a negative-binomial model is used instead -- a Poisson model would understate the standard errors"
+      "; the Poisson model is over-dispersed (", .dispersion_text(dp),
+      "), so a negative-binomial model is used instead -- a Poisson model would understate the standard errors"
     )
   } else {
-    paste0("; the Poisson model shows no significant over-dispersion (dispersion ratio = ", .fmt_num(dp$ratio), ")")
+    paste0("; the Poisson model shows no significant over-dispersion (", .dispersion_text(dp), ")")
   }
   if (isTRUE(ctx$clustered)) {
     if (od) {
@@ -1493,13 +1529,13 @@ recommend_test <- function(data, outcome, predictors = NULL, cluster = NULL,
   if (identical(x$outcome_type, "count") && !is.null(dp)) {
     s <- c(s, if (isTRUE(dp$overdispersed)) {
       paste0(
-        "A Poisson model of the counts was over-dispersed (dispersion ratio = ", .fmt_num(dp$ratio),
-        ", ", .fmt_p_text(dp$p), "), so a negative-binomial model was used."
+        "A Poisson model of the counts was over-dispersed (", .dispersion_text(dp),
+        "), so a negative-binomial model was used."
       )
     } else {
       paste0(
-        "A Poisson model of the counts showed no significant over-dispersion (dispersion ratio = ",
-        .fmt_num(dp$ratio), ", ", .fmt_p_text(dp$p), ")."
+        "A Poisson model of the counts showed no significant over-dispersion (",
+        .dispersion_text(dp), ")."
       )
     })
   }
@@ -1626,8 +1662,8 @@ print.colley_recommendation <- function(x, ...) {
     )
   }
   if (!is.null(x$dispersion)) {
-    cat("  Dispersion     : ratio ", .fmt_num(x$dispersion$ratio),
-      if (isTRUE(x$dispersion$overdispersed)) " (over-dispersed)" else "", "\n",
+    cat("  Dispersion     : ", if (!isTRUE(x$dispersion$overdispersed)) "not ", "over-dispersed (",
+      .dispersion_text(x$dispersion), ")\n",
       sep = ""
     )
   }

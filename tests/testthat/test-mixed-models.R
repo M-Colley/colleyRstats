@@ -576,6 +576,7 @@ test_that("only location / conditional-mean coefficients are reported", {
 })
 
 test_that("a level with the sign | in its name keeps its contrast", {
+  skip_on_cran() # slow
   # Such a coefficient was taken for a threshold ("1|2") and disappeared without a message.
   skip_if_not_installed("ordinal")
   set.seed(1)

@@ -484,6 +484,29 @@ test_that("the results do not depend on the names of the columns", {
 })
 
 
+test_that("a factor with the name `scale` keeps its tests", {
+  skip_if_not_installed("lmerTest")
+  skip_if_not_installed("emmeans")
+  # Numeric predictors enter the model as `scale(x)`, and emmeans took the function for
+  # the factor.
+  set.seed(5)
+  d <- expand.grid(id = paste0("p", 1:12), ui = c("a1", "a2"), trial = 1:3)
+  d$time <- stats::runif(nrow(d), 1, 9)
+  d$y <- stats::rnorm(12)[d$id] + (d$ui == "a2") + 0.2 * d$time + stats::rnorm(nrow(d))
+  run <- function(name) {
+    names(d)[2] <- name
+    quiet_fit(d, "y", c(name, "time"), "id")
+  }
+  quiet_fit <- function(...) suppressWarnings(suppressMessages(fit_recommended(..., verbose = FALSE)))
+  a <- run("ui")
+  b <- run("scale")
+  expect_identical(b$anova$term, c("scale", "time", "scale:time"))
+  expect_equal(b$anova[-1], a$anova[-1], tolerance = 1e-6)
+  expect_equal(b$contrasts$p.value, a$contrasts$p.value, tolerance = 1e-6)
+  expect_named(as.data.frame(b$emmeans[[1]])[1], "scale")
+})
+
+
 test_that("the unit of a numeric predictor does not change the results", {
   skip_if_not_installed("lmerTest")
   skip_if_not_installed("emmeans")

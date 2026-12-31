@@ -1874,7 +1874,7 @@ test_that("omnibus_test = 'LRT' gives Type III likelihood-ratio tests (C8)", {
   cl <- suppressWarnings(suppressMessages(fit_recommended(d, "r", c("A", "B"), cluster = "id",
     verbose = FALSE, contrasts = FALSE, outcome_type = "ordinal", random_slopes = character(0),
     omnibus_test = "LRT")))
-  check(cl, function(x) as.numeric(stats::logLik(ordinal::clmm(r ~ x + (1 | id), data = d))))
+  check(cl, function(x) as.numeric(stats::logLik(ordinal::clmm(r ~ x + (1 | id), data = d, nAGQ = 20))))
   cl <- fit_recommended(d, "r", c("A", "B"), verbose = FALSE, contrasts = FALSE, outcome_type = "ordinal", omnibus_test = "LRT")
   check(cl, function(x) as.numeric(stats::logLik(ordinal::clm(r ~ x, data = d))))
   d$k <- stats::rpois(nrow(d), 2)

@@ -182,7 +182,8 @@ with model coercions and any incomplete-participant exclusions applied),
 \code{formula}, \code{random}, \code{singular}, \code{converged};
 \code{NULL} for other routes), \code{singular} and
 \code{converged} (flags), \code{separation} (if a coefficient is infinite, the
-conditions with only one outcome value, see above; otherwise \code{NULL}),
+conditions with only one outcome value; an empty vector with the attribute
+\code{sd} if participants differ extremely, see above; otherwise \code{NULL}),
 \code{anova} (the omnibus table: term, df1, df2,
 statistic, stat_name, p, method), \code{emmeans} (a named list of the estimated
 marginal means grids) and \code{contrasts} (a data frame with one row per
@@ -298,7 +299,10 @@ estimate cell comparisons across between-subjects levels, and
 Welch's test and the HC3 tests have a limit when the variance of one group goes
 to zero, e.g. because nobody made an error there. They are computed with a tiny
 variance in this group, and \code{$methods} says so. For two groups the result
-is the one of \code{\link[stats:t.test]{stats::t.test()}}. Every group needs at least two observations.
+is the one of \code{\link[stats:t.test]{stats::t.test()}}. Every group needs at least two observations. The
+comparison of two groups with the same single value has p = 1. Two groups with
+different single values have no test: their comparison is \code{NA}, and an omnibus
+test that depends on such a comparison is an error.
 
 In a model of a binary, count or ordinal outcome, a coefficient is infinite when a
 condition has only the lowest or only the highest value (separation). A Wald test
@@ -309,6 +313,16 @@ confidence interval. With very few events, these tests are slightly liberal: in
 simulations with 12 observations per condition, the type I error was up to .08.
 There is no such test for a nominal outcome with a \code{cluster}. If a category
 never occurs in a condition, \code{$anova} is \code{NULL} and a warning says why.
+}
+
+\section{Participants who differ extremely}{
+
+Participants who give almost the same answer in all conditions lead to random
+intercepts with a very large SD. Above 10 on the logit scale, the standard errors of
+\code{ordinal::clmm()} are not reliable. All tests of such a model are
+likelihood-ratio tests, and its estimates have no confidence interval. Above 30, the
+p-values of all logistic and ordinal mixed models can be far too small, and a warning
+says so.
 }
 
 \section{Nominal outcomes}{

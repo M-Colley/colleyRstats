@@ -80,6 +80,13 @@ Only the location coefficients are reported: the thresholds
 equidistant thresholds), scale effects and nominal effects are not
 predictor effects on the location, so unlike \code{\link[=reportGLMM]{reportGLMM()}} this reporter
 has no \code{include_intercept} argument.
+
+Fit a \code{clmm()} with one random intercept with \code{nAGQ = 20}. Without
+quadrature, \pkg{ordinal} can return standard errors that are far too small,
+so that p is 0 without any effect. \code{reportCLMM()} compares the standard
+errors of such a model with those from quadrature and stops when they differ
+by more than 25\%. When the SD of the random intercepts is above 10, these standard
+errors are not reliable either, and all tests are likelihood-ratio tests.
 }
 \section{Naming}{
 
@@ -97,7 +104,7 @@ for removal, and existing scripts keep working unchanged.
 \donttest{
 if (requireNamespace("ordinal", quietly = TRUE) &&
   requireNamespace("parameters", quietly = TRUE)) {
-  m <- ordinal::clmm(rating ~ temp + contact + (1 | judge), data = ordinal::wine)
+  m <- ordinal::clmm(rating ~ temp + contact + (1 | judge), data = ordinal::wine, nAGQ = 20)
   reportCLMM(m, dv = "wine rating")
 }
 }

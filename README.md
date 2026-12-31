@@ -179,29 +179,29 @@ ratings$rating <- as.integer(cut(latent, c(-Inf, 0, 1, 2, 3, Inf)))
 
 fit <- fit_recommended(ratings, outcome = "rating", predictors = "condition", cluster = "participant")
 #> Coerced `rating` to an ordered factor with 5 levels (1 < 2 < 3 < ...).
-#> Fitted: Cumulative Link Mixed Model (CLMM) -- ordinal::clmm(rating ~ condition + (1 | participant), data = your_data)
+#> Fitted: Cumulative Link Mixed Model (CLMM) -- ordinal::clmm(rating ~ condition + (1 | participant), nAGQ = 20, data = your_data)
 
 fit$text   # shortened here: model fit and random effects follow the main effect
 #> A cumulative link mixed model (logit link) was fitted for rating. Model terms
 #>   were tested with Type III Wald $\chi^2$ tests. Odds ratios above 1 indicate
 #>   higher odds of a higher rating.
 #> The main effect of \textit{condition} on rating was significant
-#>   ($\chi^2(2) = 14.68$, \pminor{.001}).
+#>   ($\chi^2(2) = 15.00$, \pminor{.001}).
 #> The contrast \textit{A} vs.\ \textit{B} of \textit{condition} on rating was not significant
-#>   ($b_{\mathrm{logit}} = -1.30$ ($OR = 0.27$), Bonferroni-adjusted 95\% CI $[-2.72, 0.13]$,
-#>   $z = -2.17$, \padj{.060}, Holm-adjusted).
+#>   ($b_{\mathrm{logit}} = -1.31$ ($OR = 0.27$), Bonferroni-adjusted 95\% CI $[-2.73, 0.12]$,
+#>   $z = -2.19$, \padj{.057}, Holm-adjusted).
 #> The contrast \textit{A} vs.\ \textit{C} of \textit{condition} on rating was significant
-#>   ($b_{\mathrm{logit}} = -2.51$ ($OR = 0.08$), Bonferroni-adjusted 95\% CI $[-4.07, -0.94]$,
-#>   $z = -3.83$, \padjminor{.001}, Holm-adjusted).
+#>   ($b_{\mathrm{logit}} = -2.53$ ($OR = 0.08$), Bonferroni-adjusted 95\% CI $[-4.09, -0.96]$,
+#>   $z = -3.87$, \padjminor{.001}, Holm-adjusted).
 #> The contrast \textit{B} vs.\ \textit{C} of \textit{condition} on rating was not significant
-#>   ($b_{\mathrm{logit}} = -1.21$ ($OR = 0.30$), Bonferroni-adjusted 95\% CI $[-2.56, 0.14]$,
-#>   $z = -2.14$, \padj{.060}, Holm-adjusted).
+#>   ($b_{\mathrm{logit}} = -1.22$ ($OR = 0.30$), Bonferroni-adjusted 95\% CI $[-2.57, 0.13]$,
+#>   $z = -2.17$, \padj{.057}, Holm-adjusted).
 
 fit$contrasts[c("term", "level1", "level2", "estimate", "SE", "statistic", "p.value", "adjust")]
 #>        term level1 level2  estimate        SE statistic      p.value adjust
-#> 1 condition      A      B -1.295794 0.5962213 -2.173344 0.0595088697   holm
-#> 2 condition      A      C -2.506205 0.6544235 -3.829637 0.0003849968   holm
-#> 3 condition      B      C -1.210411 0.5643309 -2.144860 0.0595088697   holm
+#> 1 condition      A      B -1.307308 0.5959887 -2.193511 0.0565411379   holm
+#> 2 condition      A      C -2.525945 0.6525608 -3.870820 0.0003254094   holm
+#> 3 condition      B      C -1.218637 0.5627024 -2.165687 0.0565411379   holm
 ```
 
 `plot_fit(fit)` draws the analyzed observations and annotates them with the

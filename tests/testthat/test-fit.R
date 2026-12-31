@@ -1609,6 +1609,7 @@ test_that("prespecified factorial between-subjects data use Type III HC3 tests (
 
 
 test_that("a condition can have the name of the participant column or of a between-subjects factor", {
+  skip_on_cran() # slow
   # 'afex' takes the column `ar` for the condition "ar": p was .002 instead of .644.
   skip_if_not_installed("afex")
   set.seed(1)

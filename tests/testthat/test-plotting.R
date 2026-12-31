@@ -999,6 +999,7 @@ test_that("a figure without a defined test shows the data and gives the reason",
 })
 
 test_that("the ANOVA of a figure has the sphericity correction that 'afex' leaves out", {
+  skip_on_cran() # slow
   corrected <- function(d) {
     y <- matrix(d$y, length(unique(d$id)))
     suppressWarnings(stats::anova(stats::lm(y ~ 1), X = ~1, test = "Spherical"))

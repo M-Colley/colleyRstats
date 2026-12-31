@@ -85,11 +85,15 @@ latex_preamble <- function(path = NULL) {
 #' cairo on macOS is known to crash some setups (e.g., GitHub Actions
 #' runners) and the macOS device handles fonts well on its own.
 #'
-#' @param plot The plot to save (defaults to the last plot displayed).
+#' @param plot The plot to save (defaults to the last plot displayed): a ggplot2 or
+#'   patchwork figure. The text of other grid graphics, such as the result of
+#'   \code{gridExtra::arrangeGrob()}, keeps its size.
 #' @param filename Output path; the extension selects the device
 #'   (\code{.pdf} is recommended for LaTeX).
 #' @param columns 1 for a single-column figure, 2 for a full-width figure.
-#'   Ignored when \code{width} is given.
+#'   Ignored when \code{width} is given. The figures of the plot wrappers and of
+#'   [analyze_and_report()] print the test results as one line of text, which
+#'   needs \code{columns = 2}. A warning names the titles that do not fit.
 #' @param width Figure width in inches; overrides \code{columns}.
 #' @param height Figure height in inches. Defaults to 2/3 of the width.
 #' @param base_size Base font size in points for the saved figure, applied via
@@ -132,6 +136,13 @@ save_paper_figure <- function(plot = ggplot2::last_plot(), filename, columns = 1
   # place that knows how large the figure will physically be. A theme carrying
   # absolute point sizes cannot know, so it produces text that is correct on one
   # canvas and unreadable on another.
+  is_ggplot <- inherits(plot, "ggplot")
+  if (!is_ggplot) {
+    if (!is.null(base_size) && !all(is.na(base_size))) {
+      warning("`base_size` has no effect, because `plot` is not a ggplot object.", call. = FALSE)
+    }
+    base_size <- NA
+  }
   if (is.null(base_size)) {
     base_size <- figure_base_size(width)
   }
@@ -149,11 +160,22 @@ save_paper_figure <- function(plot = ggplot2::last_plot(), filename, columns = 1
   # segfaults on GitHub Actions macOS runners), so it is never auto-selected
   # there; macOS' own pdf device handles fonts well.
   is_pdf <- grepl("\\.pdf$", filename, ignore.case = TRUE)
-  if (is.null(device) && is_pdf) {
-    use_cairo <- isTRUE(capabilities("cairo")[[1]]) &&
-      !identical(Sys.info()[["sysname"]], "Darwin")
-    if (use_cairo) {
-      device <- grDevices::cairo_pdf
+  use_cairo <- isTRUE(capabilities("cairo")[[1]]) &&
+    !identical(Sys.info()[["sysname"]], "Darwin")
+  if (is.null(device) && is_pdf && use_cairo) {
+    device <- grDevices::cairo_pdf
+  }
+
+  size <- paste0(round(width, 2), " x ", round(height, 2), " in")
+  if (is_ggplot && !inherits(plot, "patchwork")) {
+    cut <- .cut_titles(plot, width, height, if (use_cairo) grDevices::cairo_pdf else grDevices::pdf)
+    if (length(cut) > 0) {
+      warning(
+        "Too long for a figure of ", size, ", so a part is missing: ",
+        paste(cut, collapse = ", "), ". Use ", if (width < 7) "`columns = 2`" else "a larger `width` and `height`",
+        " or a shorter text.",
+        call. = FALSE
+      )
     }
   }
 
@@ -170,11 +192,54 @@ save_paper_figure <- function(plot = ggplot2::last_plot(), filename, columns = 1
   }
 
   message(
-    "Saved figure to '", filename, "' (", width, " x ", height, " in",
+    "Saved figure to '", filename, "' (", size,
     if (!all(is.na(base_size))) paste0(", base font ", base_size, " pt") else "",
     ")."
   )
   invisible(filename)
+}
+
+
+# Internal: the titles of a ggplot that are longer than the figure, so that the output
+# misses a part of them. Their length depends on the font and is measured on a device.
+.cut_titles <- function(plot, width, height, device) {
+  titles <- c(
+    title = "title", subtitle = "subtitle", caption = "caption",
+    `xlab-t` = "top axis title", `xlab-b` = "x-axis title",
+    `ylab-l` = "y-axis title", `ylab-r` = "right axis title"
+  )
+  before <- grDevices::dev.cur()
+  file <- tempfile(fileext = ".pdf")
+  device(file, width = width, height = height)
+  on.exit({
+    grDevices::dev.off()
+    if (before > 1L) grDevices::dev.set(before)
+    unlink(file)
+  })
+
+  figure <- ggplot2::ggplotGrob(plot)
+  grid::pushViewport(grid::viewport(layout = grid::grid.layout(
+    length(figure$heights), length(figure$widths),
+    widths = figure$widths, heights = figure$heights, respect = figure$respect
+  )))
+  is_cut <- function(name) {
+    at <- match(name, figure$layout$name)
+    text <- if (!is.na(at)) Filter(function(g) inherits(g, "text"), as.list(figure$grobs[[at]]$children))
+    if (length(text) == 0L) {
+      return(FALSE)
+    }
+    cell <- figure$layout[at, ]
+    grid::pushViewport(grid::viewport(layout.pos.row = cell$t:cell$b, layout.pos.col = cell$l:cell$r))
+    on.exit(grid::popViewport())
+    edges <- grid::deviceLoc(
+      grid::unit.c(grid::grobX(text[[1L]], 180), grid::grobX(text[[1L]], 0)),
+      grid::unit.c(grid::grobY(text[[1L]], 270), grid::grobY(text[[1L]], 90)),
+      valueOnly = TRUE
+    )
+    # A hundredth of an inch is not visible
+    any(c(edges$x[1L], edges$y[1L]) < -0.01, edges$x[2L] > width + 0.01, edges$y[2L] > height + 0.01)
+  }
+  unname(titles[vapply(names(titles), is_cut, logical(1))])
 }
 
 

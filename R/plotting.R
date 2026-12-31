@@ -490,8 +490,8 @@
 #' @param x factor shown on the x-axis
 #' @param y dependent variable
 #' @param fillColourGroup group to color; numeric codes are treated as categories
-#' @param ytext label for y-axis
-#' @param xtext label for x-axis
+#' @param ytext label for y-axis, by default the name of the column
+#' @param xtext label for x-axis, by default the name of the column
 #' @param legendPos position for legend
 #' @param legendHeading custom heading for legend
 #' @param shownEffect either "main" or "interaction"
@@ -577,8 +577,8 @@ generateEffectPlot <- function(data,
                                x,
                                y,
                                fillColourGroup,
-                               ytext = "testylab",
-                               xtext = "testxlab",
+                               ytext = y,
+                               xtext = x,
                                legendPos = c(0.1, 0.23),
                                legendHeading = NULL,
                                shownEffect = "main",

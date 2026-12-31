@@ -16,13 +16,17 @@ save_paper_figure(
 )
 }
 \arguments{
-\item{plot}{The plot to save (defaults to the last plot displayed).}
+\item{plot}{The plot to save (defaults to the last plot displayed): a ggplot2 or
+patchwork figure. The text of other grid graphics, such as the result of
+\code{gridExtra::arrangeGrob()}, keeps its size.}
 
 \item{filename}{Output path; the extension selects the device
 (\code{.pdf} is recommended for LaTeX).}
 
 \item{columns}{1 for a single-column figure, 2 for a full-width figure.
-Ignored when \code{width} is given.}
+Ignored when \code{width} is given. The figures of the plot wrappers and of
+\code{\link[=analyze_and_report]{analyze_and_report()}} print the test results as one line of text, which
+needs \code{columns = 2}. A warning names the titles that do not fit.}
 
 \item{width}{Figure width in inches; overrides \code{columns}.}
 

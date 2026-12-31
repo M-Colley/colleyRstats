@@ -11,7 +11,7 @@ emit_overleaf(
   methods = c("ggstatsplot", "effectsize"),
   title = "Results",
   plain = NULL,
-  columns = 1,
+  columns = 2,
   overwrite = FALSE
 )
 }
@@ -41,10 +41,13 @@ methods can be cited (their packages are not installed), no
 \code{FALSE}).}
 
 \item{columns}{Figure width preset passed to \code{\link[=save_paper_figure]{save_paper_figure()}}. A
-single-column figure is included at its natural size, because
+full-width figure (\code{columns = 2}, the default) goes into a
+\code{figure*} at \code{\\textwidth}. A single-column figure
+(\code{columns = 1}) is included at its natural size, because
 \code{\link[=save_paper_figure]{save_paper_figure()}} chose its type size for exactly that width (scaling
-it to the line width would enlarge the text with it); a full-width figure
-(\code{columns = 2}) goes into a \code{figure*} at \code{\\textwidth}.}
+it to the line width would enlarge the text with it). The test results in
+the figures of \code{\link[=analyze_and_report]{analyze_and_report()}} and \code{\link[=report_all]{report_all()}} do not fit into a
+single column.}
 
 \item{overwrite}{Overwrite existing files in \code{dir}? Default
 \code{FALSE}: if any file the project consists of already exists, nothing

@@ -312,6 +312,28 @@ test_that("the null models keep offsets, weights, random effects and rows", {
 })
 
 
+test_that("the null models keep the arguments that change the likelihood", {
+  for (p in c("ordinal", "glmmTMB", "emmeans")) skip_if_not_installed(p)
+  d <- successes()
+  tests <- function(m) quiet(.omnibus_table(m))$statistic
+  # Arguments of a function that has ended
+  d$rating <- factor(ifelse(d$g == "c", 5, 1 + d$x %% 5), ordered = TRUE)
+  fit <- function(formula, type, vary) quiet(ordinal::clm(formula, data = d, threshold = type, nominal = vary))
+  for (thresholds in c("flexible", "equidistant")) {
+    full <- fit(rating ~ g, thresholds, ~x)
+    expect_equal(tests(full), lr(fit(rating ~ 1, thresholds, ~x), full), tolerance = 1e-5)
+  }
+
+  # "~ ." means the conditional formula of the model, with the tested term.
+  set.seed(5)
+  d <- expand.grid(trial = 1:4, id = factor(1:12), g = c("a", "b", "c"))
+  d$y <- stats::rpois(nrow(d), exp(1.2 + 0.3 * (d$g == "b"))) * stats::rbinom(nrow(d), 1, 0.7) * (d$g != "c")
+  zip <- function(formula, zi) quiet(glmmTMB::glmmTMB(formula, d, stats::poisson(), ziformula = zi))
+  expected <- 2 * (zip(y ~ 1, ~g)$fit$objective - zip(y ~ g, ~g)$fit$objective)
+  expect_equal(tests(zip(y ~ g, ~.)), expected, tolerance = 1e-3)
+})
+
+
 test_that("a term after a minus sign is left out of the null models", {
   skip_if_not_installed("lme4")
   skip_if_not_installed("emmeans")

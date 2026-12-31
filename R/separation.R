@@ -416,24 +416,27 @@
   }
   random <- lapply(.bar_terms(f[[length(f)]]), rename)
 
-  # The other arguments of the call, unless they are gone with the function that fitted it
-  cl <- as.list(stats::getCall(model))[-1L]
-  cl <- cl[intersect(names(cl), c(
-    "family", "link", "control", "nAGQ", "threshold", "nominal", "scale", "ziformula", "dispformula",
-    if (inherits(model, "glmmTMB")) c("start", "map")
-  ))]
-  if (!is.null(cl$family)) cl$family <- if (!identical(fun, quote(lme4::glmer.nb))) stats::family(model)
-  if (ordinal) cl$link <- model$link
-  cl <- Filter(function(a) !inherits(try(eval(a, outside), silent = TRUE), "try-error"), cl)
-  if (.is_laplace(model)) cl$nAGQ <- .clmm_points(model)
-  # Parameters with a given value, e.g. an SD. The coefficients are different here.
-  for (a in intersect(names(cl), c("start", "map"))) {
-    values <- eval(cl[[a]], outside)
-    cl[[a]] <- values[setdiff(names(values), "beta")]
+  # The other arguments. Those that change the likelihood come from the model, because the
+  # variables in its call can be gone with the function that fitted it.
+  original <- stats::getCall(model)
+  value <- function(a) tryCatch(eval(original[[a]], outside), error = function(e) NULL)
+  cl <- list(control = value("control"))
+  if (ordinal) {
+    cl <- c(cl, model[c("link", "threshold")], model$formulas[c("nominal", "scale")])
+    if (inherits(model, "clmm")) cl$nAGQ <- if (.is_laplace(model)) .clmm_points(model) else model$nAGQ
+  } else if (inherits(model, "glmmTMB")) {
+    # Parameters with a given value, e.g. an SD. The coefficients are different here.
+    given <- list(start = value("start"), map = model$modelInfo$map)
+    if (!is.null(given$map) && is.null(given$start) && !is.null(original$start)) stop("the values of `start` are not available")
+    cl <- c(cl, list(family = stats::family(model)), model$modelInfo$allForm[c("ziformula", "dispformula")])
+    cl <- c(cl, lapply(given, function(values) values[setdiff(names(values), "beta")]))
+  } else if (inherits(model, "negbin")) {
+    cl$link <- stats::family(model)$link
+  } else {
+    if (!identical(fun, quote(lme4::glmer.nb))) cl$family <- stats::family(model)
+    if (isS4(model)) cl$nAGQ <- model@devcomp$dims[["nAGQ"]]
   }
-  for (a in intersect(names(cl), c("nominal", "scale", "ziformula", "dispformula"))) {
-    cl[[a]] <- rename(eval(cl[[a]], outside))
-  }
+  cl <- lapply(Filter(Negate(is.null), cl), function(a) if (inherits(a, "formula")) rename(a) else a)
   if (!is.null(offset)) {
     data$.offset <- offset[keep]
     random <- c(random, quote(offset(.offset)))

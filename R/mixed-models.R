@@ -553,7 +553,7 @@ classify_outcome <- function(y, ordinal_max_levels = 11L) {
   list(
     clustered = clustered, repeated = repeated, design = resolved,
     within = within, replicated = replicated,
-    trial_replicates = trial_replicates, random = random, numeric = numeric
+    random = random, numeric = numeric
   )
 }
 
@@ -1149,12 +1149,12 @@ recommend_test <- function(data, outcome, predictors = NULL, cluster = NULL,
     outcome = outcome, outcome_type = outcome_type, predictors = predictors,
     cluster = cluster, clustered = dsg$clustered, categorical = categorical,
     numeric = dsg$numeric,
-    within = dsg$within, trial_replicates = dsg$trial_replicates,
+    within = dsg$within,
     random = dsg$random, normal = normal, homogeneous = homogeneous,
     dispersion = dispersion, n_groups = n_groups, selection = selection,
     n_categories = length(unique(d[[outcome]])),
     only_within = dsg$clustered && is.null(random_slopes) && length(predictors) == 1L && all(categorical, dsg$within),
-    several_answers = anyDuplicated(d[c(cluster, predictors)]) > 0L,
+    several_rows = anyDuplicated(d[c(cluster, predictors)]) > 0L,
     safe_names = .safe_names(d, intersect(c(outcome, predictors, cluster), names(d))),
     rm_anova = identical(rm_method, "anova") && isTRUE(rm_design$needs_strata),
     rm_complete = isTRUE(rm_design$complete), art_strata = identical(art_error, "strata"),
@@ -1312,7 +1312,7 @@ recommend_test <- function(data, outcome, predictors = NULL, cluster = NULL,
     },
     count = .recommend_count(ctx, f_mixed, f_fixed, make, if (clustered) points("lme4::glmer")),
     nominal = if (isTRUE(ctx$only_within)) {
-      several <- isTRUE(ctx$several_answers)
+      several <- isTRUE(ctx$several_rows)
       make(
         paste0(
           if (several) "Permutation test of the shares of the answers" else "Generalized Cochran-Mantel-Haenszel test",
@@ -1568,11 +1568,11 @@ recommend_test <- function(data, outcome, predictors = NULL, cluster = NULL,
     # the trials as independent replicates. The LMM models the dependence
     # within clusters and its fixed-effect tests are robust to moderate
     # non-normality of the residuals.
-    if (has_within && isTRUE(ctx$trial_replicates)) {
+    if (has_within && isTRUE(ctx$several_rows)) {
       return(lmm(
         paste0(
-          "the outcome is continuous and its residuals depart from normality, but each `", cl,
-          "` contributed several observations per condition; rank-based repeated-measures methods ",
+          "the outcome is continuous and its residuals depart from normality, but combinations of `", cl,
+          "` and condition have more than one observation; rank-based repeated-measures methods ",
           "(ART, nparLD) assume one value per `", cl, "` and condition, so a linear mixed model ",
           "is recommended -- its fixed-effect tests are robust to moderate ",
           "non-normality, while ignoring the replication is not"

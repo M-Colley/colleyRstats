@@ -203,6 +203,9 @@ corrections under "Wrong or missing results" apply to every setting.
   `fit_recommended()` fits these models with adaptive quadrature now
   (`nAGQ = 20`, or 50 if participants differ very much), and the methods text says so.
   `reportGLMM()` uses quadrature for the likelihood-ratio tests of such a model.
+- With `selection = "pretest"`, a few repeated rows led to a recommendation for 'nparLD',
+  which needs one value per participant and condition, so `fit_recommended()` stopped. The
+  recommendation is a linear mixed model now.
 - Repeated trials of a participant in one condition counted as independent when fewer than
   half of the combinations of participant and condition had several rows. The model had
   random intercepts only. In simulated data with 16 participants, 1, 1 and 6 trials in the

@@ -2129,3 +2129,33 @@ test_that("predictors whose effects cannot be separated are named", {
   expect_error(fit(c("ui", "dose")), "`ui`, `dose`, and `ui:dose` cannot be separated.*Use `interaction = FALSE`")
   expect_identical(fit(c("ui", "dose"), interaction = FALSE)$anova$term, c("ui", "dose"))
 })
+
+test_that("comparisons of groups without variance are p = 1 or have no test", {
+  # Two groups with the same value: t.test() stops, and Holm's method knew only two comparisons.
+  set.seed(1)
+  d <- data.frame(g = factor(rep(c("A", "B", "C"), each = 12)), y = c(rep(0, 24), stats::rnorm(12, 2.5, 2)))
+  f <- fit_recommended(d, "y", "g", outcome_type = "continuous", verbose = FALSE)
+  p <- stats::t.test(d$y[d$g == "C"], d$y[d$g == "A"])$p.value
+  expect_equal(f$contrasts$p.value, c(1, 3 * p, 3 * p), tolerance = 1e-4)
+
+  # HC3: the comparison of two constant cells with different values depended on the tiny variance.
+  d <- expand.grid(rep = 1:12, ui = c("menu", "voice"), grp = c("novice", "expert"))
+  d$y <- 5 + stats::rnorm(48)
+  voice <- d$ui == "voice"
+  d$y[voice] <- c(4, 2)[d$grp[voice]]
+  expect_warning(
+    f <- fit_recommended(d, "y", c("ui", "grp"), outcome_type = "continuous", verbose = FALSE),
+    "There is no test for novice - expert (ui = voice)", fixed = TRUE
+  )
+  expect_identical(which(is.na(f$contrasts$p.value)), which(f$contrasts$by == "ui = voice"))
+  expect_match(f$warnings, "There is no test for novice - expert", all = FALSE)
+  expect_false(anyNA(f$anova$p))
+  # The whole comparison of two conditions, and with it the main effect
+  d$ui <- factor(rep(c("menu", "voice", "gaze"), 16))
+  d$y[d$ui == "voice"] <- c(4, 2)[d$grp[d$ui == "voice"]]
+  d$y[d$ui == "gaze"] <- c(3, 1.5)[d$grp[d$ui == "gaze"]]
+  d$y[d$ui == "menu"] <- 5 + stats::rnorm(16)
+  expect_error(fit_recommended(d, "y", c("ui", "grp"), outcome_type = "continuous", verbose = FALSE), "The test of `ui` and `ui:grp` is not defined")
+  f <- fit_recommended(d, "y", c("ui", "grp"), interaction = FALSE, outcome_type = "continuous", verbose = FALSE)
+  expect_false(anyNA(f$anova$p))
+})

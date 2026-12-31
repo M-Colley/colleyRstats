@@ -593,6 +593,7 @@
   if (is.null(con) && nlevels(d[[pred]]) != 2L) return(NULL)
   f <- stats::as.formula(paste(.bt(rec$outcome), "~", .bt(pred)))
   wil <- identical(fit$fun, "stats::wilcox.test")
+  if (!wil) d <- .vary_constant_cells(d, rec$outcome, pred)$data
   out <- do.call(rbind, utils::combn(levels(d[[pred]]), 2L, simplify = FALSE, FUN = function(lv) {
     dp <- droplevels(d[d[[pred]] %in% lv, , drop = FALSE])
     res <- tryCatch(
@@ -1025,11 +1026,19 @@
 }
 
 
+# Internal: a warning about a missing result. .fit_contrasts() passes it on, but no other
+# warnings, which are those of 'emmeans'.
+.result_warning <- function(...) {
+  warning(warningCondition(paste0(...), class = "colleyRstats_result"))
+}
+
+
 # Internal: the data with a tiny variance in the cells of `factors` in which all
 # values of the outcome are equal, e.g. because nobody made an error there. Tests for
 # unequal variances have a limit when the variance of a cell goes to zero. For two
 # groups it is the result of stats::t.test(). But stats::oneway.test() returns NaN and
-# car::hccm() stops when it is zero. The rows of the changed cells are in $cells.
+# car::hccm() stops when it is zero. $cells has the names of the changed cells and $rows
+# their rows.
 .vary_constant_cells <- function(data, outcome, factors) {
   y <- data[[outcome]]
   cell <- interaction(lapply(data[factors], as.character), drop = TRUE, sep = "\r")
@@ -1050,14 +1059,30 @@
   }
   constant <- tapply(y, cell, function(v) min(v) == max(v))
   cells <- names(constant)[constant]
+  i <- cell %in% cells
   if (length(cells) > 0L) {
     sds <- tapply(y, cell, stats::sd)
     pattern <- stats::ave(seq_along(y), cell, FUN = function(i) as.vector(scale(seq_along(i) %% 2)))
-    i <- cell %in% cells
     data[[outcome]] <- as.numeric(y)
     data[[outcome]][i] <- y[i] + min(sds[!constant]) / 1000 * pattern[i]
   }
-  list(data = data, cells = unname(label(cells)), values = length(unique(y[cell %in% cells])))
+  list(data = data, cells = unname(label(cells)), rows = i, values = length(unique(y[i])))
+}
+
+
+# Internal: does the hypothesis `L` (rows) about the coefficients of a linear model have no
+# HC3 test? This is so when a part of it compares only cells without variance (`constant`:
+# their rows) and their values differ. The tiny variance of .vary_constant_cells() would
+# decide about the result then.
+.no_hc3_test <- function(model, constant, L) {
+  X <- stats::model.matrix(model)
+  e <- ifelse(constant, 0, stats::residuals(model) / (1 - stats::hatvalues(model)))
+  bread <- solve(crossprod(X))
+  V <- bread %*% crossprod(X * e) %*% bread
+  s <- eigen(L %*% V %*% t(L), symmetric = TRUE)
+  zero <- s$values < 1e-10 * max(diag(V)) * max(rowSums(L^2))
+  part <- crossprod(s$vectors[, zero, drop = FALSE], L %*% stats::coef(model))
+  any(abs(part) > 1e-6 * stats::sd(stats::model.response(stats::model.frame(model))))
 }
 
 
@@ -1551,10 +1576,25 @@
       # Without interactions, the residuals of a constant cell vary.
       full <- if (interaction) .vary_constant_cells(data, outcome, cat_preds) else list(data = data)
       r <- .fit_eval(quote(stats::lm), no_re, full$data, contrasts = ctr)
+      if (any(full$rows)) {
+        X <- stats::model.matrix(r$model)
+        labels <- attr(stats::terms(r$model), "term.labels")
+        none <- vapply(seq_along(labels), function(k) {
+          .no_hc3_test(r$model, full$rows, diag(ncol(X))[attr(X, "assign") == k, , drop = FALSE])
+        }, logical(1))
+        if (any(none)) {
+          stop(
+            "The test of ", .and_list(paste0("`", gsub("`", "", labels[none]), "`")), " is not defined, because ",
+            "several groups are constant with different values: ", .and_list(full$cells),
+            ". Use `interaction = FALSE`, or leave these groups out.",
+            call. = FALSE
+          )
+        }
+      }
       # car announces "Coefficient covariances computed by hccm()"; the call
       # string and the methods text already say so.
       tab <- suppressMessages(car::Anova(r$model, type = 3, white.adjust = "hc3"))
-      result(
+      out <- result(
         r$model, "lm_hc3", NA_character_, "car::Anova",
         paste0(
           "car::Anova(", .call_string("stats::lm", no_re, paste0(
@@ -1564,6 +1604,7 @@
         report_object = tab, anova = .tag_method(.anova_rows(tab), "HC3"),
         warnings = r$warnings, messages = r$messages, notes = constant_note(full$cells)
       )
+      c(out, list(constant = full$rows))
     },
     "stats::oneway.test" = {
       groups <- .vary_constant_cells(data, outcome, cat_preds)
@@ -1894,6 +1935,16 @@
   # Cumulative link contrasts are differences on the latent (log-odds) scale.
   if (fit$engine %in% c("clmm", "clm")) tab$scale[tab$scale == "difference"] <- "log odds (latent)"
   if (!is.null(fit$separation)) tab <- .lrt_contrasts(tab, con, fit$model, adjust)
+  if (any(fit$constant)) {
+    none <- apply(con@linfct, 1L, function(l) .no_hc3_test(fit$model, fit$constant, t(l)))
+    if (any(none)) {
+      tab[none, c("SE", "df", "lower.CL", "upper.CL", "statistic", "p.value")] <- NA_real_
+      .result_warning(
+        "There is no test for ", .and_list(paste0(tab$contrast, ifelse(is.na(tab$by), "", paste0(" (", tab$by, ")")))[none]),
+        ": all values are equal in each of the compared groups, but not between them."
+      )
+    }
+  }
   list(grid = em, table = tab, con = con)
 }
 
@@ -1960,7 +2011,7 @@
     res <- tryCatch(
       withCallingHandlers(
         .contrast_family(fit, f, by, adjust, rec, data),
-        warning = function(w) invokeRestart("muffleWarning"),
+        warning = function(w) if (!inherits(w, "colleyRstats_result")) invokeRestart("muffleWarning"),
         message = function(m) {
           if (grepl("misleading due to involvement in interactions", conditionMessage(m), fixed = TRUE)) {
             say("Post-hoc contrasts for `", key, "`: ", trimws(conditionMessage(m)))
@@ -2218,7 +2269,7 @@
 # other routes. NULL for two groups: there the omnibus test is the comparison.
 .welch_contrasts <- function(rec, data, adjust, say) {
   pred <- rec$predictors[[1]]
-  y <- data[[rec$outcome]]
+  y <- .vary_constant_cells(data, rec$outcome, pred)$data[[rec$outcome]]
   g <- droplevels(as.factor(data[[pred]]))
   if (nlevels(g) < 3L) {
     return(NULL)
@@ -2397,7 +2448,10 @@
 #' Welch's test and the HC3 tests have a limit when the variance of one group goes
 #' to zero, e.g. because nobody made an error there. They are computed with a tiny
 #' variance in this group, and \code{$methods} says so. For two groups the result
-#' is the one of [stats::t.test()]. Every group needs at least two observations.
+#' is the one of [stats::t.test()]. Every group needs at least two observations. The
+#' comparison of two groups with the same single value has p = 1. Two groups with
+#' different single values have no test: their comparison is \code{NA}, and an omnibus
+#' test that depends on such a comparison is an error.
 #'
 #' In a model of a binary, count or ordinal outcome, a coefficient is infinite when a
 #' condition has only the lowest or only the highest value (separation). A Wald test

@@ -191,7 +191,8 @@ corrections under "Wrong or missing results" apply to every setting.
 - A between-subjects factorial with a cell in which all values are equal stopped with
   an error about a singular covariance matrix. It is analysed with a tiny variance in
   this cell now, and the methods text says so. Welch's test handles such a group in
-  the same way. With one observation in a group, the error names the group.
+  the same way. With one observation in a group, the error names the group. Two groups
+  that are constant with different values have no test, and a warning names them.
 - Contrasts and covariate tests of linear mixed models with more than 3000 rows
   were z-tests and chi-square tests, although the methods text named Satterthwaite
   degrees of freedom. 'emmeans' switches to them for large data sets. In an example

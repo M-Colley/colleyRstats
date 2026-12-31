@@ -36,7 +36,8 @@ plot_between_stats(
 
 \item{ylab}{label to be shown for the dependent variable}
 
-\item{xlabels}{labels to be used for the x-axis}
+\item{xlabels}{labels to be used for the x-axis: one per level of \code{x}, in the
+order of the levels, or named by level, e.g. \code{c(a = "Baseline")}}
 
 \item{showPairwiseComp}{whether to show the significant pairwise comparisons
 (\code{TRUE}, default) or none (\code{FALSE}). With \code{FALSE} no

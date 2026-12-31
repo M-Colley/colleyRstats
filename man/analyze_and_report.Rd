@@ -31,7 +31,8 @@ factor, so numeric condition codes are categories}
 
 \item{ylab}{label for the dependent variable; defaults to \code{dv}}
 
-\item{xlabels}{optional labels for the x-axis}
+\item{xlabels}{optional labels for the x-axis: one per level of \code{iv}, in the
+order of the levels, or named by level, e.g. \code{c(a = "Baseline")}}
 
 \item{plotType}{either "box", "violin", or "boxviolin" (default)}
 

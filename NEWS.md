@@ -298,6 +298,14 @@ corrections under "Wrong or missing results" apply to every setting.
   participants, the main effect gave p = .046 instead of .063. The tests and intervals use
   the residual degrees of freedom now, as `summary()` does. **Re-run reports of such
   models with small samples.**
+- `generateEffectPlot()` and the plot wrappers could label the conditions wrongly. The
+  labels in `xLabelsOverwrite` and `xlabels` were assigned by position, so a condition
+  without data shifted the labels of all conditions after it. Labels belong to the
+  levels of the factor now, and they can have names, e.g. `c(a = "Baseline")`. **Check
+  figures with own labels when a condition has no data.**
+- `generateEffectPlot()`, the plot wrappers, `analyze_and_report()` and `report_all()`
+  stop when the outcome is text or a factor. ggplot2 draws such values at the positions
+  1, 2, 3, so a "7" could be drawn at 2.
 - `replace_values()` did not find 100000 in an integer or text column, because R
   writes this number as `1e+05`.
 - `replace_values()` turned an ordered factor into an unordered one, so
@@ -351,6 +359,12 @@ corrections under "Wrong or missing results" apply to every setting.
 
 ### Other fixes
 
+- `generateEffectPlot(effectLegend = TRUE)` drew a black point over the colour of each
+  group in the legend.
+- `generateEffectPlot()` accepts numeric codes in `fillColourGroup`. With
+  `xLabelsOverwrite`, it accepts them in `x` as well.
+- The text of `generateEffectPlot(useLatexMarkup = TRUE)` follows the size of the theme. It
+  had 17 and 18 pt, also after `save_paper_figure()`.
 - `report_all(sink_dir)` failed or wrote into a subfolder when the name of a
   dependent variable contains characters such as `/`, `:` or `?`.
 - `summarize_sickness()` accepts column names with spaces, and it warns about

@@ -17,23 +17,61 @@
   }
 }
 
-# Internal: warn when custom x-axis labels cannot match the number of factor
-# levels -- scale_x_discrete() would then silently mislabel or drop categories,
-# which is easy to miss in a final figure.
-.check_xlabels <- function(data, x, xlabels) {
-  if (is.null(xlabels) || length(xlabels) == 0) {
-    return(invisible(NULL))
+# Internal: `xlabels` with the levels of `x` as names. scale_x_discrete() assigns labels
+# without names by position, and a level without data is not on the axis, so that all labels
+# after it named the wrong group. `shown` holds the plotted rows and `data` all rows.
+.name_xlabels <- function(xlabels, x, shown, data) {
+  if (length(xlabels) == 0L || is.function(xlabels)) {
+    return(xlabels)
   }
-  n_levels <- length(unique(stats::na.omit(as.character(data[[x]]))))
-  if (length(xlabels) != n_levels) {
-    warning(
-      "`xlabels` has length ", length(xlabels), " but `", x, "` has ",
-      n_levels, " observed level", if (n_levels == 1) "" else "s",
-      "; the axis labels may not line up with the groups.",
+  observed <- function(d) levels(droplevels(as.factor(d[[x]])))
+  all_levels <- levels(as.factor(data[[x]]))
+  for (levels in if (is.null(names(xlabels))) list(observed(shown), observed(data), all_levels)) {
+    if (length(levels) == length(xlabels)) {
+      names(xlabels) <- levels
+      break
+    }
+  }
+  if (!is.null(names(xlabels))) {
+    unknown <- setdiff(names(xlabels), all_levels)
+    if (length(unknown) > 0L) {
+      warning("`", x, "` has no level ", .and_list(paste0("'", unknown, "'")), ", so this label is not shown.", call. = FALSE)
+    }
+    return(xlabels[names(xlabels) %in% observed(shown)])
+  }
+  n_levels <- length(observed(shown))
+  warning(
+    "`xlabels` has length ", length(xlabels), " but `", x, "` has ",
+    n_levels, " observed level", if (n_levels == 1) "" else "s",
+    "; the axis labels may not line up with the groups.",
+    call. = FALSE
+  )
+  xlabels
+}
+
+
+# Internal: a plot with the labels of .name_xlabels(), if there are any. 'ggstatsplot' has set
+# its own scale, and ggplot2 has a message about the replacement.
+.relabel_x <- function(plot, xlabels, ...) {
+  if (length(xlabels) == 0L) {
+    return(plot)
+  }
+  suppressMessages(plot + ggplot2::scale_x_discrete(labels = xlabels, ...))
+}
+
+
+# Internal: ggplot2 draws text, factors and logical values at the positions 1, 2, 3, ...
+# whatever they say, so "5" could be drawn at 2 with an axis that says 5.
+.check_numeric_outcome <- function(data, y) {
+  v <- data[[y]]
+  if (is.character(v) || is.factor(v) || is.logical(v)) {
+    stop(
+      "`", y, "` must be numeric. It has the class '", class(v)[[1L]], "'. Convert numbers that are ",
+      "stored as text with `as.numeric(as.character(...))`. `fit_recommended()` analyses categories.",
       call. = FALSE
     )
   }
-  invisible(NULL)
+  invisible(TRUE)
 }
 
 
@@ -444,7 +482,7 @@
 #' @param data the data frame
 #' @param x factor shown on the x-axis
 #' @param y dependent variable
-#' @param fillColourGroup group to color
+#' @param fillColourGroup group to color; numeric codes are treated as categories
 #' @param ytext label for y-axis
 #' @param xtext label for x-axis
 #' @param legendPos position for legend
@@ -452,8 +490,10 @@
 #' @param shownEffect either "main" or "interaction"
 #' @param effectLegend TRUE: show legend for effect (Default: FALSE)
 #' @param effectDescription custom label for effect
-#' @param xLabelsOverwrite custom labels for x-axis
-#' @param useLatexMarkup use latex font and markup
+#' @param xLabelsOverwrite custom labels for x-axis: one per level of `x`, in the
+#'   order of the levels, or named by level, e.g. `c(a = "Baseline")`
+#' @param useLatexMarkup `TRUE`: read Markdown in the title of the y-axis, e.g.
+#'   `"**Trust**"` (needs 'ggtext'), and draw all text in black
 #' @param numberColors `r lifecycle::badge("deprecated")` Never had any
 #'   effect: the colours come from [see::scale_colour_see()], which uses one
 #'   colour per group. Passing it warns.
@@ -558,10 +598,14 @@ generateEffectPlot <- function(data,
     )
   }
   .check_columns(data, c(x, y, fillColourGroup, subject))
+  .check_numeric_outcome(data, y)
   if (!shownEffect %in% c("main", "interaction")) {
     stop("ERROR: wrong effect defined for visualization.")
   }
-  .check_xlabels(data, x, xLabelsOverwrite)
+  # Numeric codes of groups are no gradient, and labels belong to categories.
+  data[[fillColourGroup]] <- as.factor(data[[fillColourGroup]])
+  if (!is.null(xLabelsOverwrite)) data[[x]] <- as.factor(data[[x]])
+  all_rows <- data
 
   # Error bars: between-subject bootstrap by default, within-subject
   # (Cousineau-Morey) when the participant is known -- see Details. With a
@@ -576,6 +620,7 @@ generateEffectPlot <- function(data,
   }
   data <- data[!is.na(data[[x]]) & !is.na(data[[y]]) & !is.na(data[[fillColourGroup]]), ,
                drop = FALSE]
+  xLabelsOverwrite <- .name_xlabels(xLabelsOverwrite, x, data, all_rows)
   marginal <- .unweighted_marginal_means(data, x, y, fillColourGroup)
 
   error_bars <- if (is.null(ci)) {
@@ -645,46 +690,22 @@ generateEffectPlot <- function(data,
   }
 
   # Overwrite x-axis labels
-  if (!is.null(xLabelsOverwrite)) {
-    p <- p +
-      ggplot2::scale_x_discrete(
-        name = xtext,
-        labels = xLabelsOverwrite
-      )
-  }
+  p <- .relabel_x(p, xLabelsOverwrite, name = xtext)
 
   # Latex extension
   if (useLatexMarkup) {
     if (!requireNamespace("ggtext", quietly = TRUE)) {
       stop("Package 'ggtext' is required for `useLatexMarkup = TRUE`. Please install it.")
     }
+    # No sizes here: they follow the theme, and save_paper_figure() can change them.
+    plain <- ggplot2::element_text(family = "sans", color = "#000000")
     p <- p + ggplot2::theme(
-      legend.text = ggplot2::element_text(
-        family = "sans",
-        size = 17,
-        color = "#000000"
-      ),
-      axis.title.x = ggplot2::element_text(
-        family = "sans",
-        face = "bold",
-        size = 18,
-        color = "#000000"
-      ),
-      axis.title.y = ggtext::element_markdown( # Enables usage of e.g. "**Bold Text**" or unicode
-        family = "sans",
-        size = 18,
-        color = "#000000"
-      ),
-      axis.text.x = ggplot2::element_text(
-        family = "sans",
-        size = 17,
-        color = "#000000"
-      ),
-      axis.text.y = ggplot2::element_text(
-        family = "sans",
-        size = 17,
-        color = "#000000"
-      )
+      legend.text = plain,
+      axis.title.x = ggplot2::element_text(family = "sans", face = "bold", color = "#000000"),
+      # Enables usage of e.g. "**Bold Text**" or unicode
+      axis.title.y = ggtext::element_markdown(family = "sans", color = "#000000"),
+      axis.text.x = plain,
+      axis.text.y = plain
     )
   }
 
@@ -701,6 +722,8 @@ generateEffectPlot <- function(data,
   marginal_point_aes <- ggplot2::aes(
     x = .data[[x]], y = .data[[y]], group = 1, shape = !!effectDescription
   )
+  # Only in its own legend: in the others, a black point covered the colour of each group.
+  marginal_legend <- c(shape = effectLegend, colour = FALSE, fill = FALSE)
 
   if (shownEffect == "main") {
     p <- p +
@@ -716,7 +739,7 @@ generateEffectPlot <- function(data,
         mapping = marginal_point_aes,
         inherit.aes = FALSE,
         size = 6,
-        show.legend = effectLegend
+        show.legend = marginal_legend
       ) +
       ggplot2::scale_shape_manual(
         name = "Main Effect",
@@ -744,7 +767,7 @@ generateEffectPlot <- function(data,
         mapping = marginal_point_aes,
         inherit.aes = FALSE,
         size = 6,
-        show.legend = effectLegend
+        show.legend = marginal_legend
       ) +
       ggplot2::scale_shape_manual(
         name = "",
@@ -1262,7 +1285,8 @@ animate_mobo2 <- function(data, x = "Iteration", y, filename, ..., fps = 5, end_
 #' @param x the independent variable, most likely "ConditionID"
 #' @param y the dependent variable under investigation
 #' @param ylab label to be shown for the dependent variable
-#' @param xlabels labels to be used for the x-axis
+#' @param xlabels labels to be used for the x-axis: one per level of `x`, in the
+#'   order of the levels, or named by level, e.g. `c(a = "Baseline")`
 #' @param showPairwiseComp whether to show the significant pairwise comparisons
 #'   (\code{TRUE}, default) or none (\code{FALSE}). With \code{FALSE} no
 #'   pairwise table is computed either, so [reportggstatsplotPostHoc()] has
@@ -1326,11 +1350,13 @@ ggwithinstatsWithPriorNormalityCheck <- function(data, x, y, ylab, xlabels = NUL
   if (missing(subject)) subject <- NULL
   .require_subject(subject)
   .check_columns(data, c(x, y, subject))
+  .check_numeric_outcome(data, y)
   pairwise_display <- .pairwise_display(showPairwiseComp)
   .plot_type_args(plotType) # validated before the tests run
 
+  all_rows <- data
   data <- .prepare_within_data(data, x, y, subject)$data
-  .check_xlabels(data, x, xlabels)
+  xlabels <- .name_xlabels(xlabels, x, data, all_rows)
 
   # "pretest": normality of what the paired test assumes to be normal -- the
   # differences (two conditions) or the residuals of y ~ x + subject (more).
@@ -1338,12 +1364,7 @@ ggwithinstatsWithPriorNormalityCheck <- function(data, x, y, ylab, xlabels = NUL
   test <- .figure_test(data, x, y, subject, selection)
   plot <- .ggstats_plot("within", test, ylab, pairwise_display, plotType)
 
-  # Only apply custom xlabels if they are provided
-  if (!is.null(xlabels) && length(xlabels) > 0) {
-    plot <- plot + ggplot2::scale_x_discrete(labels = xlabels)
-  }
-
-  plot
+  .relabel_x(plot, xlabels)
 }
 
 
@@ -1366,7 +1387,8 @@ ggwithinstatsWithPriorNormalityCheck <- function(data, x, y, ylab, xlabels = NUL
 #' @param x the independent variable, most likely "ConditionID"
 #' @param y the dependent variable under investigation
 #' @param ylab label to be shown for the dependent variable
-#' @param xlabels labels to be used for the x-axis
+#' @param xlabels labels to be used for the x-axis: one per level of `x`, in the
+#'   order of the levels, or named by level, e.g. `c(a = "Baseline")`
 #' @param showPairwiseComp whether to show the significant pairwise comparisons
 #'   (\code{TRUE}, default) or none (\code{FALSE}). With \code{FALSE} no
 #'   pairwise table is computed either, so [reportggstatsplotPostHoc()] has
@@ -1423,11 +1445,13 @@ ggbetweenstatsWithPriorNormalityCheck <- function(data, x, y, ylab, xlabels = NU
   not_empty(ylab)
   selection <- match.arg(selection)
   .check_columns(data, c(x, y))
+  .check_numeric_outcome(data, y)
   pairwise_display <- .pairwise_display(showPairwiseComp)
   .plot_type_args(plotType) # validated before the tests run
 
+  all_rows <- data
   data <- .prepare_between_data(data, x, y)
-  .check_xlabels(data, x, xlabels)
+  xlabels <- .name_xlabels(xlabels, x, data, all_rows)
 
   # No Levene test: ggstatsplot >= 1.0.0 no longer takes `var.equal` and always
   # uses the Welch statistics and Games-Howell post-hocs, so its result could
@@ -1435,11 +1459,7 @@ ggbetweenstatsWithPriorNormalityCheck <- function(data, x, y, ylab, xlabels = NU
   test <- .figure_test(data, x, y, selection = selection)
   plot <- .ggstats_plot("between", test, ylab, pairwise_display, plotType)
 
-  if (!is.null(xlabels) && length(xlabels) > 0) {
-    plot <- plot + ggplot2::scale_x_discrete(labels = xlabels)
-  }
-
-  plot
+  .relabel_x(plot, xlabels)
 }
 
 
@@ -1457,7 +1477,8 @@ ggbetweenstatsWithPriorNormalityCheck <- function(data, x, y, ylab, xlabels = NU
 #' @param x the independent variable, most likely "ConditionID"
 #' @param y the dependent variable under investigation
 #' @param ylab label to be shown for the dependent variable
-#' @param xlabels labels to be used for the x-axis
+#' @param xlabels labels to be used for the x-axis: one per level of `x`, in the
+#'   order of the levels, or named by level, e.g. `c(a = "Baseline")`
 #' @param plotType either "box", "violin", or "boxviolin" (default)
 #'
 #' @param selection \code{"prespecified"} (default) always uses the parametric
@@ -1504,15 +1525,16 @@ ggbetweenstatsWithPriorNormalityCheckAsterisk <- function(data, x, y, ylab, xlab
   not_empty(xlabels)
   selection <- match.arg(selection)
   .check_columns(data, c(x, y))
+  .check_numeric_outcome(data, y)
   .plot_type_args(plotType) # validated before the tests run
 
+  all_rows <- data
   data <- .prepare_between_data(data, x, y)
-  .check_xlabels(data, x, xlabels)
+  xlabels <- .name_xlabels(xlabels, x, data, all_rows)
 
   # No Levene test (see ggbetweenstatsWithPriorNormalityCheck()).
   test <- .figure_test(data, x, y, selection = selection)
-  p <- .ggstats_plot("between", test, ylab, "none", plotType) +
-    ggplot2::scale_x_discrete(labels = xlabels)
+  p <- .relabel_x(.ggstats_plot("between", test, ylab, "none", plotType), xlabels)
 
   df <- .asterisk_comparisons(p, test, paired = FALSE)
   .add_asterisk_brackets(p, df, data[[y]])
@@ -1534,7 +1556,8 @@ ggbetweenstatsWithPriorNormalityCheckAsterisk <- function(data, x, y, ylab, xlab
 #' @param x the independent variable, most likely "ConditionID"
 #' @param y the dependent variable under investigation
 #' @param ylab label to be shown for the dependent variable
-#' @param xlabels labels to be used for the x-axis
+#' @param xlabels labels to be used for the x-axis: one per level of `x`, in the
+#'   order of the levels, or named by level, e.g. `c(a = "Baseline")`
 #' @param plotType either "box", "violin", or "boxviolin" (default)
 #' @param subject the participant-ID column, as a string (e.g.
 #'   \code{"participant"}). Required. It is the last argument so that existing
@@ -1589,14 +1612,15 @@ ggwithinstatsWithPriorNormalityCheckAsterisk <- function(data, x, y, ylab, xlabe
   if (missing(subject)) subject <- NULL
   .require_subject(subject)
   .check_columns(data, c(x, y, subject))
+  .check_numeric_outcome(data, y)
   .plot_type_args(plotType) # validated before the tests run
 
+  all_rows <- data
   data <- .prepare_within_data(data, x, y, subject)$data
-  .check_xlabels(data, x, xlabels)
+  xlabels <- .name_xlabels(xlabels, x, data, all_rows)
 
   test <- .figure_test(data, x, y, subject, selection)
-  p <- .ggstats_plot("within", test, ylab, "none", plotType) +
-    ggplot2::scale_x_discrete(labels = xlabels)
+  p <- .relabel_x(.ggstats_plot("within", test, ylab, "none", plotType), xlabels)
 
   df <- .asterisk_comparisons(p, test, paired = TRUE)
   .add_asterisk_brackets(p, df, data[[y]])

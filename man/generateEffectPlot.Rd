@@ -50,7 +50,7 @@ plot_effect(
 
 \item{y}{dependent variable}
 
-\item{fillColourGroup}{group to color}
+\item{fillColourGroup}{group to color; numeric codes are treated as categories}
 
 \item{ytext}{label for y-axis}
 
@@ -66,9 +66,11 @@ plot_effect(
 
 \item{effectDescription}{custom label for effect}
 
-\item{xLabelsOverwrite}{custom labels for x-axis}
+\item{xLabelsOverwrite}{custom labels for x-axis: one per level of \code{x}, in the
+order of the levels, or named by level, e.g. \code{c(a = "Baseline")}}
 
-\item{useLatexMarkup}{use latex font and markup}
+\item{useLatexMarkup}{\code{TRUE}: read Markdown in the title of the y-axis, e.g.
+\code{"**Trust**"} (needs 'ggtext'), and draw all text in black}
 
 \item{numberColors}{\ifelse{html}{\href{https://lifecycle.r-lib.org/articles/stages.html#deprecated}{\figure{lifecycle-deprecated.svg}{options: alt='[Deprecated]'}}}{\strong{[Deprecated]}} Never had any
 effect: the colours come from \code{\link[see:scale_colour_see]{see::scale_colour_see()}}, which uses one

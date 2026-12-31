@@ -406,9 +406,9 @@
     return(p)
   }
   # Stack the brackets above the largest observed value, spaced relative to
-  # the data range so the layout works for any dependent-variable scale, and with room for the
-  # asterisks below the next bracket
-  # (e.g. 1-7 Likert and 0-100 TLX alike). df only contains significant
+  # the data range so the layout works for any dependent-variable scale
+  # (e.g. 1-7 Likert and 0-100 TLX alike) and leaves room for the asterisks
+  # below the next bracket. df only contains significant
   # comparisons at this point, so no NA handling is needed.
   y_max <- max(yvals, na.rm = TRUE)
   y_span <- y_max - min(yvals, na.rm = TRUE)

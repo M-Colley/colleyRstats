@@ -311,10 +311,11 @@ corrections under "Wrong or missing results" apply to every setting.
 - A nominal outcome with one condition that varies within participants is analysed with a
   permutation test of 'coin'. With one answer per participant and condition, it is the
   generalized Cochran-Mantel-Haenszel test (`coin::cmh_test()`). With several answers, the
-  same test compares the shares of the answers (`coin::independence_test()`). In
-  simulations with 16 participants, three conditions and no effect, 4% to 5% of these
-  tests were significant. With one answer per condition, it was 16% for a mixed model.
-  `random_slopes` requests the mixed model.
+  same test compares the shares of the answers (`coin::independence_test()`). The p-value
+  comes from 99,999 random permutations with a fixed seed. In simulations with 16
+  participants, three conditions and no effect, 5% of these tests were significant. With one
+  answer per condition, it was 16% for a mixed model. `random_slopes` requests the mixed
+  model.
 - With several predictors and a cluster, a nominal outcome gets a mixed model. A model
   whose random effects have an SD above 20 gets no likelihood-ratio tests. In an example
   without an effect, the interaction had chi-square(2) = 100.

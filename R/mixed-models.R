@@ -324,31 +324,40 @@ classify_outcome <- function(y, ordinal_max_levels = 11L) {
 # answers, the same permutation test (Hothorn et al., 2006) compares the shares of the
 # answers. A participant with a single condition has no information, and 'coin' refuses it.
 #
+# The p-value comes from random permutations with a fixed seed. The chi-squared distribution
+# misses effects when there are few participants and many categories: with 12 participants,
+# two conditions, five categories and four answers per condition, 4% of 5205 simulated effects
+# were significant, and 20% with permutations.
+#
 # The mixed model is less reliable for this design. With one answer per condition, the
 # Laplace approximation of its likelihood is far off. Significant tests in simulated data
 # (16 participants, three conditions, three categories; the effect differs between
 # participants and is zero on average):
 #                                      this test   mixed model   CMH test of all answers
-#   1 answer per condition                    4%           16%                        4%
-#   1, 1 and 6 answers                        5%            0%                       11%
-# With an effect, 45% of these tests and 39% of those of the mixed model were significant
-# for 4 answers per condition, and 23% and 29% for 10 answers.
+#   1 answer per condition                    5%           16%                        4%
+#   1, 1 and 6 answers                        6%            0%                       11%
+#   1, 10 and 10 answers                      7%
+# Without differences between participants, it is 9% for 1, 10 and 10 answers.
 .nominal_within_call <- function(outcome, predictor, cluster, several) {
   y <- .bt(outcome)
   x <- .bt(predictor)
   id <- .bt(cluster)
-  by_condition <- paste0(" ~ factor(", x, ", ordered = FALSE) | factor(", id, "), data = _")
+  by_condition <- paste0(
+    " ~ factor(", x, ", ordered = FALSE) | factor(", id, "), data = _, ",
+    "distribution = coin::approximate(nresample = 99999)"
+  )
   paste0(
-    "tidyr::drop_na(your_data, ", paste(c(y, x, id), collapse = ", "), ") |> ",
+    "withr::with_seed(1, dplyr::ungroup(your_data) |> ",
+    "tidyr::drop_na(", paste(c(y, x, id), collapse = ", "), ") |> ",
     "dplyr::filter(dplyr::n_distinct(", x, ") > 1, .by = ", id, ") |> ",
     if (several) {
       paste0(
         "dplyr::mutate(", y, " = factor(", y, ")) |> ",
         "dplyr::summarise(.share = rbind(proportions(table(", y, "))), .by = c(", x, ", ", id, ")) |> ",
-        "coin::independence_test(.share", by_condition, ", teststat = \"quadratic\")"
+        "coin::independence_test(.share", by_condition, ", teststat = \"quadratic\"))"
       )
     } else {
-      paste0("coin::cmh_test(factor(", y, ")", by_condition, ")")
+      paste0("coin::cmh_test(factor(", y, ", ordered = FALSE)", by_condition, "))")
     }
   )
 }

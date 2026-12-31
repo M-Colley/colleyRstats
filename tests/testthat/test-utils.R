@@ -662,6 +662,19 @@ test_that("a wrong-length maximise is rejected rather than silently truncated", 
 })
 
 
+test_that("maximise is matched to the objectives by its names", {
+  # The names were ignored: trust was minimised and workload was maximised.
+  skip_if_not_installed("emoa")
+  skip_if_not_installed("moocore")
+  d <- data.frame(trust = c(1, 5), workload = c(9, 2))
+  direction <- c(workload = FALSE, trust = TRUE)
+  expect_identical(add_pareto_emoa_column(d, names(d), maximise = direction)$PARETO_EMOA, c(FALSE, TRUE))
+  expect_identical(add_pareto_moocore_column(d, names(d), maximise = direction)$PARETO_MOOCORE, c(FALSE, TRUE))
+  expect_error(add_pareto_emoa_column(d, names(d), maximise = c(Trust = TRUE, workload = FALSE)), "must be the objectives")
+  expect_error(add_pareto_emoa_column(d, names(d), maximise = c(trust = TRUE)), "must be the objectives")
+})
+
+
 test_that("the single-row shortcut still validates the direction", {
   skip_if_not_installed("moocore")
   one <- data.frame(a = 1, b = 2)

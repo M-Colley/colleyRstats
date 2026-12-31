@@ -298,6 +298,10 @@ corrections under "Wrong or missing results" apply to every setting.
   participants, the main effect gave p = .046 instead of .063. The tests and intervals use
   the residual degrees of freedom now, as `summary()` does. **Re-run reports of such
   models with small samples.**
+- `add_pareto_emoa_column()` and `add_pareto_moocore_column()` ignored the names of
+  `maximise`. With `maximise = c(workload = FALSE, trust = TRUE)` and the objectives in
+  the opposite order, workload was maximised and trust was minimised. **Check Pareto
+  fronts that were computed with a named `maximise`.**
 - `generateEffectPlot()` and the plot wrappers could label the conditions wrongly. The
   labels in `xLabelsOverwrite` and `xlabels` were assigned by position, so a condition
   without data shifted the labels of all conditions after it. Labels belong to the

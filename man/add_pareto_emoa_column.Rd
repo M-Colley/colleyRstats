@@ -18,8 +18,9 @@ objective -- as it is for trust, acceptance, perceived safety and most
 other rating-scale outcomes -- or a logical vector with one entry per
 objective for a mixed problem, e.g.
 \code{c(TRUE, TRUE, FALSE)} to maximise the first two and minimise the
-third. Objectives flagged \code{TRUE} are negated internally, so you no
-longer need to pass negated copies of your own columns.}
+third. A vector with names is matched to \code{objectives} by name. Objectives
+flagged \code{TRUE} are negated internally, so you no longer need to pass
+negated copies of your own columns.}
 }
 \value{
 A data frame with the same columns as \code{data}, along with an additional column, \code{PARETO_EMOA}, which is \code{TRUE} for rows that are on the Pareto front and \code{FALSE} otherwise.

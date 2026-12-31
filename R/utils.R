@@ -375,7 +375,7 @@ expand_latex_macros <- function(x, format = c("latex", "markdown")) {
 # Internal: number formatting for reported statistics (fixed decimal places).
 # A value that rounds to zero is printed without a minus sign.
 .fmt_num <- function(x, digits = 2) {
-  sub("^-(0(\\.0*)?)$", "\\1", sprintf(paste0("%.", digits, "f"), x))
+  sub("^-(0(\\.0*)?)$", "\\1", sprintf("%.*f", as.integer(digits), x))
 }
 
 # Internal: the number of decimals for values that differ by about `width`: two, or
@@ -390,18 +390,15 @@ expand_latex_macros <- function(x, format = c("latex", "markdown")) {
 # Internal: degrees of freedom for display. Integer dfs stay integers; the
 # fractional ones produced by Greenhouse-Geisser corrections or Kenward-Roger /
 # Welch approximations are rounded, so a sentence reads "F(1.81, 66.92)"
-# instead of "F(1.80875305770353, 66.9238631350305)".
+# instead of "F(1.80875305770353, 66.9238631350305)". sprintf() does not depend on
+# options(digits) and options(OutDec), as format() does.
 .fmt_df <- function(x, digits = 2) {
   if (is.null(x) || length(x) == 0) {
     return(x)
   }
   num <- suppressWarnings(as.numeric(x))
-  ifelse(is.na(num), as.character(x),
-    ifelse(num == round(num),
-      format(round(num), trim = TRUE, scientific = FALSE),
-      format(round(num, digits), trim = TRUE, scientific = FALSE)
-    )
-  )
+  whole <- !is.na(num) & num == round(num)
+  ifelse(is.na(num), as.character(x), ifelse(whole, sprintf("%.0f", num), .fmt_num(num, digits)))
 }
 
 # Internal: "An" before a word that is read starting with a vowel sound, "A"

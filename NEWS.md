@@ -227,6 +227,12 @@ corrections under "Wrong or missing results" apply to every setting.
   these tests were significant in simulated data without an effect. The figures and
   `fit_recommended()` add the correction now (3.4%), also to interactions such as 4 x 4
   conditions with 8 participants.
+- The factorial and the repeated-measures ANOVA of `fit_recommended()` are of Type III
+  whatever `afex_options(type = )` says. With Type II in this option, the text named
+  Type III and gave the tests of Type II.
+- Degrees of freedom, equivalence bounds and the test statistics in tables do not depend
+  on `options(digits = )` and `options(OutDec = )`. A sentence could have "24.2" or
+  "25,79" instead of "24.20" and "25.79".
 - A time difference such as `end - start` stopped the plot wrappers with "missing value
   where TRUE/FALSE needed" and `fit_recommended()` with "Cannot classify an outcome". Its
   numbers are analysed now, and a message names their unit. Dates and times as predictors

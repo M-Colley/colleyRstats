@@ -1318,7 +1318,7 @@ recommend_test <- function(data, outcome, predictors = NULL, cluster = NULL,
       "afex::aov_car", NA_character_,
       paste0(
         "afex::aov_car(", y, " ~ ", fixed_rhs, " + ", .rm_error_term(cl, ctx$rm_within), ", data = your_data, ",
-        "anova_table = list(correction = \"GG\", es = \"ges\"))"
+        "type = 3, anova_table = list(correction = \"GG\", es = \"ges\"))"
       ),
       rationale,
       family = "gaussian",
@@ -1500,7 +1500,7 @@ recommend_test <- function(data, outcome, predictors = NULL, cluster = NULL,
     if (factorial) {
       return(make(
         "Factorial ANOVA (Type III sums of squares)", "afex::aov_car", NA_character_,
-        paste0("afex::aov_car(", f_fixed, " + Error(row_id), data = ", .your_data_with_row_id, ")"),
+        paste0("afex::aov_car(", f_fixed, " + Error(row_id), data = ", .your_data_with_row_id, ", type = 3)"),
         paste0(
           "the outcome is continuous, its residuals are approximately normal", homog_txt,
           ", so a factorial ANOVA is appropriate; Type III sums of squares with sum-to-zero contrasts make the tests independent of the order of the predictors in an unbalanced design"

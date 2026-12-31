@@ -77,6 +77,7 @@ test_that("a binary outcome is fitted as a binomial GLMM", {
 
 
 test_that("outcome_type overrides the automatic classification", {
+  skip_on_cran() # slow
   skip_if_not_installed("lme4")
   d <- make_study()
   # Whole numbers on 0-100 without zeros: integer values alone no longer imply
@@ -336,6 +337,7 @@ test_that("the aligned rank transform is refused without the full factorial mode
 
 
 test_that("recommended rank-based and mixed routes can actually be fitted", {
+  skip_on_cran() # slow
   skip_if_not_installed("ARTool")
   skip_if_not_installed("lme4")
   # Between-subjects factor + repeated rows per participant: used to go to
@@ -397,6 +399,7 @@ test_that("numeric covariates are not silently turned into factors", {
 
 
 test_that("column names with spaces and hyphens can be fitted", {
+  skip_on_cran() # slow
   skip_if_not_installed("lme4")
   skip_if_not_installed("emmeans")
   set.seed(4)
@@ -437,6 +440,7 @@ test_that("column names with spaces and hyphens can be fitted", {
 
 
 test_that("the results do not depend on the names of the columns", {
+  skip_on_cran() # slow
   skip_if_not_installed("lmerTest")
   skip_if_not_installed("emmeans")
   # emmeans reads `log(t)` as a function call, so that the main effect of the
@@ -485,6 +489,7 @@ test_that("the results do not depend on the names of the columns", {
 
 
 test_that("a factor with the name `scale` or `pi` keeps its tests", {
+  skip_on_cran() # slow
   skip_if_not_installed("lmerTest")
   skip_if_not_installed("emmeans")
   # Numeric predictors enter the model as `scale(x)`, and emmeans took the function for
@@ -666,6 +671,7 @@ test_that("estimates and equivalence bounds keep the decimals that they need", {
 
 
 test_that("columns can have the names that ARTool, emmeans and ANOVA tables use themselves", {
+  skip_on_cran() # slow
   skip_if_not_installed("ARTool")
   skip_if_not_installed("emmeans")
   set.seed(4)
@@ -689,6 +695,7 @@ test_that("columns can have the names that ARTool, emmeans and ANOVA tables use 
 
 
 test_that("messages, errors and the .tex file have the names of the data", {
+  skip_on_cran() # slow
   d <- expand.grid(`P ID` = 1:8, `UI type` = c("a", "b", "c"), size = c("s", "m"))
   d$`time (s)` <- stats::rnorm(nrow(d))
   tex <- tempfile(fileext = ".tex")
@@ -710,6 +717,7 @@ test_that("messages, errors and the .tex file have the names of the data", {
 
 
 test_that("a clustered nominal outcome is fitted with random effects for its categories", {
+  skip_on_cran() # slow
   skip_if_not_installed("glmmTMB")
   # One latent variable that varies between participants decides between the three
   # categories. mclogit::mblogit() estimated a variance of zero for such data, and
@@ -756,6 +764,7 @@ test_that("a clustered nominal outcome is fitted with random effects for its cat
 })
 
 test_that("participants can differ in the effect of a condition on a nominal outcome", {
+  skip_on_cran() # slow
   skip_if_not_installed("glmmTMB")
   # There is no effect in these data, but each participant has other preferences in each
   # condition. mgcv::gam() with s(id, ui, bs = "re") gives chisq(4) = 4.92.
@@ -785,6 +794,7 @@ test_that("participants can differ in the effect of a condition on a nominal out
 
 
 test_that("over-dispersed counts are fitted as negative binomial and reported as IRRs", {
+  skip_on_cran() # slow
   skip_if_not_installed("MASS")
   skip_if_not_installed("emmeans")
   skip_if_not_installed("parameters")
@@ -864,6 +874,7 @@ test_that("a singular fit is flagged and written into the methods", {
 
 
 test_that("repeated trials are fitted with random slopes, simplified when singular", {
+  skip_on_cran() # slow
   skip_if_not_installed("lme4")
   # Several trials per participant and condition: without by-participant
   # slopes the condition effect is tested against the trial-level residual,
@@ -980,6 +991,7 @@ test_that("the ART engine produces a report sentence", {
 
 
 test_that("ART simple effects use ART-C within the levels of the other factor", {
+  skip_on_cran() # slow
   skip_if_not_installed("ARTool")
   set.seed(1)
   ad <- expand.grid(a = factor(c("a1", "a2")), b = factor(c("b1", "b2", "b3")), id = factor(1:16))
@@ -999,6 +1011,7 @@ test_that("ART simple effects use ART-C within the levels of the other factor", 
 
 
 test_that("the predictors of a nominal outcome are tested", {
+  skip_on_cran() # slow
   skip_if_not_installed("nnet")
   skip_if_not_installed("car")
   set.seed(3)
@@ -1093,6 +1106,7 @@ test_that("the adjust argument actually adjusts", {
 
 
 test_that("fit_recommended drops incomplete rows once, so ART accepts data with NA", {
+  skip_on_cran() # slow
   skip_if_not_installed("ARTool")
   set.seed(4)
   d <- expand.grid(id = factor(1:12), a = factor(c("a1", "a2")), b = factor(c("b1", "b2", "b3")))
@@ -1265,6 +1279,7 @@ test_that("a non-syntactic cluster name is not nested in backticks in the method
 
 
 test_that("a numeric time slope is tested across participants rather than trials", {
+  skip_on_cran() # slow
   skip_if_not_installed("lmerTest")
   set.seed(42)
   d <- expand.grid(time = seq(-2, 2, length.out = 21), id = factor(1:20))
@@ -1358,6 +1373,7 @@ test_that("ART fits run ARTool's alignment check (C7)", {
 })
 
 test_that("fit_recommended writes pairwise sentences from the adjusted contrasts (B4)", {
+  skip_on_cran() # slow
   skip_if_not_installed("lme4")
   skip_if_not_installed("emmeans")
   skip_if_not_installed("parameters")
@@ -1452,6 +1468,7 @@ test_that("emmeans contrasts of an LMM use the omnibus (Satterthwaite) df (D4)",
 })
 
 test_that("marginal contrasts of a factor in a significant interaction are flagged (B5)", {
+  skip_on_cran() # slow
   skip_if_not_installed("lmerTest")
   skip_if_not_installed("emmeans")
   set.seed(4)
@@ -1622,6 +1639,7 @@ test_that("the sphericity correction is there with few participants", {
 
 
 test_that("one value per cell within designs use a Greenhouse-Geisser repeated-measures ANOVA (C3)", {
+  skip_on_cran() # slow
   skip_if_not_installed("afex")
   skip_if_not_installed("emmeans")
   set.seed(3)
@@ -1671,6 +1689,7 @@ test_that("one value per cell within designs use a Greenhouse-Geisser repeated-m
 
 
 test_that("a factorial within design and the ART error term follow the design (C3)", {
+  skip_on_cran() # slow
   skip_if_not_installed("afex")
   skip_if_not_installed("ARTool")
   set.seed(8)
@@ -1997,6 +2016,7 @@ test_that("equivalence_bounds add TOST results next to the contrasts (C10)", {
 })
 
 test_that("mixed designs use a split-plot repeated-measures ANOVA (C3)", {
+  skip_on_cran() # slow
   skip_if_not_installed("afex")
   skip_if_not_installed("emmeans")
   skip_if_not_installed("MASS")
@@ -2151,6 +2171,7 @@ test_that("ANOVA fits write emmeans contrast sentences and name the CI adjustmen
 })
 
 test_that("ART-C simple effects of an Error() strata fit use the random-intercept ART model; main effects keep the strata", {
+  skip_on_cran() # slow
   skip_if_not_installed("ARTool")
   set.seed(11)
   d <- expand.grid(id = factor(1:24), a = factor(c("a1", "a2")), b = factor(c("b1", "b2")))

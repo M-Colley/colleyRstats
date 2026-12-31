@@ -97,6 +97,7 @@ test_that("save_paper_figure writes a file with column presets", {
 })
 
 test_that("save_paper_figure() names the titles that the output cuts", {
+  skip_on_cran() # slow
   # The statistics of the plot wrappers were cut at one column without a word.
   before <- grDevices::dev.cur()
   file <- withr::local_tempfile(fileext = ".pdf")
@@ -120,6 +121,7 @@ test_that("save_paper_figure() names the titles that the output cuts", {
 })
 
 test_that("the figures of the plot wrappers need two columns", {
+  skip_on_cran() # slow
   file <- withr::local_tempfile(fileext = ".pdf")
   save <- function(...) suppressMessages(save_paper_figure(..., filename = file))
   wrapper <- suppressMessages(suppressWarnings(ggbetweenstatsWithPriorNormalityCheck(mtcars, "cyl", "mpg", "MPG")))
@@ -455,6 +457,7 @@ test_that("analyze_and_report writes the combined sentences via sink_to", {
 })
 
 test_that("report_all batches DVs with a Holm-adjusted summary", {
+  skip_on_cran() # slow
   out <- suppressMessages(suppressWarnings(
     report_all(mtcars, dvs = c("mpg", "hp"), iv = "cyl")
   ))
@@ -638,6 +641,7 @@ test_that("assumption_methods_text states an a priori choice by default (C1)", {
 
 
 test_that("analyze_and_report and report_all warn about ordinal outcomes and leave routing unchanged (C5)", {
+  skip_on_cran() # slow
   skip_if_not_installed("ggstatsplot")
   skip_if_not_installed("rstatix")
   set.seed(5)

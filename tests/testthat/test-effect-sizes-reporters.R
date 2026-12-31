@@ -14,6 +14,7 @@ make_within <- function(n = 16, seed = 2) {
 }
 
 test_that("A1: ART-C effect size is matched-pairs when id is given", {
+  skip_on_cran() # slow
   skip_if_not_installed("ARTool")
   skip_if_not_installed("emmeans")
   skip_if_not_installed("lmerTest")
@@ -145,6 +146,7 @@ test_that("B2: one-sided statsExpressions intervals are never printed as two-sid
 })
 
 test_that("B2: reportggstatsplot prints a confidence interval", {
+  skip_on_cran() # slow
   skip_if_not_installed("ggstatsplot")
   set.seed(1)
   d <- data.frame(g = factor(rep(c("a", "b", "c"), each = 20)))
@@ -263,6 +265,7 @@ test_that("D3: the Shapiro-Wilk subset above 5000 values is deterministic", {
 })
 
 test_that("D3: seeded bootstrap error bars are reproducible and leave the RNG alone", {
+  skip_on_cran() # slow
   skip_if_not_installed("Hmisc")
   set.seed(3)
   d <- data.frame(

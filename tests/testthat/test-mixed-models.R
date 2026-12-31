@@ -452,6 +452,7 @@ test_that("reportGLMM reports Satterthwaite df and p for linear mixed models", {
 })
 
 test_that("reportGLMM tests model terms with Type III omnibus tests and labels contrasts honestly", {
+  skip_on_cran() # slow
   skip_if_not_installed("lmerTest")
   skip_if_not_installed("parameters")
   # Crossover 2 x 2: aa2 is the a2 - a1 difference at b = b1 (large), while
@@ -548,6 +549,7 @@ test_that("odds-ratio and IRR labels follow the link function", {
 })
 
 test_that("only location / conditional-mean coefficients are reported", {
+  skip_on_cran() # slow
   skip_if_not_installed("parameters")
   skip_if_not_installed("ordinal")
   # Equidistant thresholds were reported as "the effect of threshold.1 ...
@@ -811,6 +813,7 @@ test_that("random effects are reported with their names, SDs and correlations", 
 })
 
 test_that("reportGLMM(coefficients = FALSE) drops factor coefficients and labels the rest honestly (B4, D6)", {
+  skip_on_cran() # slow
   skip_if_not_installed("lmerTest")
   skip_if_not_installed("parameters")
   d <- lme4::sleepstudy
@@ -830,6 +833,7 @@ test_that("reportGLMM(coefficients = FALSE) drops factor coefficients and labels
 })
 
 test_that("alpha is exposed in reportGLMM and reportCLMM (D9)", {
+  skip_on_cran() # slow
   skip_if_not_installed("lmerTest")
   skip_if_not_installed("parameters")
   m <- lmerTest::lmer(Reaction ~ Days + (1 | Subject), data = lme4::sleepstudy)
@@ -925,6 +929,7 @@ test_that("models with an estimated dispersion are tested with the residual degr
 })
 
 test_that("a numeric predictor with two values is not a factor", {
+  skip_on_cran() # slow
   # 'emmeans' treats it as one, so the main effect of `cond` was tested where `disp` is zero,
   # and the contrasts belonged to the midpoint of the two values.
   skip_if_not_installed("lmerTest")
@@ -949,6 +954,7 @@ test_that("a numeric predictor with two values is not a factor", {
 })
 
 test_that("the reporters warn about effects that the model dropped", {
+  skip_on_cran() # slow
   # `ui` has three levels. Next to `code`, its test covers only one of two degrees of freedom.
   skip_if_not_installed("lmerTest")
   skip_if_not_installed("emmeans")

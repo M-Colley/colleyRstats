@@ -155,6 +155,7 @@ test_that("instruments that score a column of the same name are disambiguated", 
 
 
 test_that("every instrument scaffolds into one runnable project", {
+  skip_on_cran() # slow
   path <- scaffold(questionnaires = list_questionnaires()$key)
 
   # No warnings either: the example data must not trip the coding checks

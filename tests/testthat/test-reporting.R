@@ -498,6 +498,7 @@ test_that("reportggstatsplotPostHoc balances parentheses and keeps p inside them
 })
 
 test_that("reportggstatsplot rounds Greenhouse-Geisser degrees of freedom", {
+  skip_on_cran() # slow
   # A within-subjects parametric ANOVA is GG-corrected, so its dfs are
   # fractional. They used to be pasted at full double precision, e.g.
   # \F{1.80875305770353}{66.9238631350305}{0.11}.
@@ -782,6 +783,7 @@ test_that("reportggstatsplot keeps the rank-biserial macro for a Wilcoxon test",
 })
 
 test_that("reportggstatsplot names Kendall's W for Friedman and Epsilon2 for Kruskal-Wallis", {
+  skip_on_cran() # slow
   set.seed(42)
   df <- data.frame(
     id = factor(rep(1:20, times = 3)),
@@ -1374,6 +1376,7 @@ test_that("reportggstatsplotPostHoc describes Yuen's test with trimmed means", {
 })
 
 test_that("reportggstatsplotPostHoc describes only the participants ggwithinstats tested", {
+  skip_on_cran() # slow
   # Participant 1 lacks C, so ggwithinstats() drops them -- including their
   # outlying A of 40. Means over all rows put A above B (2.38 vs 0.91) although
   # the paired test, on the remaining 14, finds B higher.
@@ -1431,6 +1434,7 @@ test_that("reportggstatsplotPostHoc ignores `subject` for a between-subjects des
 })
 
 test_that("reportggstatsplotPostHoc refuses Bayesian pairwise tables", {
+  skip_on_cran() # slow
   # They carry Bayes factors and no p.value column, which used to be read as
   # "no significant differences".
   set.seed(42)
@@ -1564,6 +1568,7 @@ test_that("the direction warning only recommends 'auto' when descriptives were f
 })
 
 test_that("reportggstatsplotPostHoc warns on a within plot without subject, even with equal counts", {
+  skip_on_cran() # slow
   set.seed(9)
   n <- 15
   d <- data.frame(id = rep(1:n, 3), cond = rep(c("A", "B", "C"), each = n))

@@ -130,6 +130,7 @@ test_that("generateMoboPlot2 uses documented default grouping and labels", {
 })
 
 test_that("a condition that starts later does not change the colours of an animation", {
+  skip_on_cran() # slow
   # Until the first iteration of A, B had the colour of A.
   set.seed(1)
   d <- data.frame(Iteration = c(rep(1:8, 2), 5:8), ConditionID = rep(c("B", "A"), c(16, 4)), score = stats::rnorm(20),
@@ -213,6 +214,7 @@ axis_labels <- function(p) {
 }
 
 test_that("axis labels stay with their level when a level has no data", {
+  skip_on_cran() # slow
   # The labels were assigned by position: "explicit" got the label of "ambient".
   set.seed(1)
   d <- data.frame(id = rep(1:12, 3), cond = rep(c("a", "b", "c"), each = 12), g = c("f", "m"), y = stats::rnorm(36))
@@ -350,6 +352,7 @@ test_that("plot wrappers warn when xlabels length does not match the groups", {
 })
 
 test_that("ggwithinstatsWithPriorNormalityCheck returns a ggplot object", {
+  skip_on_cran() # slow
   main_df <- data.frame(
     Participant = factor(rep(1:10, each = 3)),
     CondID = factor(rep(c("A", "B", "C"), times = 10)),
@@ -605,6 +608,7 @@ test_that("plotType hides the violin or the box", {
 })
 
 test_that("between wrappers no longer run an (ignored) Levene test", {
+  skip_on_cran() # slow
   local_mocked_bindings(check_homogeneity_by_group = function(...) stop("Levene should not run"))
   between <- data.frame(g = factor(rep(c("A", "B", "C"), each = 15)), y = rnorm(45))
   expect_s3_class(
@@ -619,6 +623,7 @@ test_that("between wrappers no longer run an (ignored) Levene test", {
 })
 
 test_that("a non-parametric test is labelled with medians, a parametric one with means", {
+  skip_on_cran() # slow
   centrality_labels <- function(p) {
     i <- which(vapply(p$layers, function(l) inherits(l$geom, "GeomLabelRepel"), logical(1)))
     vapply(ggplot2::layer_data(p, i)$label, function(e) paste(deparse(e), collapse = ""), character(1))
@@ -655,6 +660,7 @@ realistic_df <- function() {
 }
 
 test_that("wrappers accept non-syntactic names and numeric condition codes", {
+  skip_on_cran() # slow
   d <- realistic_df()
 
   # Used to fail with "unexpected symbol" (Mental Demand) and "Levene's test is
@@ -685,6 +691,7 @@ test_that("wrappers accept non-syntactic names and numeric condition codes", {
 })
 
 test_that("analyze_and_report handles non-syntactic names and numeric codes", {
+  skip_on_cran() # slow
   d <- realistic_df()
   res_w <- suppressMessages(analyze_and_report(
     d, dv = "Mental Demand", iv = "ConditionID", design = "within", subject = "Participant ID"
@@ -808,6 +815,7 @@ test_that("generateEffectPlot gives Cousineau-Morey intervals with a subject", {
 # ---------------------------------------------------------------------------
 
 test_that("generateMoboPlot2 keeps guides and data aligned for a factor x", {
+  skip_on_cran() # slow
   skip_if_not_installed("Hmisc") # building the plot bootstraps its error bars
   set.seed(1)
   df <- data.frame(
@@ -886,6 +894,7 @@ test_that("analyze_and_report and report_all require `subject` for within design
 })
 
 test_that("analyze_and_report pairs by subject and reports on the analysed participants", {
+  skip_on_cran() # slow
   d <- within_df()
   incomplete <- d[!(d$pid == 7 & d$cond == "B"), ]
   set.seed(4)
@@ -920,6 +929,7 @@ test_that("analyze_and_report counts groups on the analysed data", {
 
 
 test_that("columns may have the names that 'ggstatsplot' uses itself", {
+  skip_on_cran() # slow
   # These names stopped the wrappers with "Names must be unique" or similar errors.
   set.seed(1)
   d <- data.frame(id = rep(1:10, 3), cond = rep(c("a", "b", "c"), each = 10), y = stats::rnorm(30))
@@ -933,6 +943,7 @@ test_that("columns may have the names that 'ggstatsplot' uses itself", {
 })
 
 test_that("a group without variance does not stop the figure or the pipeline", {
+  skip_on_cran() # slow
   # Nobody made an error in one condition. Welch's ANOVA was NaN, and report_all() lost all outcomes.
   set.seed(1)
   d <- data.frame(cond = rep(c("a", "b", "c"), each = 12), errors = c(rep(0, 12), stats::rpois(24, 3)),
@@ -964,6 +975,7 @@ test_that("a group without variance does not stop the figure or the pipeline", {
 })
 
 test_that("a figure without a defined test shows the data and gives the reason", {
+  skip_on_cran() # slow
   set.seed(1)
   between <- function(y) data.frame(g = rep(c("a", "b", "c"), each = 8), y = y)
   no_test <- function(d, reason, ...) {
@@ -990,6 +1002,7 @@ test_that("a figure without a defined test shows the data and gives the reason",
 })
 
 test_that("the post hoc text names the pairs that have no test", {
+  skip_on_cran() # slow
   # 'statsExpressions' leaves such pairs out of its table, and they disappeared from the text.
   set.seed(1)
   d <- data.frame(id = rep(1:12, 3), g = rep(c("a", "b", "c"), each = 12), y = c(rep(0, 24), stats::rnorm(12, 1)))
@@ -1006,6 +1019,7 @@ test_that("the post hoc text names the pairs that have no test", {
 
 
 test_that("prespecified plot wrappers always use the parametric test (C1)", {
+  skip_on_cran() # slow
   set.seed(3)
   skewed_between <- data.frame(g = factor(rep(c("A", "B", "C"), each = 15)), y = rexp(45)^3)
   p <- ggbetweenstatsWithPriorNormalityCheck(skewed_between, "g", "y", ylab = "Y")

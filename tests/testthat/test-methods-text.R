@@ -62,6 +62,7 @@ partly_singular <- function() {
 }
 
 test_that("the recorded random slopes are those of the fitted model", {
+  skip_on_cran() # slow
   skip_if_not_installed("lme4")
   skip_if_not_installed("lmerTest")
   skip_if_not_installed("afex")
@@ -75,6 +76,7 @@ test_that("the recorded random slopes are those of the fitted model", {
 })
 
 test_that("the normality check belongs to the fitted model, or names the model it belongs to", {
+  skip_on_cran() # slow
   skip_if_not_installed("lme4")
   skip_if_not_installed("lmerTest")
   skip_if_not_installed("car")
@@ -147,6 +149,7 @@ test_that("contrasts stored with a factor do not change the omnibus tests", {
 })
 
 test_that("the order of the levels does not change the reported test", {
+  skip_on_cran() # slow
   skip_if_not_installed("lme4")
   skip_if_not_installed("lmerTest")
   # Both data sets are singular in the full model. The order of the levels used to
@@ -169,6 +172,7 @@ test_that("the order of the levels does not change the reported test", {
 })
 
 test_that("random effects are named as in the data", {
+  skip_on_cran() # slow
   skip_if_not_installed("lme4")
   skip_if_not_installed("performance")
   skip_if_not_installed("parameters")

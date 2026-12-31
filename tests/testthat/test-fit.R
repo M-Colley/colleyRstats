@@ -2191,6 +2191,7 @@ test_that("comparisons of groups without variance are p = 1 or have no test", {
   )
   expect_identical(which(is.na(f$contrasts$p.value)), which(f$contrasts$by == "ui = voice"))
   expect_match(f$warnings, "There is no test for novice - expert", all = FALSE)
+  expect_match(f$text, "of \\textit{grp} (at ui = voice) on y could not be assessed", fixed = TRUE, all = FALSE)
   expect_false(anyNA(f$anova$p))
   # The whole comparison of two conditions, and with it the main effect
   d$ui <- factor(rep(c("menu", "voice", "gaze"), 16))

@@ -675,8 +675,8 @@
 # The first random effect has a fixed SD of 1000. With one answer per cluster and combination
 # of conditions, the estimated SDs were often above 100, and the approximation of the
 # likelihood is worthless then: chisq(2) = 100 in data without an effect. In simulations
-# with two predictors, 27% of 194 tests with an SD above 20 were significant. With repeated
-# trials, no SD was above 20 in 148 data sets, and 1% of the tests with an SD from 5 to 20
+# with two predictors, 29% of 191 tests with an SD above 20 were significant. With repeated
+# trials, 1 of 148 data sets had such an SD, and 1% of the 98 tests with an SD from 5 to 20
 # were significant.
 .nominal_sd <- function(model) {
   if (!inherits(model, "glmmTMB") || is.null(model$modelInfo$map$theta)) {

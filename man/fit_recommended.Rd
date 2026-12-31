@@ -317,8 +317,11 @@ condition has only the lowest or only the highest value (separation). A Wald tes
 is then not significant, however large the effect is (Hauck & Donner, 1977). All
 tests of such a model are likelihood-ratio tests, and \code{$methods} names the
 condition. An infinite ratio is \code{Inf} or 0 in \code{$contrasts} and has no
-confidence interval. With very few events, these tests are slightly liberal: in
-simulations with 12 observations per condition, the type I error was up to .08.
+confidence interval. With fewer than 10 successes or fewer than 10 failures, these
+tests find effects too often, and \code{$methods} says so. In simulated data of two
+factors without an effect, 25\% of the tests of the main effects were significant with 3
+or 4 successes, and 10\% with 5 to 8.
+
 In a model with interactions, a main effect is an average over all conditions. When
 all levels of the factor have the same single value in one condition, their
 difference is not defined there, so this main effect has no test (\code{NA}), and a

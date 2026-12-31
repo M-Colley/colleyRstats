@@ -237,7 +237,10 @@ corrections under "Wrong or missing results" apply to every setting.
   data sets without any effect were significant. A likelihood-ratio test against a
   negative-binomial model decides now. It finds 62%, and 11.0% are significant. A
   condition with zeros only no longer hides the over-dispersion of the other conditions.
-  **Re-run Poisson mixed models of counts.**
+  With several trials per condition, differences between participants in the effect counted
+  as over-dispersion. The negative-binomial model that followed often did not converge with
+  its random slopes and lost them. The check includes these differences in both models now.
+  **Re-run mixed models of counts.**
 - `reportArtCon()` and `reportArtConTable()` computed the rank-biserial
   correlation of within-subjects contrasts as if the samples were independent,
   which understated it (.23 instead of .79 in an example with 16 participants).

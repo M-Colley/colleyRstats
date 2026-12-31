@@ -62,8 +62,8 @@ run_models <- function(data) {
 }
 
 
-# Descriptives use the observations that the model actually analyzed. Response
-# categories are counted rather than coerced to numbers or averaged.
+# One text per condition. Descriptives use the observations that the model actually
+# analyzed. Response categories are counted rather than coerced to numbers or averaged.
 describe_outcome <- function(fit, dv) {
   data <- fit$data
   categorical <- fit$recommendation$outcome_type %in% c("ordinal", "binary", "nominal")
@@ -74,9 +74,8 @@ describe_outcome <- function(fit, dv) {
   vapply(seq_len(nrow(counts)), function(i) {
     observed <- counts[i, ] > 0
     responses <- paste0(latex_escape(colnames(counts)[observed]),
-                        " ($n = ", counts[i, observed], "$")
-    paste0(latex_escape(dv), " for ", latex_escape(PREDICTORS[[1]]), " ",
-           latex_escape(rownames(counts)[i]), ": ", paste0(responses, ")", collapse = ", "), ".")
+                        " ($n = ", counts[i, observed], "$)")
+    paste0(latex_escape(rownames(counts)[i]), ": ", paste(responses, collapse = ", "))
   }, character(1))
 }
 
@@ -91,17 +90,20 @@ write_manuscript_tex <- function(results, dir = "paper/generated") {
     paths <- c(paths, path)
   }
 
-  # Descriptives for the results section, as one \input{}-able file.
+  # Descriptives for the results section, as one \input{}-able file with one
+  # paragraph per outcome.
   desc <- file.path(dir, "descriptives.tex")
   writeLines(
     unlist(lapply(names(results$fits), function(dv) {
-      c(
-        paste0("% ", dv),
-        describe_outcome(results$fits[[dv]], dv)
-      )
+      conditions <- describe_outcome(results$fits[[dv]], dv)
+      c(paste0("\\textbf{", latex_escape(dv), "}: ", paste(conditions, collapse = "; "), "."), "")
     })),
     desc
   )
 
-  c(paths, desc)
+  # The commands that the generated text uses, such as \m and \sd
+  sty <- file.path(dirname(dir), "colleyRstats.sty")
+  suppressMessages(latex_preamble(sty))
+
+  c(paths, desc, sty)
 }

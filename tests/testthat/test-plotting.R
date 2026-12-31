@@ -800,6 +800,76 @@ test_that("analyze_and_report counts groups on the analysed data", {
 })
 
 
+test_that("a group without variance does not stop the figure or the pipeline", {
+  # Nobody made an error in one condition. Welch's ANOVA was NaN, and report_all() lost all outcomes.
+  set.seed(1)
+  d <- data.frame(cond = rep(c("a", "b", "c"), each = 12), errors = c(rep(0, 12), stats::rpois(24, 3)),
+                  same = 1, time = stats::rnorm(36, 5))
+  expect_message(
+    p <- ggbetweenstatsWithPriorNormalityCheck(d, "cond", "errors", "Errors"),
+    "All values with `cond` = a are equal"
+  )
+  fit <- fit_recommended(d, "errors", "cond", outcome_type = "continuous", verbose = FALSE)
+  expect_equal(ggstatsplot::extract_stats(p)$subtitle_data$p.value, fit$anova$p)
+
+  dir <- withr::local_tempdir()
+  expect_warning(
+    out <- suppressMessages(withCallingHandlers(
+      report_all(d, dvs = c("errors", "same", "time"), iv = "cond", sink_dir = dir),
+      warning = function(w) if (grepl("ordinal rating", conditionMessage(w))) invokeRestart("muffleWarning")
+    )),
+    "`same` could not be analysed: The figure has no test of `same`, because all values are equal.", fixed = TRUE
+  )
+  expect_named(out$results, c("errors", "time"))
+  expect_identical(is.na(out$summary$p.value), c(FALSE, TRUE, FALSE))
+  expect_match(out$results$errors$methods, "All values in group a are equal.*computed with a tiny variance")
+  expect_match(out$results$errors$posthoc, "compared to a (\\m{0.00}, \\sd{0.00}", fixed = TRUE, all = FALSE)
+  # A comment, so that the paper does not keep an old result
+  expect_match(readLines(file.path(dir, "same.tex")), "^% `same` could not be analysed")
+  expect_error(
+    suppressMessages(report_all(d, dvs = "same", iv = "cond")), "`same` could not be analysed: .*all values are equal"
+  )
+})
+
+test_that("a figure without a defined test shows the data and gives the reason", {
+  set.seed(1)
+  between <- function(y) data.frame(g = rep(c("a", "b", "c"), each = 8), y = y)
+  no_test <- function(d, reason, ...) {
+    f <- if (...length()) ggwithinstatsWithPriorNormalityCheckAsterisk else ggbetweenstatsWithPriorNormalityCheckAsterisk
+    expect_warning(p <- f(d, "g", "y", "Y", levels(factor(d$g)), ...), reason, class = "colleyRstats_no_test")
+    expect_null(ggstatsplot::extract_stats(p)$subtitle_data)
+    expect_no_error(suppressWarnings(ggplot2::ggplot_build(p)))
+    expect_error(suppressWarnings(analyze_and_report(
+      d, "y", "g", design = if (...length()) "within" else "between", ...
+    )), reason)
+  }
+  no_test(between(c(rep(0:1, each = 8), stats::rnorm(8))), "constant with different values: `g` = a and `g` = b")
+  no_test(between(stats::rnorm(24))[1:17, ], "only one value with `g` = c")
+  within <- transform(between(0), id = rep(1:8, 3))
+  u <- stats::rnorm(8)
+  no_test(transform(within, y = c(u, u + 1, stats::rnorm(8))), "between a and b is the same.*fit_recommended", subject = "id")
+  no_test(transform(within, y = c(u, u, u)), "every participant has the same value", subject = "id")
+  expect_error(
+    ggbetweenstatsWithPriorNormalityCheck(between(stats::rnorm(24))[1:8, ], "g", "y", "Y"), "at least two groups of 'g'"
+  )
+})
+
+test_that("the post hoc text names the pairs that have no test", {
+  # 'statsExpressions' leaves such pairs out of its table, and they disappeared from the text.
+  set.seed(1)
+  d <- data.frame(id = rep(1:12, 3), g = rep(c("a", "b", "c"), each = 12), y = c(rep(0, 24), stats::rnorm(12, 1)))
+  p <- ggwithinstatsWithPriorNormalityCheck(d, "g", "y", "Y", subject = "id")
+  report <- function(...) suppressMessages(reportggstatsplotPostHoc(d, p, iv = "g", dv = "y", subject = "id", ...))
+  s <- report()
+  expect_length(s, 3L)
+  expect_match(
+    s[[3L]], "test could not compare a (\\m{0.00}, \\sd{0.00}) and b (\\m{0.00}, \\sd{0.00}) for y, because",
+    fixed = TRUE
+  )
+  expect_length(report(only_significant = TRUE), 2L)
+})
+
+
 test_that("prespecified plot wrappers always use the parametric test (C1)", {
   set.seed(3)
   skewed_between <- data.frame(g = factor(rep(c("A", "B", "C"), each = 15)), y = rexp(45)^3)

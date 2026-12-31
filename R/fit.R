@@ -1115,6 +1115,17 @@
 }
 
 
+# Internal: the note on the cells that .vary_constant_cells() changed; `where` names them.
+.constant_note <- function(where) {
+  if (length(where) > 0L) {
+    paste0(
+      "All values ", where, " are equal. The test is not defined for a variance of zero, so it was ",
+      "computed with a tiny variance there (SD = 1/1000 of the smallest other SD)."
+    )
+  }
+}
+
+
 # Internal: does the hypothesis `L` (rows) about the coefficients of a linear model have no
 # HC3 test? This is so when a part of it compares only cells without variance (`constant`:
 # their rows) and their values differ. The tiny variance of .vary_constant_cells() would
@@ -1299,14 +1310,7 @@
       .call_string(fun, one_way, extra), anova = .htest_rows(model, predictors), notes = notes
     )
   }
-  constant_note <- function(cells) {
-    if (length(cells) > 0L) {
-      paste0(
-        "All values with ", .and_list(cells), " are equal. The test is not defined for a variance of ",
-        "zero, so it was computed with a tiny variance there (SD = 1/1000 of the smallest other SD)."
-      )
-    }
-  }
+  constant_note <- function(cells) .constant_note(if (length(cells) > 0L) paste("with", .and_list(cells)))
 
   # The classical one-way tests have no multi-factor semantics. Given a
   # multi-term right-hand side, stats::oneway.test() and kruskal.test() do not
@@ -1986,15 +1990,22 @@
   # Cumulative link contrasts are differences on the latent (log-odds) scale.
   if (fit$engine %in% c("clmm", "clm")) tab$scale[tab$scale == "difference"] <- "log odds (latent)"
   if (!is.null(fit$separation)) tab <- .lrt_contrasts(tab, con, fit$model, adjust)
-  if (any(fit$constant)) {
-    none <- apply(con@linfct, 1L, function(l) .no_hc3_test(fit$model, fit$constant, t(l)))
-    if (any(none)) {
-      tab[none, c("SE", "df", "lower.CL", "upper.CL", "statistic", "p.value")] <- NA_real_
-      .result_warning(
-        "There is no test for ", .and_list(paste0(tab$contrast, ifelse(is.na(tab$by), "", paste0(" (", tab$by, ")")))[none]),
+  none <- if (any(fit$constant)) {
+    apply(con@linfct, 1L, function(l) .no_hc3_test(fit$model, fit$constant, t(l)))
+  } else if (identical(fit$engine, "afex_rm")) {
+    # Rounding errors can make this standard error larger than zero.
+    is.finite(tab$SE) & tab$SE < 1e-8 * stats::sd(data[[rec$outcome]])
+  }
+  if (any(none)) {
+    tab[none, c("SE", "df", "lower.CL", "upper.CL", "statistic", "p.value")] <- NA_real_
+    .result_warning(
+      "There is no test for ", .and_list(paste0(tab$contrast, ifelse(is.na(tab$by), "", paste0(" (", tab$by, ")")))[none]),
+      if (identical(fit$engine, "afex_rm")) {
+        ": the difference is the same for all participants."
+      } else {
         ": all values are equal in each of the compared groups, but not between them."
-      )
-    }
+      }
+    )
   }
   list(grid = em, table = tab, con = con)
 }
@@ -2252,6 +2263,9 @@
       ))
     }
     head <- paste0("The contrast ", contrast, " of \\textit{", latex_escape(vars[[1]]), "}", at, " on ", dv_tex, " ", verdict)
+    if (p_na && !lrt && identical(r$scale, "difference") && is.na(r$SE) && !is.na(r$estimate)) {
+      return(paste0(head, ", because the difference does not vary ($", lab, " = ", values[[1L]], "$)."))
+    }
     if (lrt && anyNA(r[c("estimate", "lower.CL", "upper.CL")])) {
       # Infinite, or between two conditions with the same single value: no interval
       est <- if (!is.na(r$estimate)) paste0("$", lab, " = ", .fmt_or(r$estimate), "$", or_txt)
@@ -2502,7 +2516,8 @@
 #' is the one of [stats::t.test()]. Every group needs at least two observations. The
 #' comparison of two groups with the same single value has p = 1. Two groups with
 #' different single values have no test: their comparison is \code{NA}, and an omnibus
-#' test that depends on such a comparison is an error.
+#' test that depends on such a comparison is an error. In a repeated-measures ANOVA,
+#' two conditions have no test when their difference is the same for all participants.
 #'
 #' In a model of a binary, count or ordinal outcome, a coefficient is infinite when a
 #' condition has only the lowest or only the highest value (separation). A Wald test

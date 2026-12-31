@@ -304,7 +304,8 @@ variance in this group, and \code{$methods} says so. For two groups the result
 is the one of \code{\link[stats:t.test]{stats::t.test()}}. Every group needs at least two observations. The
 comparison of two groups with the same single value has p = 1. Two groups with
 different single values have no test: their comparison is \code{NA}, and an omnibus
-test that depends on such a comparison is an error.
+test that depends on such a comparison is an error. In a repeated-measures ANOVA,
+two conditions have no test when their difference is the same for all participants.
 
 In a model of a binary, count or ordinal outcome, a coefficient is infinite when a
 condition has only the lowest or only the highest value (separation). A Wald test

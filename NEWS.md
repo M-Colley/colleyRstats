@@ -207,7 +207,18 @@ corrections under "Wrong or missing results" apply to every setting.
   an error about a singular covariance matrix. It is analysed with a tiny variance in
   this cell now, and the methods text says so. Welch's test handles such a group in
   the same way. With one observation in a group, the error names the group. Two groups
-  that are constant with different values have no test, and a warning names them.
+  that are constant with different values have no test, and a warning names them. The
+  same applies to two conditions of a repeated-measures ANOVA whose difference is the
+  same for all participants.
+- The four plot wrappers treat groups without variation as `fit_recommended()` does.
+  When no test is defined, e.g. because all values are equal, the figure shows the data
+  only, and a warning gives the reason. Such data used to stop the wrappers with
+  "arguments imply differing number of rows: 0, 1".
+- `report_all()` lost all results when one dependent variable could not be analysed. It
+  continues with the other ones now, and a warning names the variable and the reason.
+- `reportggstatsplotPostHoc()` names the pairs of conditions that have no test, e.g. two
+  conditions in which all participants have the value 0. 'ggstatsplot' leaves such pairs
+  out of its table, so they were missing in the text.
 - Contrasts and covariate tests of linear mixed models with more than 3000 rows
   were z-tests and chi-square tests, although the methods text named Satterthwaite
   degrees of freedom. 'emmeans' switches to them for large data sets. In an example

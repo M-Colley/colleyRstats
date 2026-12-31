@@ -927,7 +927,8 @@ reportMeanAndSD <- function(data, iv = "testiv", dv = "testdv", sink_to = NULL, 
   if (length(bf) == 0 || is.na(bf)) {
     stop(
       "The plot's statistics carry neither a p-value nor a Bayes factor; ",
-      "nothing can be reported.",
+      "nothing can be reported. This happens when a group, or the difference between two ",
+      "conditions, does not vary.",
       call. = FALSE
     )
   }
@@ -1443,6 +1444,10 @@ reportggstatsplot <- function(p, iv = "independent", dv = "Testdependentvariable
 #' table pairs observations by row order within each level -- what
 #' `ggwithinstats()` itself does without `subject.id` -- with a warning.
 #'
+#' 'ggstatsplot' leaves a comparison out of its table when the difference between
+#' the two conditions does not vary, e.g. because all participants have the value 0
+#' in both. A sentence names such a pair.
+#'
 #' @section LaTeX Requirements:
 #' To easily copy and paste the results to your manuscript, the commands of
 #' [latex_preamble()] (or the shipped \code{colleyRstats.sty}) must be defined:
@@ -1695,11 +1700,42 @@ reportggstatsplotPostHoc <- function(data, p, iv = "testiv", dv = "testdv", labe
       sentences <- c(sentences, sentence)
     }
   }
+  for (pair in if (!only_significant) .untested_pairs(stats, smp, levs)) {
+    label <- vapply(pair, function(l) {
+      paste0(latex_escape(map_label(l)), " (", .fmt_descriptives(desc[l, "loc"], desc[l, "disp"], kind), ")")
+    }, character(1))
+    sentence <- paste0(
+      .posthoc_test_phrase(test_col), " could not compare ", label[[1L]], " and ", label[[2L]], " for ",
+      dv_tex, ", because their difference does not vary. "
+    )
+    message(sentence)
+    sentences <- c(sentences, sentence)
+  }
 
   if (!is.null(sink_to) && length(sentences) > 0) {
     .write_tex(sentences, sink_to)
   }
   invisible(sentences)
+}
+
+
+# Internal: the pairs of levels that a pairwise table leaves out because their difference
+# does not vary, e.g. when all participants have the same value in both conditions.
+# 'statsExpressions' drops comparisons without a result.
+.untested_pairs <- function(stats, smp, levs) {
+  tested <- paste(stats$group1, stats$group2, sep = "\r")[!is.na(stats$p.value)]
+  Filter(function(pair) {
+    if (any(c(paste(pair, collapse = "\r"), paste(rev(pair), collapse = "\r")) %in% tested)) {
+      return(FALSE)
+    }
+    d <- lapply(pair, function(l) smp[smp$.iv == l, , drop = FALSE])
+    v <- if (is.null(smp$.block)) {
+      unlist(lapply(d, function(g) g$.dv - mean(g$.dv)))
+    } else {
+      d[[1L]]$.dv - d[[2L]]$.dv[match(d[[1L]]$.block, d[[2L]]$.block)]
+    }
+    max(v) - min(v) <= 1e-12 * max(abs(smp$.dv))
+  }, utils::combn(levs, 2L, simplify = FALSE))
 }
 
 

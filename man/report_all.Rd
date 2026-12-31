@@ -53,7 +53,8 @@ problem: normal but heteroscedastic data are sent to rank tests). See
 \value{
 Invisibly returns a list with components \code{results} (named list
 of \code{\link[=analyze_and_report]{analyze_and_report()}} results), \code{summary} (data frame with one
-row per dv: method, statistic, p.value, and Holm-adjusted \code{p.holm}),
+row per dv: method, statistic, p.value, and Holm-adjusted \code{p.holm};
+\code{NA} for a dv that could not be analysed),
 and \code{combined_plot} (a patchwork figure, or \code{NULL} when
 patchwork is not installed).
 }
@@ -70,6 +71,10 @@ variable and points to \code{fit_recommended(..., outcome_type = "ordinal")}), s
 missing one rating is left out of that dependent variable only. The
 \code{p.holm} column corrects the omnibus p-values for the number of
 dependent variables; the per-dv sentences report the uncorrected ones.
+
+A dependent variable that cannot be analysed, e.g. because all its values are
+equal, does not stop the others. A warning names it and the reason, and its
+file in \code{sink_dir} contains the reason as a comment.
 }
 \examples{
 \donttest{

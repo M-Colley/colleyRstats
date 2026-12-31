@@ -72,6 +72,15 @@ are Holm-adjusted. \code{x} and \code{y} are column names given as strings, e.g.
 grouping column is treated as a factor, so numeric condition codes are
 categories.
 }
+\section{Groups without variation}{
+
+Welch's ANOVA is not defined when all values of a group are equal, e.g. because
+nobody made an error there. This group gets a tiny variance, as in
+\code{\link[=fit_recommended]{fit_recommended()}}, and a message says so. Without a defined test, the figure
+shows the data only, and a warning gives the reason, e.g. that a group has a
+single value, or that several groups are constant with different values.
+}
+
 \section{Naming}{
 
 \code{plot_between_stats()} is the spelling used throughout the documentation and

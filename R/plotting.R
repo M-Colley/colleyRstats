@@ -151,14 +151,16 @@
 # `centrality.type` follows `type`: a non-parametric test is accompanied by
 # medians, a parametric one by means. (It used to be fixed at "parametric",
 # which printed means next to a Friedman or Kruskal-Wallis test.)
-.ggstats_plot <- function(design, frame, type, ylab, pairwise_display, plotType) {
-  nm <- frame$names
+# `test` is the result of .figure_test(); without a test, the figure shows the data only.
+.ggstats_plot <- function(design, test, ylab, pairwise_display, plotType) {
+  nm <- test$frame$names
   args <- c(
     list(
-      data = frame$data, x = nm[["x"]], y = nm[["y"]],
-      type = type, centrality.type = type,
+      data = test$frame$data, x = nm[["x"]], y = nm[["y"]],
+      type = test$type, centrality.type = test$type,
       ylab = ylab, xlab = "",
-      pairwise.display = pairwise_display,
+      results.subtitle = test$defined,
+      pairwise.display = if (test$defined) pairwise_display else "none",
       p.adjust.method = "holm",
       centrality.point.args = list(size = 5, alpha = 0.5, color = "darkblue"),
       palette = "pals::glasbey",
@@ -208,6 +210,79 @@
 }
 
 
+# Internal: why the test of a figure is not defined for these data, or NULL. The
+# packages that compute it return NaN then, or stop with a message that does not
+# name the data.
+.no_test_reason <- function(data, x, y, subject = NULL, type = "parametric") {
+  v <- as.numeric(data[[y]])
+  g <- data[[x]]
+  same <- function(z) max(z) - min(z) <= 1e-12 * max(abs(v))
+  if (same(v)) {
+    return("all values are equal.")
+  }
+  if (is.null(subject)) {
+    if (type != "parametric") {
+      return(NULL)
+    }
+    single <- levels(g)[table(g) < 2L]
+    constant <- levels(g)[tapply(v, g, same)]
+    several <- length(unique(v[match(constant, g)])) > 1L
+    return(if (length(single) > 0L || several) {
+      paste0(
+        if (length(single) > 0L) "there is only one value with " else "several groups are constant with different values: ",
+        .and_list(paste0("`", x, "` = ", if (length(single) > 0L) single else constant)),
+        ". Leave these data out, or use `selection = \"pretest\"`, which gives a rank-based test here."
+      )
+    })
+  }
+  wide <- tapply(v, list(as.character(data[[subject]]), g), `[`, 1L)
+  if (all(apply(wide, 1L, same))) {
+    return("every participant has the same value in all conditions.")
+  }
+  for (p in if (type == "parametric") utils::combn(levels(g), 2L, simplify = FALSE)) {
+    d <- wide[, p[1L]] - wide[, p[2L]]
+    if (same(d) && !same(c(d, 0))) {
+      return(paste0(
+        "the difference between ", p[1L], " and ", p[2L], " is the same for all participants. Use ",
+        if (nlevels(g) > 2L) {
+          "`fit_recommended()` to test the other differences."
+        } else {
+          "`selection = \"pretest\"` for a rank-based test."
+        }
+      ))
+    }
+  }
+  NULL
+}
+
+
+# Internal: the test of a figure (its type, and whether it is defined) and the data for
+# 'ggstatsplot'. Welch's ANOVA is not defined for a group without variance, e.g. when
+# nobody made an error in one condition, so this group gets a tiny one, as in
+# fit_recommended().
+.figure_test <- function(data, x, y, subject = NULL, selection) {
+  if (nlevels(data[[x]]) < 2L) {
+    stop("A comparison of '", y, "' needs at least two groups of '", x, "' with data.", call. = FALSE)
+  }
+  type <- .selected_type(selection, check_normality_by_group, data, x, y, subject = subject)
+  reason <- .no_test_reason(data, x, y, subject, type)
+  if (!is.null(reason)) {
+    warning(warningCondition(
+      paste0("The figure has no test of `", y, "`, because ", reason),
+      class = "colleyRstats_no_test"
+    ))
+  } else if (is.null(subject) && type == "parametric" && nlevels(data[[x]]) > 2L) {
+    varied <- .vary_constant_cells(data, y, x)
+    if (length(varied$cells) > 0L) message(.constant_note(paste("with", .and_list(varied$cells))))
+    data <- varied$data
+  }
+  list(
+    type = type, defined = is.null(reason),
+    frame = .ggstats_frame(data, c(x = x, y = y, subject = subject))
+  )
+}
+
+
 # Internal: the comparisons the asterisk variants draw, from the same test,
 # pairing and correction as the figure they are drawn on.
 #
@@ -219,9 +294,12 @@
 # * More conditions: statsExpressions::pairwise_comparisons() with the
 #   arguments ggstatsplot itself uses, including the participant ID, so the
 #   brackets show exactly the comparisons ggstatsplot would have computed.
-.asterisk_comparisons <- function(p, frame, type, paired) {
-  nm <- frame$names
-  d <- frame$data
+.asterisk_comparisons <- function(p, test, paired) {
+  if (!test$defined) {
+    return(data.frame())
+  }
+  nm <- test$frame$names
+  d <- test$frame$data
   xs <- nm[["x"]]
   ys <- nm[["y"]]
   lv <- levels(d[[xs]])
@@ -234,7 +312,7 @@
     sid <- if (paired) rlang::sym(nm[["subject"]]) else NULL
     tab <- statsExpressions::pairwise_comparisons(
       data = d, x = !!xs, y = !!ys, subject.id = !!sid,
-      type = type, paired = paired, p.adjust.method = "holm"
+      type = test$type, paired = paired, p.adjust.method = "holm"
     )
   }
 
@@ -1203,6 +1281,14 @@ animate_mobo2 <- function(data, x = "Iteration", y, filename, ..., fps = 5, end_
 #'   test (known problem: normal but heteroscedastic data are sent to rank
 #'   tests, and a non-significant Shapiro-Wilk test is not evidence of
 #'   normality).
+#'
+#' @section Conditions without variation:
+#' The parametric tests are not defined when the difference between two conditions
+#' is the same for all participants. The figure then shows the data only, and a
+#' warning gives the reason. When all participants have the same value in two of
+#' several conditions, only this comparison has no test, and
+#' [reportggstatsplotPostHoc()] says so.
+#'
 #' @return A \code{ggplot} object produced by \code{ggstatsplot::ggwithinstats} with additional significance annotations, which can be printed or modified.
 #' @export
 #'
@@ -1249,10 +1335,8 @@ ggwithinstatsWithPriorNormalityCheck <- function(data, x, y, ylab, xlabels = NUL
   # "pretest": normality of what the paired test assumes to be normal -- the
   # differences (two conditions) or the residuals of y ~ x + subject (more).
   # No Levene check: a repeated-measures design has no use for it.
-  type <- .selected_type(selection, check_normality_by_group, data, x, y, subject = subject)
-
-  frame <- .ggstats_frame(data, c(x = x, y = y, subject = subject))
-  plot <- .ggstats_plot("within", frame, type, ylab, pairwise_display, plotType)
+  test <- .figure_test(data, x, y, subject, selection)
+  plot <- .ggstats_plot("within", test, ylab, pairwise_display, plotType)
 
   # Only apply custom xlabels if they are provided
   if (!is.null(xlabels) && length(xlabels) > 0) {
@@ -1298,6 +1382,14 @@ ggwithinstatsWithPriorNormalityCheck <- function(data, x, y, ylab, xlabels = NUL
 #'   test (known problem: normal but heteroscedastic data are sent to rank
 #'   tests, and a non-significant Shapiro-Wilk test is not evidence of
 #'   normality).
+#'
+#' @section Groups without variation:
+#' Welch's ANOVA is not defined when all values of a group are equal, e.g. because
+#' nobody made an error there. This group gets a tiny variance, as in
+#' [fit_recommended()], and a message says so. Without a defined test, the figure
+#' shows the data only, and a warning gives the reason, e.g. that a group has a
+#' single value, or that several groups are constant with different values.
+#'
 #' @return A \code{ggplot} object produced by \code{ggstatsplot::ggbetweenstats}, which can be printed or further modified with \code{+}.
 #' @export
 #'
@@ -1337,13 +1429,11 @@ ggbetweenstatsWithPriorNormalityCheck <- function(data, x, y, ylab, xlabels = NU
   data <- .prepare_between_data(data, x, y)
   .check_xlabels(data, x, xlabels)
 
-  type <- .selected_type(selection, check_normality_by_group, data, x, y)
-
   # No Levene test: ggstatsplot >= 1.0.0 no longer takes `var.equal` and always
   # uses the Welch statistics and Games-Howell post-hocs, so its result could
   # not change the analysis (it used to be passed, and silently ignored).
-  frame <- .ggstats_frame(data, c(x = x, y = y))
-  plot <- .ggstats_plot("between", frame, type, ylab, pairwise_display, plotType)
+  test <- .figure_test(data, x, y, selection = selection)
+  plot <- .ggstats_plot("between", test, ylab, pairwise_display, plotType)
 
   if (!is.null(xlabels) && length(xlabels) > 0) {
     plot <- plot + ggplot2::scale_x_discrete(labels = xlabels)
@@ -1379,6 +1469,9 @@ ggbetweenstatsWithPriorNormalityCheck <- function(data, x, y, ylab, xlabels = NU
 #'   test (known problem: normal but heteroscedastic data are sent to rank
 #'   tests, and a non-significant Shapiro-Wilk test is not evidence of
 #'   normality).
+#'
+#' @inheritSection ggbetweenstatsWithPriorNormalityCheck Groups without variation
+#'
 #' @return A \code{ggplot} object produced by \code{ggstatsplot::ggbetweenstats}
 #'   with additional significance annotations, which can be printed or modified.
 #' @export
@@ -1416,14 +1509,12 @@ ggbetweenstatsWithPriorNormalityCheckAsterisk <- function(data, x, y, ylab, xlab
   data <- .prepare_between_data(data, x, y)
   .check_xlabels(data, x, xlabels)
 
-  type <- .selected_type(selection, check_normality_by_group, data, x, y)
-
   # No Levene test (see ggbetweenstatsWithPriorNormalityCheck()).
-  frame <- .ggstats_frame(data, c(x = x, y = y))
-  p <- .ggstats_plot("between", frame, type, ylab, "none", plotType) +
+  test <- .figure_test(data, x, y, selection = selection)
+  p <- .ggstats_plot("between", test, ylab, "none", plotType) +
     ggplot2::scale_x_discrete(labels = xlabels)
 
-  df <- .asterisk_comparisons(p, frame, type, paired = FALSE)
+  df <- .asterisk_comparisons(p, test, paired = FALSE)
   .add_asterisk_brackets(p, df, data[[y]])
 }
 
@@ -1458,6 +1549,9 @@ ggbetweenstatsWithPriorNormalityCheckAsterisk <- function(data, x, y, ylab, xlab
 #'   test (known problem: normal but heteroscedastic data are sent to rank
 #'   tests, and a non-significant Shapiro-Wilk test is not evidence of
 #'   normality).
+#'
+#' @inheritSection ggwithinstatsWithPriorNormalityCheck Conditions without variation
+#'
 #' @return A \code{ggplot} object produced by \code{ggstatsplot::ggwithinstats}
 #'   with additional significance annotations, which can be printed or modified.
 #' @export
@@ -1500,12 +1594,10 @@ ggwithinstatsWithPriorNormalityCheckAsterisk <- function(data, x, y, ylab, xlabe
   data <- .prepare_within_data(data, x, y, subject)$data
   .check_xlabels(data, x, xlabels)
 
-  type <- .selected_type(selection, check_normality_by_group, data, x, y, subject = subject)
-
-  frame <- .ggstats_frame(data, c(x = x, y = y, subject = subject))
-  p <- .ggstats_plot("within", frame, type, ylab, "none", plotType) +
+  test <- .figure_test(data, x, y, subject, selection)
+  p <- .ggstats_plot("within", test, ylab, "none", plotType) +
     ggplot2::scale_x_discrete(labels = xlabels)
 
-  df <- .asterisk_comparisons(p, frame, type, paired = TRUE)
+  df <- .asterisk_comparisons(p, test, paired = TRUE)
   .add_asterisk_brackets(p, df, data[[y]])
 }

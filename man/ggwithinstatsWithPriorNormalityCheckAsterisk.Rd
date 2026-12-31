@@ -81,6 +81,15 @@ interchangeable; the original remains fully supported and is not scheduled
 for removal, and existing scripts keep working unchanged.
 }
 
+\section{Conditions without variation}{
+
+The parametric tests are not defined when the difference between two conditions
+is the same for all participants. The figure then shows the data only, and a
+warning gives the reason. When all participants have the same value in two of
+several conditions, only this comparison has no test, and
+\code{\link[=reportggstatsplotPostHoc]{reportggstatsplotPostHoc()}} says so.
+}
+
 \examples{
 \donttest{
 

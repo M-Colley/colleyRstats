@@ -1410,6 +1410,7 @@ test_that("replace_values() converts between numeric and logical, and keeps NaN"
   expect_identical(replace_values(num, 2, NaN)$a, c(1, NaN))
   expect_identical(replace_values(data.frame(a = c(1, NaN, NA)), NaN, 0)$a, c(1, 0, NA))
   expect_error(replace_values(num, 2, "two"), "incompatible with numeric")
+  expect_error(replace_values(num$a, 2, 3), "For a vector, use dplyr::replace_values()", fixed = TRUE)
   expect_error(replace_values(lgl, TRUE, "yes"), "incompatible with logical")
 })
 

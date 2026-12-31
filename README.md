@@ -428,7 +428,7 @@ Replaces specified values in a data frame with custom replacements. This can be 
 **Example:**
 
 ```r
-new_df <- replace_values(main_df, to_replace = c("bad_val1", "bad_val2"), replace_with = c("good_val1", "good_val2"))
+new_df <- colleyRstats::replace_values(main_df, to_replace = c("bad_val1", "bad_val2"), replace_with = c("good_val1", "good_val2"))
 ```
 
 ## Using NPAV (Lüpsen) with this package

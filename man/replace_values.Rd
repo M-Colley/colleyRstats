@@ -23,6 +23,10 @@ an ordered factor stays ordered. A replacement by \code{NA} removes the level.
 Numeric and logical columns are only touched where a value actually matches, so
 unrelated entries keep their exact binary representation.
 }
+\details{
+'dplyr' (1.2.0 and later) has another function with this name for vectors. Write
+\code{colleyRstats::replace_values()} when 'dplyr' is attached after this package.
+}
 \examples{
 \donttest{
 data <- data.frame(

@@ -129,7 +129,9 @@ test_that("set_conflicts = TRUE still installs the documented preferences", {
     'cat("filter_is_dplyr:",',
     '    identical(get0("filter", envir = e, inherits = FALSE), dplyr::filter), "\\n")',
     'cat("lag_is_dplyr:",',
-    '    identical(get0("lag", envir = e, inherits = FALSE), dplyr::lag), "\\n")'
+    '    identical(get0("lag", envir = e, inherits = FALSE), dplyr::lag), "\\n")',
+    # 'dplyr' (1.2.0 and later) exports a function with this name, too.
+    'cat("replaced:", replace_values(data.frame(x = "a"), "a", "b")$x, "\\n")'
   ))
   skip_unless_subprocess(res)
 
@@ -138,6 +140,7 @@ test_that("set_conflicts = TRUE still installs the documented preferences", {
   expect_match(res$output, "conflicts_in_front: TRUE", fixed = TRUE)
   expect_match(res$output, "filter_is_dplyr: TRUE", fixed = TRUE)
   expect_match(res$output, "lag_is_dplyr: TRUE", fixed = TRUE)
+  expect_match(res$output, "replaced: b", fixed = TRUE)
 })
 
 

@@ -266,6 +266,11 @@
 }
 
 
+# Internal: the distance between significance brackets, as a part of the range of the data.
+# The label of a bracket needs this room below the next bracket.
+.BRACKET_STEP <- 0.08
+
+
 # Internal: the one ggstatsplot call behind all four wrappers, so they share
 # the test, the centrality measure and the styling.
 #
@@ -296,7 +301,7 @@
       # Derived from the active theme rather than fixed: ggsignif measures text
       # in millimetres, so a constant here is a constant physical size no
       # matter how small the figure is drawn.
-      ggsignif.args = list(textsize = .signif_text_mm(), tip_length = 0.01)
+      ggsignif.args = list(textsize = .signif_text_mm(), tip_length = 0.01, step_increase = .BRACKET_STEP)
     ),
     .plot_type_args(plotType)
   )
@@ -468,12 +473,11 @@
   }
   # Stack the brackets above the largest observed value, spaced relative to
   # the data range so the layout works for any dependent-variable scale
-  # (e.g. 1-7 Likert and 0-100 TLX alike) and leaves room for the asterisks
-  # below the next bracket. df only contains significant
+  # (e.g. 1-7 Likert and 0-100 TLX alike). df only contains significant
   # comparisons at this point, so no NA handling is needed.
   y_max <- max(yvals, na.rm = TRUE)
   y_span <- y_max - min(yvals, na.rm = TRUE)
-  step <- if (y_span > 0) 0.08 * y_span else 0.4
+  step <- if (y_span > 0) .BRACKET_STEP * y_span else 0.4
   y_positions_asterisks <- y_max + step * seq_len(nrow(df))
 
   p + .tag_signif_layer(ggsignif::geom_signif(

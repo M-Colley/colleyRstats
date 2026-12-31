@@ -544,6 +544,20 @@ test_that("the pairwise p-values of independent groups are adjusted once", {
   expect_identical(annotations(stars), .p_to_asterisk(p_ref)[p_ref < 0.05])
 })
 
+test_that("a significance bracket leaves room for the label of the bracket below", {
+  skip_on_cran() # slow
+  d <- data.frame(g = factor(rep(c("a", "b", "c"), each = 10)), y = c(1:10, 21:30, 41:50))
+  p_values <- ggbetweenstatsWithPriorNormalityCheck(d, "g", "y", ylab = "Y", showPairwiseComp = TRUE)
+  asterisks <- ggbetweenstatsWithPriorNormalityCheckAsterisk(d, "g", "y", ylab = "Y", xlabels = c("a", "b", "c"))
+  for (p in list(p_values, asterisks)) {
+    i <- which(vapply(p$layers, function(l) inherits(l$geom, "GeomSignif"), logical(1)))
+    brackets <- ggplot2::layer_data(p, i)
+    lines <- sort(unique(tapply(brackets$yend, brackets$group, max)))
+    expect_length(lines, 3L)
+    expect_true(all(diff(lines) >= 0.08 * diff(range(d$y)) - 1e-8))
+  }
+})
+
 test_that("a participant missing a condition is dropped, with a message", {
   skip_on_cran() # slow
   d <- within_df()

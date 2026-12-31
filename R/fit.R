@@ -3138,7 +3138,7 @@ fit_recommended <- function(data, outcome, predictors = NULL, cluster = NULL,
   .check_fixed_effects(rec, data, interaction)
 
   fit <- .fit_dispatch(rec, data, interaction = interaction, verbose = verbose, re_reduction = re_reduction)
-  fit$call_str <- .raw_data_call(fit$call_str, raw, rec)
+  fit$call_str <- .raw_data_call(fit$call_str, raw, utils::modifyList(rec, list(random = list(term = fit$random))))
   if (isTRUE(verbose)) {
     message("Fitted: ", rec$recommendation, " -- ", fit$call_str)
   }

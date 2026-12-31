@@ -796,6 +796,15 @@ test_that("the printed calls work with numeric condition codes and missing value
     fit <- fit_recommended(d, outcome, "the cond", outcome_type = if (outcome == "rating") "ordinal" else "binary", verbose = FALSE)
     expect_equal(as.numeric(stats::logLik(replayed(fit, dplyr::group_by(d, id, trial)))), as.numeric(stats::logLik(fit$model)))
   }
+  # clmm() needs factors in (1 | id:cond).
+  if (requireNamespace("ordinal", quietly = TRUE)) {
+    differ <- expand.grid(id = 1:12, cond = c("a", "b", "c"), trial = 1:4, stringsAsFactors = FALSE)
+    latent <- stats::rnorm(36, 0, 2)[interaction(differ$id, differ$cond)] + stats::rlogis(144)
+    differ$rating <- findInterval(latent, -1:1) + 1
+    fit <- fit_recommended(differ, "rating", "cond", cluster = "id", contrasts = FALSE, verbose = FALSE)
+    expect_match(fit$recommendation$fit_call, "cond = factor(cond), id = factor(id)", fixed = TRUE)
+    expect_equal(as.numeric(stats::logLik(replayed(fit, differ))), as.numeric(stats::logLik(fit$model)), tolerance = 1e-6)
+  }
   d$rating <- c("low", "middle", "high", "top")[d$rating]
   expect_match(recommend_test(d, "rating", "the cond", outcome_type = "ordinal")$fit_call, "# outcome must be an ordered factor", fixed = TRUE)
 

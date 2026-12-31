@@ -3023,13 +3023,23 @@ fit_recommended <- function(data, outcome, predictors = NULL, cluster = NULL,
     )
   }
 
-  rec <- recommend_test(
-    data,
-    outcome = outcome, predictors = predictors, cluster = cluster,
-    design = design, outcome_type = outcome_type,
-    ordinal_max_levels = ordinal_max_levels, factors = factors, random_slopes = random_slopes,
-    selection = selection, rm_method = rm_method, art_error = art_error
-  )
+  recommend <- function(type = outcome_type, slopes = random_slopes) {
+    recommend_test(
+      data,
+      outcome = outcome, predictors = predictors, cluster = cluster, design = design,
+      outcome_type = type, ordinal_max_levels = ordinal_max_levels, factors = factors,
+      random_slopes = slopes, selection = selection, rm_method = rm_method, art_error = art_error
+    )
+  }
+  rec <- recommend()
+  # The old reduction can drop all random slopes. The model then takes differences between
+  # participants in the effect of a condition as over-dispersion, and so does this check.
+  if (identical(re_reduction, "legacy") && identical(rec$outcome_type, "count") &&
+      length(rec$random$slopes) > 0L && !isTRUE(rec$dispersion$overdispersed)) {
+    random <- rec$random
+    rec <- recommend(slopes = character(0))
+    rec$random <- random
+  }
   # A repeated-measures ANOVA is the full factorial model; a main-effects-only
   # model is a mixed model.
   if (!isTRUE(interaction) && length(predictors) > 1L &&
@@ -3038,13 +3048,7 @@ fit_recommended <- function(data, outcome, predictors = NULL, cluster = NULL,
       message("`interaction = FALSE` cannot be fitted as a repeated-measures ANOVA; using a linear mixed model (rm_method = \"lmm\").")
     }
     rm_method <- "lmm"
-    rec <- recommend_test(
-      data,
-      outcome = outcome, predictors = predictors, cluster = cluster,
-      design = design, outcome_type = outcome_type,
-      ordinal_max_levels = ordinal_max_levels, factors = factors, random_slopes = random_slopes,
-      selection = selection, rm_method = rm_method, art_error = art_error
-    )
+    rec <- recommend()
   }
 
   if (length(predictors) == 0 && !isTRUE(rec$clustered)) {
@@ -3087,12 +3091,7 @@ fit_recommended <- function(data, outcome, predictors = NULL, cluster = NULL,
       data[c(predictors, cluster)] <- lapply(data[c(predictors, cluster)], function(v) {
         if (is.factor(v)) droplevels(v) else v
       })
-      rec <- recommend_test(
-        data, outcome = outcome, predictors = predictors, cluster = cluster,
-        design = design, outcome_type = rec$outcome_type,
-        ordinal_max_levels = ordinal_max_levels, factors = factors, random_slopes = random_slopes,
-        selection = selection, rm_method = rm_method, art_error = art_error
-      )
+      rec <- recommend(type = rec$outcome_type)
     }
   }
 

@@ -2125,6 +2125,21 @@ test_that("the coding of a factor does not change the SD of the random effects",
   expect_warning(suppressMessages(reportGLMM(sum_coding, dv = "hit")), "have SD = 17 on the scale of the linear predictor", fixed = TRUE)
 })
 
+test_that("the legacy reduction checks over-dispersion with random intercepts", {
+  skip_on_cran() # slow
+  skip_if_not_installed("lme4")
+  skip_if_not_installed("glmmTMB")
+  # Poisson counts. The effect of the condition differs between participants.
+  set.seed(3)
+  d <- expand.grid(trial = 1:4, cond = factor(c("a", "b", "c")), id = 1:16)
+  slopes <- stats::rnorm(16, 0, 0.4) + matrix(stats::rnorm(48, 0, 0.7), 16)
+  d$k <- stats::rpois(nrow(d), exp(1 + slopes[cbind(d$id, as.integer(d$cond))]))
+  fit <- function(...) suppressWarnings(suppressMessages(fit_recommended(d, "k", "cond", cluster = "id", outcome_type = "count", contrasts = FALSE, verbose = FALSE, ...)))
+  expect_identical(fit()[c("engine", "random")], list(engine = "glmer", random = "(1 + cond | id)"))
+  # The random slopes fail, so the result is that of 0.3.2.
+  expect_identical(fit(re_reduction = "legacy")[c("engine", "random")], list(engine = "glmmtmb", random = "(1 | id)"))
+})
+
 test_that("ordinal and negative-binomial models keep the variation between conditions", {
   skip_on_cran() # slow
   skip_if_not_installed("lme4")

@@ -286,6 +286,8 @@ The same `subject =` argument is required by `plot_within_stats()` and by `analy
 
 ![plot_within_stats_asterisk Plot Example](man/figures/ggwithinstatsWithPriorNormalityCheckAsterisk.png)
 
+The figure shows simulated data (`data-raw/readme_figure.R`).
+
 
 ### `plot_effect`
 Generates a plot that emphasizes either main effects or interaction effects, with clear formatting and options for publication-ready visuals. This function supports customizing group colors, axis labels, and plot size.

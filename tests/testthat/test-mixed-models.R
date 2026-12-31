@@ -728,8 +728,7 @@ test_that("ordinal mixed models have the right standard errors", {
     expect_equal(fit$contrasts$SE[1:2], unname(wald[c("gb", "gc"), "Std. Error"]), tolerance = 0.01)
     expect_match(fit$recommendation$fit_call, "ordinal::clmm(y ~ g + (1 | id), nAGQ = 20, data", fixed = TRUE)
   }
-  expect_identical(recommend_test(d, "y", "g", cluster = "id")$fit_call,
-    paste0(fit$recommendation$fit_call, "  # outcome must be an ordered factor"))
+  expect_identical(recommend_test(d, "y", "g", cluster = "id")$fit_call, fit$recommendation$fit_call)
 
   # Participants who differ extremely need more quadrature points and likelihood-ratio
   # tests. There is no effect in these data, and the Wald test had p = 0.

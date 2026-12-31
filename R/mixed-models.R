@@ -276,7 +276,8 @@ classify_outcome <- function(y, ordinal_max_levels = 11L) {
   values <- ifelse(c(cluster, predictors, outcome) %in% numeric, "as.numeric(scale(%s))", "factor(%s)")
   # count() gets the columns without names, because `x`, `wt`, `sort` and `name` are its arguments.
   counts <- paste0(
-    "dplyr::mutate(your_data, ", paste(columns, "=", sprintf(values, columns), collapse = ", "), ") |> ",
+    "dplyr::ungroup(your_data) |> tidyr::drop_na(", paste(columns, collapse = ", "), ") |> ",
+    "dplyr::mutate(", paste(columns, "=", sprintf(values, columns), collapse = ", "), ") |> ",
     "dplyr::count(", paste(columns, collapse = ", "), ", name = \".n\") |> ",
     "tidyr::complete(tidyr::nesting(", paste(cell, collapse = ", "), "), ", y, ", fill = list(.n = 0))"
   )
@@ -360,6 +361,34 @@ classify_outcome <- function(y, ordinal_max_levels = 11L) {
       paste0("coin::cmh_test(factor(", y, ", ordered = FALSE)", by_condition, "))")
     }
   )
+}
+
+
+# Internal: a printed call that gives the reported result with the raw `data`. `rec` is the
+# recommendation. Rows with a missing value are removed first, because scale() would include
+# them. Conditions that are coded as numbers become factors, because a model would take them
+# as a linear trend. Ratings and binary outcomes become factors when the model needs them.
+# The calls for a clustered nominal outcome do all this themselves.
+.raw_data_call <- function(call, data, rec) {
+  if (grepl("^(dplyr|withr)::", call)) {
+    return(call)
+  }
+  y <- data[[rec$outcome]]
+  labels <- identical(rec$outcome_type, "ordinal") && !is.ordered(y) && !is.numeric(y)
+  to_factor <- c(
+    if (identical(rec$outcome_type, "ordinal") && is.numeric(y)) stats::setNames("ordered", rec$outcome),
+    if (identical(rec$outcome_type, "binary") && !is.factor(y) && !is.logical(y) &&
+      !(is.numeric(y) && all(y %in% c(0, 1, NA)))) stats::setNames("factor", rec$outcome),
+    vapply(Filter(function(p) is.numeric(data[[p]]), names(which(rec$categorical))), function(p) "factor", "")
+  )
+  columns <- .bt(names(to_factor))
+  used <- c(rec$outcome, rec$predictors, rec$cluster)
+  rows <- paste(c(
+    if (length(to_factor) > 0L) "dplyr::ungroup(your_data)" else "your_data",
+    if (anyNA(data[used])) paste0("tidyr::drop_na(", paste(.bt(used), collapse = ", "), ")"),
+    if (length(to_factor) > 0L) paste0("dplyr::mutate(", paste0(columns, " = ", to_factor, "(", columns, ")", collapse = ", "), ")")
+  ), collapse = " |> ")
+  paste0(gsub("your_data", rows, call, fixed = TRUE), if (labels) "  # outcome must be an ordered factor")
 }
 
 
@@ -1181,6 +1210,7 @@ recommend_test <- function(data, outcome, predictors = NULL, cluster = NULL,
     alternatives = rec$alternatives,
     rationale = rec$rationale
   )
+  out$fit_call <- .raw_data_call(out$fit_call, data, out)
   out$methods_text <- .recommendation_methods_text(out)
   out$methods_tex <- .methods_tex(out$methods_text)
   class(out) <- "colley_recommendation"
@@ -1190,7 +1220,7 @@ recommend_test <- function(data, outcome, predictors = NULL, cluster = NULL,
 
 # Internal: the data argument of a printed afex::aov_car() call for independent
 # observations. afex needs an identifier, which such data do not have.
-.your_data_with_row_id <- "transform(your_data, row_id = seq_len(nrow(your_data)))"
+.your_data_with_row_id <- "dplyr::ungroup(your_data) |> dplyr::mutate(row_id = dplyr::row_number())"
 
 
 # Model functions that are fitted with the full random-slope structure (and
@@ -1245,7 +1275,7 @@ recommend_test <- function(data, outcome, predictors = NULL, cluster = NULL,
     ordinal = if (clustered) {
       make(
         "Cumulative Link Mixed Model (CLMM)", "ordinal::clmm", "reportCLMM",
-        paste0("ordinal::clmm(", f_mixed, points("ordinal::clmm"), ", data = your_data)  # outcome must be an ordered factor"),
+        paste0("ordinal::clmm(", f_mixed, points("ordinal::clmm"), ", data = your_data)"),
         "the outcome is ordinal and the observations are clustered, so an ordinal (proportional-odds) model with random effects is appropriate",
         family = "cumulative link (logit)",
         alternatives = "nparLD (rank-based repeated measures) if proportional odds is untenable"
@@ -1253,7 +1283,7 @@ recommend_test <- function(data, outcome, predictors = NULL, cluster = NULL,
     } else {
       make(
         "Cumulative Link Model (CLM, proportional odds)", "ordinal::clm", "reportCLMM",
-        paste0("ordinal::clm(", f_scaled, ", data = your_data)  # outcome must be an ordered factor"),
+        paste0("ordinal::clm(", f_scaled, ", data = your_data)"),
         "the outcome is ordinal and the observations are independent, so a proportional-odds cumulative link model is appropriate",
         family = "cumulative link (logit)",
         alternatives = if (isTRUE(ctx$n_groups == 2L)) {

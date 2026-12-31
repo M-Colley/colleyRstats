@@ -772,6 +772,42 @@ test_that("a clustered nominal outcome is fitted with random effects for its cat
   expect_error(run("two"), "could not be fitted: no fit. The rarest category of `two` is 'rare' (n = 1).", fixed = TRUE)
 })
 
+test_that("the printed calls work with numeric condition codes and missing values", {
+  replayed <- function(fit, your_data) eval(str2lang(fit$recommendation$fit_call))
+  set.seed(5)
+  d <- expand.grid(id = 1:16, `the cond` = 1:3, trial = 1:3)
+  d$load <- stats::rnorm(144)
+  d$y <- c(0, 1.2, 0)[d$`the cond`] + stats::rnorm(16)[d$id] + stats::rnorm(144)
+  d$y[c(3, 50)] <- NA
+  hc3 <- fit_recommended(d, "y", "the cond", verbose = FALSE)
+  expect_equal(replayed(hc3, d)$p.value, hc3$anova$p)
+  expect_match(recommend_test(d, "y", "the cond")$fit_call, "`the cond` = factor(`the cond`)", fixed = TRUE)
+
+  if (requireNamespace("lmerTest", quietly = TRUE)) {
+    fit <- fit_recommended(d, "y", c("the cond", "load"), cluster = "id", verbose = FALSE)
+    expect_equal(lme4::fixef(replayed(fit, d)), lme4::fixef(fit$model), ignore_attr = TRUE)
+  }
+
+  # Ratings and binary outcomes that are numbers or text
+  d$rating <- findInterval(d$y, 0:2) + 1
+  d$passed <- ifelse(d$load > 0, "yes", "no")
+  d$code <- ifelse(d$load > 0, 2, 1)
+  for (outcome in c("rating", "passed", "code")) {
+    fit <- fit_recommended(d, outcome, "the cond", outcome_type = if (outcome == "rating") "ordinal" else "binary", verbose = FALSE)
+    expect_equal(as.numeric(stats::logLik(replayed(fit, dplyr::group_by(d, id, trial)))), as.numeric(stats::logLik(fit$model)))
+  }
+  d$rating <- c("low", "middle", "high", "top")[d$rating]
+  expect_match(recommend_test(d, "rating", "the cond", outcome_type = "ordinal")$fit_call, "# outcome must be an ordered factor", fixed = TRUE)
+
+  skip_on_cran() # slow
+  skip_if_not_installed("glmmTMB")
+  d$pick <- sample(c("left", "right", "none"), 144, TRUE)
+  d$pick[c(1, 17, 33, 60)] <- NA
+  fit <- fit_recommended(d, "pick", c("the cond", "load"), cluster = "id", verbose = FALSE)
+  again <- suppressWarnings(replayed(fit, dplyr::group_by(d, `the cond`)))
+  expect_equal(again$fit$objective, fit$model$fit$objective, tolerance = 1e-6)
+})
+
 test_that("participants can differ in the effect of a condition on a nominal outcome", {
   skip_on_cran() # slow
   skip_if_not_installed("glmmTMB")

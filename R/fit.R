@@ -796,14 +796,17 @@
 
 
 # Internal: .restore_names() for the call of a .nominal_mixed(). The columns get their
-# new names when the rows are counted, and the model keeps these names, because
+# new names in mutate(), and the model keeps these names, because
 # Matrix::sparse.model.matrix() (1.7-8) stops at a non-syntactic name of a factor.
 .restore_counted <- function(call, map) {
+  start <- regexpr("dplyr::mutate(", call, fixed = TRUE)
+  before <- .restore_names(substr(call, 1L, start - 1L), map, "code")
+  call <- substring(call, start)
   for (new in map) {
     old <- gsub("\\", "\\\\", .bt(names(map)[match(new, map)]), fixed = TRUE)
     call <- gsub(paste0("(factor|scale)\\(", new, "\\)"), paste0("\\1(", old, ")"), call)
   }
-  call
+  paste0(before, call)
 }
 
 
@@ -3052,6 +3055,7 @@ fit_recommended <- function(data, outcome, predictors = NULL, cluster = NULL,
     )
   }
 
+  raw <- data
   # Every engine fits the complete cases that recommend_test() judged. ARTool and
   # nparLD refuse a missing value outright ("cannot be performed when fixed effects
   # have missing data"), and the others would each drop their own rows silently.
@@ -3102,6 +3106,7 @@ fit_recommended <- function(data, outcome, predictors = NULL, cluster = NULL,
   .check_fixed_effects(rec, data, interaction)
 
   fit <- .fit_dispatch(rec, data, interaction = interaction, verbose = verbose, re_reduction = re_reduction)
+  fit$call_str <- .raw_data_call(fit$call_str, raw, rec)
   if (isTRUE(verbose)) {
     message("Fitted: ", rec$recommendation, " -- ", fit$call_str)
   }

@@ -353,6 +353,18 @@ test of a predictor covers all of these comparisons. Independent observations
 get Type III likelihood-ratio tests (\code{car::Anova()}). An outcome with two
 categories is binary.
 
+With one answer per participant and condition, the generalized
+Cochran-Mantel-Haenszel test (\code{stats::mantelhaen.test()}; Agresti, 2013) compares
+the answers of each participant. Participants who always give the same answer have no
+information about the effect. A mixed model is not reliable for such data. In
+simulations with 16 participants, three conditions and no effect, 16\% of its tests were
+significant. \code{random_slopes = character(0)} requests this mixed model.
+
+With several predictors and one answer per cell, the mixed model often cannot be
+estimated: the SD of a random effect becomes larger than 20. Its likelihood-ratio tests
+are missing then, and a warning says so. Combine predictors that vary within
+participants into one, e.g. \code{interaction(data$a, data$b)}, to test them together.
+
 The mixed model has independent random effects for each category: an intercept per
 cluster and, when trials repeat, one per cluster and condition, e.g.
 \code{(1 | id) + (1 | id:cond)}. A numeric predictor gets an uncorrelated random slope.
@@ -379,6 +391,8 @@ if (requireNamespace("lme4", quietly = TRUE)) {
 }
 }
 \references{
+Agresti, A. (2013). \emph{Categorical data analysis} (3rd ed.). Wiley.
+
 Barr, D. J., Levy, R., Scheepers, C., & Tily, H. J. (2013).
 Random effects structure for confirmatory hypothesis testing: Keep it
 maximal. \emph{Journal of Memory and Language, 68}(3), 255--278.

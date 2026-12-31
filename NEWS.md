@@ -281,6 +281,13 @@ corrections under "Wrong or missing results" apply to every setting.
   such variation. The new model is the equivalent Poisson model of the counts (Chen &
   Kuo, 2001), and `$model` is this 'glmmTMB' object. Its tests do not depend on the
   reference category.
+- A nominal outcome with one answer per participant and condition is analysed with the
+  generalized Cochran-Mantel-Haenszel test (`stats::mantelhaen.test()`), with the
+  participants as strata. The tests of a mixed model find effects that do not exist in
+  such data: 16% of them were significant in simulations with 16 participants, three
+  conditions and no effect. With several predictors, a mixed model whose random effects
+  have an SD above 20 gets no likelihood-ratio tests. In an example without an effect, the
+  interaction had chi-square(2) = 100.
 - The mixed model for a nominal outcome has random effects per participant and
   condition when trials repeat. A test with random intercepts only was significant in
   17% to 37% of simulated data sets without an effect. With the new random effects, it

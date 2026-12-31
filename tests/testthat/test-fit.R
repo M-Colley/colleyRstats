@@ -1019,6 +1019,68 @@ test_that("ART simple effects use ART-C within the levels of the other factor", 
 })
 
 
+test_that("a nominal outcome with one answer per condition is compared within participants", {
+  # The mixed model gave chisq(4) = 20.14, p < .001 for these data.
+  d <- expand.grid(`P ID` = factor(1:16), ui = c("gaze", "touch", "voice"))
+  d$choice <- strsplit("wuvvvuvwuuuuvuvuvuvvvuvuuuuuuuvvwuvvuuwwvuuuwvvv", "")[[1]]
+  run <- function(data, ..., verbose = FALSE) fit_recommended(data, "choice", "ui", cluster = "P ID", verbose = verbose, ...)
+  expect_message(fit <- run(d, verbose = TRUE), "No pairwise post-hoc comparisons", fixed = TRUE)
+  expect_identical(fit$recommendation$model_function, "stats::mantelhaen.test")
+  expect_equal(unlist(fit$anova[c("statistic", "df1", "p")]), c(statistic = 6.71, df1 = 4, p = 0.152), tolerance = 1e-3)
+  expect_match(fit$text, "The generalized Cochran--Mantel--Haenszel test of choice across ui was not significant", fixed = TRUE)
+  expect_match(fit$methods, "The test uses the answers of 8 of 16 levels of `P ID`.", fixed = TRUE)
+  expect_match(ggplot2::get_labs(plot_fit(fit))$subtitle, "chi-squared(4) = 6.71, p = .152", fixed = TRUE)
+  your_data <- d
+  expect_equal(eval(str2lang(fit$recommendation$fit_call))$p.value, fit$anova$p)
+
+  # Two conditions and three categories: the Stuart-Maxwell test, here from the formula of
+  # Fleiss and Everitt (1971).
+  two <- droplevels(d[d$ui != "gaze", ])
+  n <- table(split(factor(two$choice), two$ui))
+  gap <- (rowSums(n) - colSums(n))^2
+  m <- (n + t(n)) / 2
+  chisq <- (m[2, 3] * gap[[1]] + m[1, 3] * gap[[2]] + m[1, 2] * gap[[3]]) /
+    (2 * (m[1, 2] * m[2, 3] + m[1, 2] * m[1, 3] + m[1, 3] * m[2, 3]))
+  expect_equal(run(two)$anova$statistic, chisq)
+
+  # Only a participant who never changes the answer chose the third category: McNemar's test
+  two$choice <- ifelse(two$choice == "w", "u", two$choice)
+  same <- two$`P ID` == 16
+  expected <- stats::mcnemar.test(table(split(two$choice[!same], two$ui[!same])), correct = FALSE)
+  two$choice[same] <- "w"
+  expect_equal(run(two)$anova[c("statistic", "p")], data.frame(statistic = expected$statistic, p = expected$p.value), ignore_attr = TRUE)
+
+  # A few repeated answers do not change the test. An explicit choice of the random
+  # effects or repeated answers in most conditions lead to the mixed model.
+  route <- function(data, ...) recommend_test(data, "choice", "ui", cluster = "P ID", ...)$model_function
+  expect_identical(route(rbind(d, d[1:3, ])), "stats::mantelhaen.test")
+  expect_identical(route(d, random_slopes = character(0)), "glmmTMB::glmmTMB")
+  expect_identical(route(rbind(d, d)), "glmmTMB::glmmTMB")
+
+  # Half of the participants use only the categories u and v, the others only x and y.
+  d$choice <- ifelse(as.integer(d$`P ID`) > 8, c(u = "x", v = "y", w = "x")[d$choice], c(u = "u", v = "v", w = "u")[d$choice])
+  expect_error(run(d), "some categories of `choice` or some levels of `ui` never occur together", fixed = TRUE)
+})
+
+test_that("a multinomial mixed model that is not estimable has no tests", {
+  skip_on_cran() # slow
+  skip_if_not_installed("glmmTMB")
+  # Two factors and one answer per cell, without an effect. The random effects have SDs up
+  # to 300, and the likelihood-ratio tests gave chisq(2) = 100 for the interaction.
+  d <- expand.grid(id = factor(1:20), a = c("a1", "a2"), b = c("b1", "b2"))
+  d$choice <- strsplit("uwwvvwuuvuvvuwwuuvwwuwwvuwwvvuvvuuvuuvwwvwuvvwuwuuvvuwvvuvuvuwuvuwuwvuvvuuwuuvwv", "")[[1]]
+  warned <- testthat::capture_warnings(
+    fit <- fit_recommended(d, "choice", c("a", "b"), cluster = "id", verbose = FALSE)
+  )
+  expect_length(grep("the clusters have too few answers for a multinomial mixed model", warned), 1L)
+  expect_true(all(is.na(fit$anova$p)))
+  expect_match(fit$text, "effect of \\textit{a} on choice could not be assessed", fixed = TRUE, all = FALSE)
+
+  # The combination of both factors has a test.
+  d$both <- interaction(d$a, d$b)
+  expect_equal(fit_recommended(d, "choice", "both", cluster = "id", verbose = FALSE)$anova$p, 0.611, tolerance = 1e-3)
+})
+
 test_that("the predictors of a nominal outcome are tested", {
   skip_on_cran() # slow
   skip_if_not_installed("nnet")

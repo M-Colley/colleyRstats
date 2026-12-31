@@ -227,8 +227,6 @@ corrections under "Wrong or missing results" apply to every setting.
   these tests were significant in simulated data without an effect. The figures and
   `fit_recommended()` add the correction now (3.4%), also to interactions such as 4 x 4
   conditions with 8 participants.
-- A rank-biserial correlation of 1 or -1 is reported without a confidence interval.
-  The interval was [1.00, 1.00] for any number of participants.
 - `reportGLMM()` and `reportCLMM()` left out the contrast of a level with the sign `|` in
   its name, e.g. "tap|swipe", without a message.
 - `report_all()` lost all results when one dependent variable could not be analysed. It
@@ -369,7 +367,9 @@ corrections under "Wrong or missing results" apply to every setting.
 - `reportggstatsplot()`, `reportDunnTest()`, `reportDunnTestTable()`,
   `reportArtCon()` and `reportArtConTable()` print effect sizes with confidence
   intervals. One-sided intervals of 'statsExpressions' are recomputed as
-  two-sided ones where possible and labelled as one-sided otherwise.
+  two-sided ones where possible and labelled as one-sided otherwise. A rank-biserial
+  correlation of 1 or -1 has no interval, because 'effectsize' returns [1.00, 1.00] for
+  any number of participants.
 - `reportART()` labels its partial eta squared as computed on aligned ranks.
 - `print()` of a fit labelled the W statistic of a Wilcoxon test "Chisq".
 - Odds, rate and count ratios within a level such as `low - fast` were labelled

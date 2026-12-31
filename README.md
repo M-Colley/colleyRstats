@@ -179,7 +179,7 @@ ratings$rating <- as.integer(cut(latent, c(-Inf, 0, 1, 2, 3, Inf)))
 
 fit <- fit_recommended(ratings, outcome = "rating", predictors = "condition", cluster = "participant")
 #> Coerced `rating` to an ordered factor with 5 levels (1 < 2 < 3 < ...).
-#> Fitted: Cumulative Link Mixed Model (CLMM) -- ordinal::clmm(rating ~ condition + (1 | participant), nAGQ = 20, data = your_data)
+#> Fitted: Cumulative Link Mixed Model (CLMM) -- ordinal::clmm(rating ~ condition + (1 | participant), nAGQ = 20, data = dplyr::ungroup(your_data) |> dplyr::mutate(rating = ordered(rating)))
 
 fit$text   # shortened here: model fit and random effects follow the main effect
 #> A cumulative link mixed model (logit link) was fitted for rating. Model terms

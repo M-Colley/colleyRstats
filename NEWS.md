@@ -450,6 +450,11 @@ corrections under "Wrong or missing results" apply to every setting.
 - Small negative numbers are printed as `0.00` instead of `-0.00`.
 - The printed call of a Type III ANOVA used an identifier that the data do not have.
   It now runs on the data of the user.
+- The printed calls give the reported result with the raw data. Conditions that are coded as
+  numbers become factors in the call. Before, a model of the conditions 1, 2 and 3 became a
+  linear trend when the call was repeated. Numeric ratings become an ordered factor. Before,
+  the call stopped with an error. Rows with missing values are removed before a numeric
+  predictor is standardized.
 
 ### Other fixes
 

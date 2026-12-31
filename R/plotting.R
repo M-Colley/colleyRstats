@@ -147,7 +147,14 @@
 # word. The names never reach the figure -- the wrappers set the axis titles
 # from `ylab`/`xlabels` -- so renaming loses nothing.
 .ggstats_frame <- function(data, cols) {
-  new_names <- make.unique(make.names(unname(cols)))
+  new_names <- make.names(unname(cols))
+  # 'ggstatsplot' and 'statsExpressions' add columns with these names, or read them as
+  # objects of their own code.
+  reserved <- grepl("^\\.", new_names) | new_names %in% c(
+    "conf.high", "conf.low", "estimate", "expression", "max", "min", "n.expression", "n.obs", "pmap"
+  )
+  new_names[reserved] <- paste0("v_", new_names[reserved])
+  new_names <- make.unique(new_names)
   out <- as.data.frame(data)[, unname(cols), drop = FALSE]
   names(out) <- new_names
   list(data = out, names = stats::setNames(new_names, names(cols)))

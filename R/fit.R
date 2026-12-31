@@ -2493,7 +2493,7 @@
 #'
 #' @section Participants who differ extremely:
 #' Participants who give almost the same answer in all conditions lead to random
-#' intercepts with a very large SD. Above 10 on the logit scale, the standard errors of
+#' intercepts with a very large SD. Above 5 on the logit scale, the standard errors of
 #' \code{ordinal::clmm()} are not reliable. All tests of such a model are
 #' likelihood-ratio tests, and its estimates have no confidence interval. Above 30, the
 #' p-values of all logistic and ordinal mixed models can be far too small, and a warning

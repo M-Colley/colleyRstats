@@ -129,6 +129,42 @@ test_that("generateMoboPlot2 uses documented default grouping and labels", {
   expect_true(any(vapply(p$scales$scales, inherits, logical(1), what = "ScaleDiscrete")))
 })
 
+test_that("a condition that starts later does not change the colours of an animation", {
+  # Until the first iteration of A, B had the colour of A.
+  set.seed(1)
+  d <- data.frame(Iteration = c(rep(1:8, 2), 5:8), ConditionID = rep(c("B", "A"), c(16, 4)), score = stats::rnorm(20),
+                  Phase = c(rep(rep(c("sampling", "optimization"), each = 4), 2), rep("optimization", 4)))
+  p <- generateMoboPlot2(d, y = "score")
+  point_colours <- function(p) unique(suppressWarnings(ggplot2::layer_data(p, 1L))[c("group", "colour")])
+  all <- point_colours(p)
+  p$data <- p$data[p$data$Iteration <= 2, ]
+  expect_identical(point_colours(p)$colour, all$colour[all$group == 2L])
+  legend <- suppressWarnings(ggplot2::get_guide_data(p, "colour"))
+  expect_identical(as.character(legend$.label), c("A", "B"))
+})
+
+test_that("generateMoboPlot2 warns when the phases overlap", {
+  d <- data.frame(Iteration = rep(1:10, 2), ConditionID = rep(c("cold", "warm"), each = 10), score = stats::rnorm(20),
+                  Phase = rep(c("sampling", "optimization", "sampling", "optimization"), c(6, 4, 2, 8)))
+  expect_warning(
+    generateMoboPlot2(d, y = "score"),
+    "one boundary between the phases, after iteration 6. The optimization starts earlier in `warm` (iteration 3).", fixed = TRUE
+  )
+  expect_no_warning(generateMoboPlot2(d[d$ConditionID == "warm", ], y = "score"))
+})
+
+test_that("the MOBO plots treat numeric codes as groups and need a numeric objective", {
+  set.seed(1)
+  d <- data.frame(Iteration = rep(1:10, 2), ConditionID = rep(1:2, each = 10), score = stats::rnorm(20),
+                  Phase = rep(c("sampling", "optimization"), each = 5))
+  for (p in list(generateMoboPlot(d, "Iteration", "score"), generateMoboPlot2(d, y = "score"))) {
+    expect_length(unique(suppressWarnings(ggplot2::layer_data(p, 1L))$colour), 2L)
+  }
+  d$score <- as.character(d$score)
+  expect_error(generateMoboPlot(d, "Iteration", "score"), "`score` must be numeric")
+  expect_error(generateMoboPlot2(d, y = "score"), "`score` must be numeric")
+})
+
 test_that("animate_mobo2 needs more than one iteration", {
   skip_if_not_installed("av")
   df <- data.frame(

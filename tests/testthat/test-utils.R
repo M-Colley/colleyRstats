@@ -1469,6 +1469,14 @@ test_that("remove_outliers_REI() flags by the exact percentile", {
   expect_equal(res$Percentile, round(p))
 })
 
+test_that("rFromWilcox() warns about an r above 1", {
+  # An exact p-value gave r = 1.011 without a word.
+  rlang::local_options(lifecycle_verbosity = "quiet")
+  separated <- function(...) stats::wilcox.test(1:12, 21:32, ...)
+  expect_warning(suppressMessages(rFromWilcox(separated(), N = 24)), "r is above 1", fixed = TRUE)
+  expect_no_warning(suppressMessages(rFromWilcox(separated(exact = FALSE), N = 24)))
+})
+
 test_that("rFromWilcox() follows the leading-zero option", {
   withr::local_options(lifecycle_verbosity = "quiet") # soft-deprecated
   w <- suppressWarnings(stats::wilcox.test(mpg ~ am, data = mtcars))

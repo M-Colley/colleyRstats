@@ -39,8 +39,7 @@
 #'   Greenhouse-Geisser-corrected repeated-measures ANOVA within subjects) and
 #'   the methods sentence says so; Shapiro-Wilk results are reported as
 #'   diagnostics. \code{"pretest"} reproduces colleyRstats 0.3.2, where a
-#'   Shapiro-Wilk check chooses between parametric and rank-based tests (known
-#'   problem: normal but heteroscedastic data are sent to rank tests). See
+#'   Shapiro-Wilk check chooses between parametric and rank-based tests. See
 #'   [recommend_test()].
 #'
 #' @section Ordinal outcomes:
@@ -217,8 +216,7 @@ analyze_and_report <- function(data, dv, iv, design = c("between", "within"), yl
 #'   Greenhouse-Geisser-corrected repeated-measures ANOVA within subjects) and
 #'   the methods sentence says so; Shapiro-Wilk results are reported as
 #'   diagnostics. \code{"pretest"} reproduces colleyRstats 0.3.2, where a
-#'   Shapiro-Wilk check chooses between parametric and rank-based tests (known
-#'   problem: normal but heteroscedastic data are sent to rank tests). See
+#'   Shapiro-Wilk check chooses between parametric and rank-based tests. See
 #'   [recommend_test()].
 #'
 #' @details Each dependent variable is analysed on its own complete cases (see

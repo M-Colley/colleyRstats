@@ -52,9 +52,8 @@ Greenhouse-Geisser-corrected repeated-measures ANOVA within subjects) and
 labels the means; the test is chosen from the design, not from a
 normality check. \code{"pretest"} reproduces colleyRstats 0.3.2: a
 Shapiro-Wilk check chooses between the parametric and the rank-based
-test (known problem: normal but heteroscedastic data are sent to rank
-tests, and a non-significant Shapiro-Wilk test is not evidence of
-normality).}
+test (known problem: a non-significant Shapiro-Wilk test is not evidence
+of normality).}
 }
 \value{
 A \code{ggplot} object produced by \code{ggstatsplot::ggwithinstats}

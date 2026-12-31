@@ -1148,7 +1148,8 @@ check_homogeneity_by_group <- function(data, x, y) {
 #' \eqn{r} is returned as a magnitude (non-negative); read the direction of the
 #' effect from the data. With an exact p-value (small samples without ties) the
 #' recovered \eqn{z} is the normal deviate matching that p-value rather than
-#' the test's normal-approximation statistic.
+#' the test's normal-approximation statistic, and \eqn{r} can be above 1. Use
+#' \code{exact = FALSE} in [stats::wilcox.test()].
 #'
 #' @param wilcoxModel the Wilcox model (an \code{htest} object from
 #'   [stats::wilcox.test()]); its \code{alternative} is taken into account.
@@ -1192,6 +1193,13 @@ rFromWilcox <- function(wilcoxModel, N) {
   # direction (a two-sided p always yields a negative z), so the raw quotient
   # would report a sign unrelated to the true direction.
   r <- abs(z / sqrt(N))
+  if (isTRUE(r > 1)) {
+    warning(
+      "r is above 1. The formula needs the normal approximation (`exact = FALSE` in wilcox.test()) ",
+      "and the number of all observations as `N`.",
+      call. = FALSE
+    )
+  }
 
   msg <- sprintf(
     "%s Effect Size, r = %s, z = %s",

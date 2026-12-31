@@ -913,6 +913,19 @@ test_that("analyze_and_report counts groups on the analysed data", {
 })
 
 
+test_that("columns may have the names that 'ggstatsplot' uses itself", {
+  # These names stopped the wrappers with "Names must be unique" or similar errors.
+  set.seed(1)
+  d <- data.frame(id = rep(1:10, 3), cond = rep(c("a", "b", "c"), each = 10), y = stats::rnorm(30))
+  between <- omnibus(ggbetweenstatsWithPriorNormalityCheck(d, "cond", "y", "Y"))
+  within <- omnibus(ggwithinstatsWithPriorNormalityCheck(d, "cond", "y", "Y", subject = "id"))
+  for (nm in list(c("estimate", "max"), c("min", "expression"), c("n.obs", ".rowid"))) {
+    names(d) <- c("id", nm)
+    expect_equal(omnibus(ggbetweenstatsWithPriorNormalityCheck(d, nm[1L], nm[2L], "Y")), between)
+    expect_equal(omnibus(ggwithinstatsWithPriorNormalityCheck(d, nm[1L], nm[2L], "Y", subject = "id")), within)
+  }
+})
+
 test_that("a group without variance does not stop the figure or the pipeline", {
   # Nobody made an error in one condition. Welch's ANOVA was NaN, and report_all() lost all outcomes.
   set.seed(1)

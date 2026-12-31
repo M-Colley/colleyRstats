@@ -364,6 +364,9 @@ corrections under "Wrong or missing results" apply to every setting.
 
 ### Other fixes
 
+- The plot wrappers, `analyze_and_report()` and `report_all()` accept columns with names
+  such as `max`, `min` or `estimate`, which 'ggstatsplot' uses itself. They stopped with
+  "Names must be unique".
 - `generateEffectPlot(effectLegend = TRUE)` drew a black point over the colour of each
   group in the legend.
 - `generateEffectPlot()`, `generateMoboPlot()` and `generateMoboPlot2()` accept numeric

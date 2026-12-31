@@ -1088,6 +1088,8 @@
   tab <- .htest_rows(model, predictors)
   test <- if (grepl("Mantel", tab$method, fixed = TRUE)) {
     "The generalized Cochran--Mantel--Haenszel test"
+  } else if (grepl("Permutation", tab$method, fixed = TRUE)) {
+    "The permutation test"
   } else if (identical(tab$stat_name, "F")) {
     "Welch's test"
   } else if (identical(tab$stat_name, "chisq")) {
@@ -1116,7 +1118,7 @@
 # (Kruskal-Wallis; the CI is a percentile bootstrap, seeded here) and the
 # rank-biserial correlation (Wilcoxon).
 .htest_effect_size <- function(tab, outcome, predictors, data) {
-  if (grepl("Mantel", tab$method, fixed = TRUE)) {
+  if (grepl("Mantel|Permutation", tab$method)) {
     return("")
   }
   tryCatch(
@@ -1499,30 +1501,41 @@
         )
       }
     },
-    "stats::mantelhaen.test" = {
-      varied <- tapply(as.character(data[[outcome]]), data[[cluster]], function(v) length(unique(v)) > 1L)
-      if (!any(varied)) {
+    "coin::cmh_test" = ,
+    "coin::independence_test" = {
+      .fit_need("coin", "the test of a nominal outcome within participants")
+      several <- function(v) tapply(as.character(data[[v]]), data[[cluster]], function(x) length(unique(x)) > 1L)
+      compared <- several(predictors)
+      changed <- compared & several(outcome)
+      if (!any(changed)) {
         stop(
-          "Every `", cluster, "` has the same `", outcome, "` at all levels of `", predictors,
+          "No `", cluster, "` has different values of `", outcome, "` at different levels of `", predictors,
           "`, so there is no difference to test.",
           call. = FALSE
         )
       }
-      model <- tryCatch(eval(str2lang(rec$fit_call), list(your_data = data)), error = function(e) {
-        stop(
-          "The generalized Cochran-Mantel-Haenszel test could not be computed (", conditionMessage(e),
-          "), because some categories of `", outcome, "` or some levels of `", predictors,
-          "` never occur together with the others within a `", cluster, "`. Merge or leave out rare categories.",
-          call. = FALSE
+      test <- eval(str2lang(rec$fit_call), list(your_data = data))
+      model <- structure(list(
+        statistic = c("chi-squared" = as.numeric(coin::statistic(test))), parameter = c(df = test@statistic@df),
+        p.value = as.numeric(coin::pvalue(test)), method = sub(" \\(strata: .*$", "", rec$recommendation),
+        data.name = paste0(outcome, " by ", predictors, ", strata: ", cluster)
+      ), class = "htest")
+      unused <- c(
+        if (!all(compared)) paste(sum(!compared), "with a single level of", paste0("`", predictors, "`")),
+        if (any(compared & !changed)) paste(sum(compared & !changed), "with the same answer in all rows")
+      )
+      if (mean(compared) < 0.5) {
+        .result_warning(
+          "Only ", sum(compared), " of ", length(compared), " levels of `", cluster, "` have several levels of `", predictors,
+          "`. The test does not use the others."
         )
-      })
-      model$data.name <- paste0(outcome, " by ", predictors, ", strata: ", cluster)
-      result(model, "htest", NA_character_, "stats::mantelhaen.test", rec$fit_call,
+      }
+      result(model, "htest", NA_character_, rec$model_function, rec$fit_call,
         anova = .htest_rows(model, predictors),
-        notes = if (!all(varied)) {
+        notes = if (length(unused) > 0L) {
           paste0(
-            "The test uses the answers of ", sum(varied), " of ", length(varied), " levels of `", cluster,
-            "`. The others have the same answer in all conditions, which has no information on the effect."
+            "The test uses the answers of ", sum(changed), " of ", length(changed), " levels of `", cluster,
+            "`. The others have no information on the effect: ", .and_list(unused), "."
           )
         }
       )
@@ -2159,8 +2172,8 @@
   if (identical(fit$engine, "htest")) {
     if (nlevels(droplevels(data[[rec$predictors]])) > 2L) {
       say(
-        "No pairwise post-hoc comparisons are computed for the generalized Cochran-Mantel-Haenszel test. Follow a ",
-        "significant effect up with the same test for each pair of conditions, and adjust the p-values."
+        "No pairwise post-hoc comparisons are computed for this test of a nominal outcome. Follow a significant ",
+        "effect up with the same test for each pair of conditions, and adjust the p-values."
       )
     }
     return(NULL)
@@ -2694,17 +2707,22 @@
 #' get Type III likelihood-ratio tests (\code{car::Anova()}). An outcome with two
 #' categories is binary.
 #'
-#' With one answer per participant and condition, the generalized
-#' Cochran-Mantel-Haenszel test (\code{stats::mantelhaen.test()}; Agresti, 2013) compares
-#' the answers of each participant. Participants who always give the same answer have no
-#' information about the effect. A mixed model is not reliable for such data. In
-#' simulations with 16 participants, three conditions and no effect, 16% of its tests were
-#' significant. \code{random_slopes = character(0)} requests this mixed model.
+#' When the only predictor is a condition that varies within participants, the answers of
+#' each participant are compared. With one answer per condition, this is the generalized
+#' Cochran-Mantel-Haenszel test (\code{coin::cmh_test()}; Agresti, 2013). With several
+#' answers, the same permutation test compares the shares of the answers
+#' (\code{coin::independence_test()}; Hothorn et al., 2006). Participants who always give the
+#' same answer or who have only one condition have no information about the effect. In
+#' simulations with 16 participants, three conditions and no effect, 4% to 5% of these tests
+#' were significant. With one answer per condition, it was 16% for a mixed model.
+#' \code{random_slopes} requests the mixed model, with random intercepts per participant
+#' (\code{character(0)}) and also per participant and condition (the name of the predictor).
 #'
-#' With several predictors and one answer per cell, the mixed model often cannot be
-#' estimated: the SD of a random effect becomes larger than 20. Its likelihood-ratio tests
-#' are missing then, and a warning says so. Combine predictors that vary within
-#' participants into one, e.g. \code{interaction(data$a, data$b)}, to test them together.
+#' All other designs with a \code{cluster} get a mixed model. With one answer per combination
+#' of conditions, it often cannot be estimated: the SD of a random effect becomes larger than
+#' 20. Its likelihood-ratio tests are missing then, and a warning says so. Test one predictor
+#' at a time, or combine predictors that vary within participants, e.g. with
+#' \code{interaction(data$a, data$b)}.
 #'
 #' The mixed model has independent random effects for each category: an intercept per
 #' cluster and, when trials repeat, one per cluster and condition, e.g.
@@ -2900,6 +2918,10 @@
 #'   analysis. \emph{Journal of the American Statistical Association, 72}(360a),
 #'   851--853. \doi{10.1080/01621459.1977.10479969}
 #'
+#'   Hothorn, T., Hornik, K., van de Wiel, M. A., & Zeileis, A. (2006). A Lego system for
+#'   conditional inference. \emph{The American Statistician, 60}(3), 257--263.
+#'   \doi{10.1198/000313006X118430}
+#'
 #'   Matuschek, H., Kliegl, R., Vasishth, S., Baayen, H., & Bates, D. (2017).
 #'   Balancing Type I error and power in linear mixed models. \emph{Journal of
 #'   Memory and Language, 94}, 305--315.
@@ -3075,8 +3097,8 @@ fit_recommended <- function(data, outcome, predictors = NULL, cluster = NULL,
   lrt <- by_likelihood && (separated || identical(omnibus_test, "LRT"))
   few_events <- if (lrt) .few_events_text(fit$model, outcome)
   if (identical(omnibus_test, "LRT") && !lrt && !identical(fit$engine, "multinom") && isTRUE(verbose)) {
-    message("`omnibus_test = \"LRT\"` applies to models of binary, count, ordinal and nominal outcomes. ",
-            "The omnibus tests of this ", fit$engine, " fit are unchanged.")
+    message("`omnibus_test = \"LRT\"` applies to regression models of binary, count, ordinal and nominal outcomes. ",
+            "The test is unchanged: ", rec$recommendation, ".")
   }
   if (separated && isTRUE(verbose)) {
     message(.separation_text(fit$separation, outcome, nominal), " All tests are likelihood-ratio tests.",
@@ -3139,7 +3161,9 @@ fit_recommended <- function(data, outcome, predictors = NULL, cluster = NULL,
 
   # Wald chi-square tests of mixed models are liberal with few clusters (Bolker et
   # al., 2009), so likelihood-ratio tests can be requested.
-  lrt_note <- if (lrt) {
+  lrt_note <- if (lrt && nominal && !is.null(omni) && all(is.na(omni$p))) {
+    "The terms of this model have no tests, because its random effects are too large for a reliable likelihood (SD above 20)."
+  } else if (lrt) {
     paste0(
       if (separated) paste0(.separation_text(fit$separation, outcome, nominal), " "),
       "The omnibus tests", if (separated && !nominal) " and the comparisons",

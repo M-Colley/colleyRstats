@@ -24,6 +24,7 @@ Cousineau
 Cramer
 Cronbach
 Cronbach's
+de
 DEPRECATIONS
 DV
 DVs
@@ -56,6 +57,8 @@ HCI
 Hmisc
 Hochberg
 Holm
+Hornik
+Hothorn
 IPQ
 IRR
 Initialise
@@ -121,6 +124,7 @@ Tily
 UEQ
 UEQ's
 Vasishth
+Wiel
 WRS
 Welch
 Welch's
@@ -129,6 +133,7 @@ Woodruff
 Yekutieli
 Yuen
 Yuen's
+Zeileis
 Zumbo
 al
 analyse

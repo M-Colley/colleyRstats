@@ -367,17 +367,22 @@ test of a predictor covers all of these comparisons. Independent observations
 get Type III likelihood-ratio tests (\code{car::Anova()}). An outcome with two
 categories is binary.
 
-With one answer per participant and condition, the generalized
-Cochran-Mantel-Haenszel test (\code{stats::mantelhaen.test()}; Agresti, 2013) compares
-the answers of each participant. Participants who always give the same answer have no
-information about the effect. A mixed model is not reliable for such data. In
-simulations with 16 participants, three conditions and no effect, 16\% of its tests were
-significant. \code{random_slopes = character(0)} requests this mixed model.
+When the only predictor is a condition that varies within participants, the answers of
+each participant are compared. With one answer per condition, this is the generalized
+Cochran-Mantel-Haenszel test (\code{coin::cmh_test()}; Agresti, 2013). With several
+answers, the same permutation test compares the shares of the answers
+(\code{coin::independence_test()}; Hothorn et al., 2006). Participants who always give the
+same answer or who have only one condition have no information about the effect. In
+simulations with 16 participants, three conditions and no effect, 4\% to 5\% of these tests
+were significant. With one answer per condition, it was 16\% for a mixed model.
+\code{random_slopes} requests the mixed model, with random intercepts per participant
+(\code{character(0)}) and also per participant and condition (the name of the predictor).
 
-With several predictors and one answer per cell, the mixed model often cannot be
-estimated: the SD of a random effect becomes larger than 20. Its likelihood-ratio tests
-are missing then, and a warning says so. Combine predictors that vary within
-participants into one, e.g. \code{interaction(data$a, data$b)}, to test them together.
+All other designs with a \code{cluster} get a mixed model. With one answer per combination
+of conditions, it often cannot be estimated: the SD of a random effect becomes larger than
+20. Its likelihood-ratio tests are missing then, and a warning says so. Test one predictor
+at a time, or combine predictors that vary within participants, e.g. with
+\code{interaction(data$a, data$b)}.
 
 The mixed model has independent random effects for each category: an intercept per
 cluster and, when trials repeat, one per cluster and condition, e.g.
@@ -421,6 +426,10 @@ with random effects. \emph{The American Statistician, 55}(2), 89--95.
 Hauck, W. W., & Donner, A. (1977). Wald's test as applied to hypotheses in logit
 analysis. \emph{Journal of the American Statistical Association, 72}(360a),
 851--853. \doi{10.1080/01621459.1977.10479969}
+
+Hothorn, T., Hornik, K., van de Wiel, M. A., & Zeileis, A. (2006). A Lego system for
+conditional inference. \emph{The American Statistician, 60}(3), 257--263.
+\doi{10.1198/000313006X118430}
 
 Matuschek, H., Kliegl, R., Vasishth, S., Baayen, H., & Bates, D. (2017).
 Balancing Type I error and power in linear mixed models. \emph{Journal of

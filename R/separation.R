@@ -645,9 +645,8 @@
         if (max(.nominal_sd(model), .nominal_sd(null$model)) > 20) {
           stop(
             "the SD of a random effect is estimated above 20, so the likelihood of this multinomial mixed model is not ",
-            "reliable. With one answer per cluster and condition, `fit_recommended()` has another test for a single ",
-            "predictor that varies within clusters. Combine several such predictors, for example with ",
-            "`interaction(data$a, data$b)`."
+            "reliable. `fit_recommended()` has another test for a single condition that varies within clusters. Test one ",
+            "such condition at a time, or combine them, for example with `interaction(data$a, data$b)`."
           )
         }
         max(0, 2 * (limit$loglik - null$loglik))

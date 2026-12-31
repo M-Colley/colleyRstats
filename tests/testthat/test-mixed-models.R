@@ -272,16 +272,17 @@ test_that("the omnibus test of a numeric predictor covers its curved effect", {
 })
 
 
-test_that("a clustered nominal outcome is recommended a multinomial mixed model", {
+test_that("a clustered nominal outcome is recommended a permutation test or a multinomial mixed model", {
   set.seed(8)
   nm <- data.frame(id = factor(rep(1:20, each = 6)), cond = factor(rep(c("A", "B"), 60)))
   nm$choice <- factor(sample(c("p", "q", "r"), 120, TRUE))
-  r <- recommend_test(nm, "choice", "cond", cluster = "id")
+  expect_identical(recommend_test(nm, "choice", "cond", cluster = "id")$model_function, "coin::independence_test")
+  r <- recommend_test(nm, "choice", "cond", cluster = "id", random_slopes = "cond")
   expect_identical(r$model_function, "glmmTMB::glmmTMB")
   expect_match(r$fit_call, ".n ~ choice * cond + (1 | id:cond) + diag(0 + choice | id) + diag(0 + choice | id:cond)", fixed = TRUE)
   expect_match(r$methods_text, "It has the random effects `(1 | id) + (1 | id:cond)` for each category of the outcome.", fixed = TRUE)
   names(nm)[1] <- "P ID"
-  r <- recommend_test(nm, "choice", "cond", cluster = "P ID")
+  r <- recommend_test(nm, "choice", "cond", cluster = "P ID", random_slopes = "cond")
   expect_match(r$fit_call, "P_ID_ = factor(`P ID`)", fixed = TRUE)
   expect_match(r$fit_call, "diag(0 + choice | P_ID_)", fixed = TRUE)
   expect_identical(recommend_test(nm, "choice", "cond")$model_function, "nnet::multinom")
@@ -410,16 +411,18 @@ test_that("repeated trials per participant and condition earn random slopes", {
 })
 
 
-test_that("a slope for a binary outcome with one answer per cell needs three answers per level", {
+test_that("a slope for a binary or nominal outcome with one answer per cell needs three answers per level", {
   set.seed(1)
   random <- function(levels, trials = 1, type = "binary", ...) {
     d <- expand.grid(trial = seq_len(trials), g = c("a", "b"), h = letters[seq_len(levels)], id = factor(1:12))
-    d$y <- if (type == "binary") stats::rbinom(nrow(d), 1, 0.5) else sample(1:5, nrow(d), TRUE)
+    d$y <- switch(type, binary = stats::rbinom(nrow(d), 1, 0.5), nominal = sample(letters[1:3], nrow(d), TRUE), sample(1:5, nrow(d), TRUE))
     recommend_test(d, "y", c("g", "h"), cluster = "id", outcome_type = type, ...)$random$term
   }
   expect_identical(random(2), "(1 | id)")
   expect_identical(random(3), "(1 + g | id)")
   expect_identical(random(2, trials = 2), "(1 + g * h | id)")
+  expect_identical(random(2, type = "nominal"), "(1 | id)")
+  expect_identical(random(3, type = "nominal"), "(1 | id) + (1 | id:g)")
   expect_identical(random(2, type = "ordinal"), "(1 + g + h | id)")
   expect_identical(random(2, random_slopes = "h"), "(1 + h | id)")
 })

@@ -214,10 +214,10 @@ participant exclusions.
 It covers cumulative link models with and without random effects, linear and
 generalized linear mixed models (with by-participant random slopes when trials
 repeat within a condition), negative-binomial models for over-dispersed counts,
-GLMs, clustered multinomial models, the generalized Cochran-Mantel-Haenszel
-test, repeated-measures ANOVA, HC3-robust factorial ANOVA and Welch's tests. Every model term gets an omnibus test before
-the pairwise contrasts, and linear mixed models use Satterthwaite degrees of
-freedom.
+GLMs, clustered multinomial models, permutation tests for nominal outcomes,
+repeated-measures ANOVA, HC3-robust factorial ANOVA and Welch's tests.
+Every model term gets an omnibus test before the pairwise contrasts, and linear
+mixed models use Satterthwaite degrees of freedom.
 
 The design decides which test a continuous outcome gets. Choosing the test with
 a normality test changes the error rates of the test that follows, so the

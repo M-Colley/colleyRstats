@@ -467,7 +467,7 @@ classify_outcome <- function(y, ordinal_max_levels = 11L) {
 # there are several within factors (a random intercept would pool their error
 # strata). `within`/`between`: the predictor names of each kind.
 .rm_design <- function(data, predictors, categorical, cluster, dsg) {
-  out <- list(complete = FALSE, needs_strata = FALSE, within = character(0), between = character(0))
+  out <- list(complete = FALSE, needs_strata = FALSE, few = FALSE, within = character(0), between = character(0))
   if (is.null(cluster) || !isTRUE(dsg$clustered) || length(predictors) == 0L ||
       !all(vapply(predictors, function(p) isTRUE(categorical[[p]]), logical(1)))) {
     return(out)
@@ -1027,7 +1027,7 @@ recommend_test <- function(data, outcome, predictors = NULL, cluster = NULL,
     safe_names = .safe_names(d, intersect(c(outcome, predictors, cluster), names(d))),
     rm_anova = identical(rm_method, "anova") && isTRUE(rm_design$needs_strata),
     rm_complete = isTRUE(rm_design$complete), art_strata = identical(art_error, "strata"),
-    rm_within = rm_design$within, rm_between = rm_design$between, rm_few = isTRUE(rm_design$few)
+    rm_within = rm_design$within, rm_between = rm_design$between, rm_few = rm_design$few
   ))
 
   # Rank-based engines are fitted with random intercepts only; the recommendation must
@@ -1318,7 +1318,7 @@ recommend_test <- function(data, outcome, predictors = NULL, cluster = NULL,
     if (length(ctx$rm_between)) "mixed-design" else "repeated-measures",
     " ANOVA with Greenhouse-Geisser corrected degrees of freedom is appropriate; ",
     "a random-intercept mixed model would assume equal variances and covariances across conditions (compound symmetry)",
-    if (ctx$rm_few) {
+    if (isTRUE(ctx$rm_few)) {
       "; with so few participants 'afex' leaves out the correction of some terms, and `fit_recommended()` adds it"
     }
   )

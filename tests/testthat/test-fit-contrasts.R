@@ -14,6 +14,7 @@ within_2x2 <- function(a = c("a1", "a2"), b = c("b1", "b2"), names = c("a", "b")
 }
 
 test_that("repeated-measures ANOVA contrasts keep the names of factors and levels", {
+  skip_on_cran() # slow
   skip_if_not_installed("afex")
   skip_if_not_installed("emmeans")
   plain <- quiet_fit(within_2x2(), "y", c("a", "b"), "id")

@@ -1318,6 +1318,7 @@ test_that("D10: score_reliability adds Feldt and omega intervals", {
 })
 
 test_that("D10: ordinal alpha and omega come from the polychoric matrix", {
+  skip_on_cran() # slow
   skip_if_not_installed("psych")
   d <- sus_reliability_data()
   rel <- score_reliability(d, "sus", prefix = "sus_", ci = FALSE, ordinal = TRUE)
@@ -1401,6 +1402,7 @@ test_that("the omega interval is the robust ML interval of MBESS", {
 })
 
 test_that("an improper one-factor solution gives a note instead of an interval", {
+  skip_on_cran() # slow
   skip_if_not_installed("psych")
   skip_if_not_installed("lavaan")
   set.seed(1)

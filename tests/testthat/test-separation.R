@@ -144,6 +144,7 @@ test_that("all models of counts, ratings and binary outcomes handle such conditi
 
 
 test_that("the tests are right when the model does not converge", {
+  skip_on_cran() # slow
   for (p in c("lme4", "ordinal", "emmeans")) skip_if_not_installed(p)
   # The Hessian of clmm() is wrong here, with a standard error below 0.1 for the infinite
   # coefficient. The expected values come from nested models.
@@ -188,6 +189,7 @@ test_that("the conditions that are infinite under a null hypothesis are found", 
 
 
 test_that("the reports do not need the data of the fit", {
+  skip_on_cran() # slow
   for (p in c("parameters", "emmeans", "lme4", "glmmTMB")) skip_if_not_installed(p)
   d <- successes()
   d$id <- factor(rep(1:15, 3))

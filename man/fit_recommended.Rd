@@ -134,7 +134,9 @@ factor this is a random intercept per combination of cluster and level, e.g.
 \code{(1 | id) + (1 | id:a)} (complex random intercepts; Scandola & Tidoni,
 2024). For a numeric predictor it is \code{(0 + scale(x) | id)}. With more than
 two levels, \code{(1 | id:a)} assumes that all differences between levels vary
-equally between participants (sphericity). Components
+equally between participants (sphericity). A binary, count or ordinal outcome with
+fewer than five clusters per random coefficient gets these components from the
+start, because its tests with correlated slopes find effects too often. Components
 that are practically zero are then removed one at a time, the smallest first.
 The random intercept of the cluster always stays. Every step is recorded in
 \code{$random_effects_steps} and \code{$methods}. A fit counts as singular when
@@ -247,6 +249,8 @@ within-cluster factor with repeated rows per cluster and level, numeric
 covariates with enough repeated observations to estimate a slope, and the
 interaction slope when there are several trials per cluster and cell. For a binary or
 nominal outcome with one answer per cell, a slope needs at least three answers per level.
+The slopes of a binary, count or ordinal outcome are uncorrelated when there are fewer than
+five clusters per random coefficient, e.g. fewer than 20 participants with four conditions.
 When that fit is singular or does not converge, the structure is simplified step
 by step down to random intercepts; what was dropped, and why, is announced
 and written into \code{$methods}. A singular final fit is flagged in

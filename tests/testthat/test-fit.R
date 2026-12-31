@@ -2125,6 +2125,32 @@ test_that("the coding of a factor does not change the SD of the random effects",
   expect_warning(suppressMessages(reportGLMM(sum_coding, dv = "hit")), "have SD = 17 on the scale of the linear predictor", fixed = TRUE)
 })
 
+test_that("correlated slopes of a count need five clusters per random coefficient", {
+  skip_on_cran() # slow
+  skip_if_not_installed("lme4")
+  counts <- function(n) {
+    set.seed(1)
+    d <- expand.grid(trial = 1:3, cond = factor(c("a", "b", "c", "d")), `P ID` = seq_len(n))
+    slopes <- matrix(stats::rnorm(4 * n, 0, 0.6), n)
+    d$k <- stats::rpois(nrow(d), exp(1 + stats::rnorm(n, 0, 0.6)[d$`P ID`] + slopes[cbind(d$`P ID`, as.integer(d$cond))]))
+    d$x <- d$k + stats::rnorm(nrow(d))
+    d
+  }
+  recommended <- function(n, ...) recommend_test(counts(n), ..., cluster = "P ID")
+  few <- recommended(19, "k", "cond", outcome_type = "count")
+  expect_identical(few$random$term, "(1 | `P ID`) + (1 | `P ID`:cond)")
+  expect_match(few$fit_call, "k ~ cond + (1 | `P ID`) + (1 | `P ID`:cond)", fixed = TRUE)
+  expect_match(few$methods_text, "as uncorrelated variance components, `(1 | P ID) + (1 | P ID:cond)` (Barr et al., 2013; Scandola & Tidoni, 2024)", fixed = TRUE)
+  expect_identical(recommended(20, "k", "cond", outcome_type = "count")$random$term, "(1 + cond | `P ID`)")
+  # The tests of a linear mixed model have a correction for few clusters.
+  expect_identical(recommended(12, "x", "cond", outcome_type = "continuous")$random$term, "(1 + cond | `P ID`)")
+
+  fit <- suppressMessages(fit_recommended(counts(12), "k", "cond", cluster = "P ID", outcome_type = "count", contrasts = FALSE, verbose = FALSE))
+  expect_identical(fit$random_effects_steps$step, "uncorrelated components")
+  expect_identical(fit$random, "(1 | `P ID`) + (1 | `P ID`:cond)")
+  expect_match(fit$methods, "Correlated slopes need at least five levels of `P ID` per random coefficient.", fixed = TRUE)
+})
+
 test_that("the legacy reduction checks over-dispersion with random intercepts", {
   skip_on_cran() # slow
   skip_if_not_installed("lme4")
@@ -2147,16 +2173,16 @@ test_that("ordinal and negative-binomial models keep the variation between condi
   skip_if_not_installed("performance")
   # The effect of `a` differs between participants. With correlated slopes, both
   # models fail. The rule of 0.3.2 then ignored the slopes, so that the test of `a`
-  # had too small an error term.
+  # had too small an error term. Three levels need 15 participants for correlated slopes.
   fit <- function(...) suppressWarnings(suppressMessages(fit_recommended(..., cluster = "id", verbose = FALSE)))
-  check <- function(d, y, type) {
+  check <- function(d, y, type, steps) {
     legacy <- fit(d, y, "a", outcome_type = type, re_reduction = "legacy", contrasts = FALSE)
     f <- fit(d, y, "a", outcome_type = type)
     expect_identical(legacy$random, "(1 | id)")
-    expect_identical(f$random_effects_steps$random, c("(1 + a | id)", "(1 | id) + (1 | id:a)"))
+    expect_identical(f$random_effects_steps$random, steps)
     expect_identical(f$random, "(1 | id) + (1 | id:a)")
     expect_gt(f$anova$p, 3 * legacy$anova$p)
-    expect_match(f$methods, "below 0.01 on the scale of the linear predictor", fixed = TRUE)
+    if (length(steps) > 1L) expect_match(f$methods, "below 0.01 on the scale of the linear predictor", fixed = TRUE)
     expect_match(f$text, "12 levels of \\textit{id}", fixed = TRUE, all = FALSE)
     expect_no_match(f$text, "levels of \\textit{a}", fixed = TRUE)
     # The contrasts belong to the same model.
@@ -2171,7 +2197,7 @@ test_that("ordinal and negative-binomial models keep the variation between condi
     eta <- stats::rnorm(12)[d$id] + stats::rnorm(24)[interaction(d$id, d$a)]
     d$id <- factor(d$id)
     d$y <- cut(eta + stats::rlogis(120), c(-Inf, -1, 0, 1, Inf), labels = 1:4, ordered_result = TRUE)
-    check(d, "y", "ordinal")
+    check(d, "y", "ordinal", c("(1 + a | id)", "(1 | id) + (1 | id:a)"))
   }
   if (requireNamespace("glmmTMB", quietly = TRUE)) {
     set.seed(2)
@@ -2179,7 +2205,7 @@ test_that("ordinal and negative-binomial models keep the variation between condi
     eta <- stats::rnorm(12)[d$id] + stats::rnorm(36)[interaction(d$id, d$a)]
     d$id <- factor(d$id)
     d$n <- stats::rnbinom(144, mu = exp(1.5 + 0.6 * eta), size = 2)
-    check(d, "n", "count")
+    check(d, "n", "count", "(1 | id) + (1 | id:a)")
   }
 })
 

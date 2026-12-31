@@ -163,7 +163,9 @@ makes the design clustered, whatever \code{design} says: the cluster then
 needs a random effect, i.e. a \emph{mixed} model. For a categorical predictor
 that varies within clusters and whose levels are replicated within a
 cluster, or a numeric covariate with enough repeated observations,
-by-cluster random slopes are added (Barr et al., 2013);
+by-cluster random slopes are added (Barr et al., 2013). They are uncorrelated for
+a binary, count or ordinal outcome with fewer than five clusters per random
+coefficient (Scandola & Tidoni, 2024).
 \code{\link[=fit_recommended]{fit_recommended()}} simplifies the structure when the fit is singular.
 For a binary or nominal outcome with one answer per combination of conditions, a
 random slope needs at least three answers per cluster and level.
@@ -232,4 +234,8 @@ Review of Social Psychology, 30}(1), 92--101.
 Rochon, J., Gondan, M., & Kieser, M. (2012). To test or not to test:
 Preliminary assessment of normality when comparing two independent
 samples. \emph{BMC Medical Research Methodology, 12}, 81.
+
+Scandola, M., & Tidoni, E. (2024). Reliability and feasibility of linear mixed
+models in fully crossed experimental designs. \emph{Advances in Methods and
+Practices in Psychological Science, 7}(1). \doi{10.1177/25152459231214454}
 }

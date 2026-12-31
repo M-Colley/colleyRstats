@@ -378,13 +378,24 @@ classify_outcome <- function(y, ordinal_max_levels = 11L) {
 # interaction slope only when the full within-cells are replicated (several
 # trials per participant and condition) and the fixed part has the interaction.
 #
+# "Replicated" means at least one additional row per two clusters. The rows of a cluster in
+# one condition are correlated, and random intercepts do not account for that. Version 0.3.2
+# asked for two rows in half of the cells. Significant tests of a condition with three
+# levels in simulated data without an effect (continuous outcome, 16 clusters, 258 to 374
+# data sets per value):
+#   rows per cell                  1, 1 and 6   0 to 5 (mean 1.2)   19 cells with 2   8 cells with 2
+#   random intercepts only                21%                 17%               10%               8%
+#   random slopes                          9%                  7%                5%               6%
+# For a count with 1, 1 and 6 rows, it was 24% (148 data sets) and 8% (328).
+#
 # A binary or nominal answer has little information, and the likelihood of a model with
 # several random effects is approximated. So with one answer per cell, a slope needs three
 # answers per level. Without this rule, 11% of the tests of the interaction were significant
 # in 167 simulated designs with a binary outcome (2 x 2 or 2 x 3, no interaction), and 39%
 # of those with slopes for both factors. With random intercepts only, it was 6%. For a
 # nominal outcome (2 x 2), 76% of 79 models with slopes could not be estimated, and one of
-# 798 models with random intercepts.
+# 798 models with random intercepts. Such an outcome counts as replicated with at least one
+# additional row per two cells.
 .random_terms <- function(cluster, slopes = character(0), slope_interaction = FALSE,
                           interaction = TRUE, scaled = NULL) {
   cl <- .bt(cluster)
@@ -443,15 +454,17 @@ classify_outcome <- function(y, ordinal_max_levels = 11L) {
   trial_replicates <- FALSE
   if (repeated && length(w) > 0) {
     cl <- data[[cluster]]
-    # "Replicated" when most cluster x level cells hold two or more rows.
-    rep_share <- function(g, rows = 2) {
-      tab <- table(cl, g)
-      cells <- tab[tab > 0]
-      length(cells) > 0 && mean(cells >= rows) >= 0.5
+    rows_per_cell <- function(g) {
+      cells <- table(cl, g)
+      cells[cells > 0]
+    }
+    has_replicates <- function(g) {
+      cells <- rows_per_cell(g)
+      sum(cells - 1) >= (if (few_answers) length(cells) else length(unique(cl))) / 2
     }
     for (p in w) {
       replicated[[p]] <- if (isTRUE(categorical[[p]])) {
-        rep_share(data[[p]])
+        has_replicates(data[[p]])
       } else {
         # A numeric slope needs variation and more observations than its two
         # random coefficients, not repeated observations at identical values.
@@ -460,11 +473,11 @@ classify_outcome <- function(y, ordinal_max_levels = 11L) {
       }
     }
     wc <- intersect(w, cat_preds)
-    trial_replicates <- length(wc) > 0 && rep_share(interaction(data[wc], drop = TRUE))
+    trial_replicates <- length(wc) > 0 && has_replicates(interaction(data[wc], drop = TRUE))
   }
   slopes <- names(replicated)[replicated]
   if (few_answers && !trial_replicates) {
-    slopes <- Filter(function(p) !categorical[[p]] || rep_share(data[[p]], 3), slopes)
+    slopes <- Filter(function(p) !categorical[[p]] || mean(rows_per_cell(data[[p]]) >= 3) >= 0.5, slopes)
   }
   if (!is.null(random_slopes)) {
     if (!is.character(random_slopes) || anyNA(random_slopes) ||
@@ -894,11 +907,12 @@ classify_outcome <- function(y, ordinal_max_levels = 11L) {
 #'   predictors are always categorical; \code{factors = character(0)} keeps
 #'   every numeric predictor numeric.
 #' @param random_slopes Optional character vector of predictors to include as
-#'   by-cluster random slopes. \code{NULL} (default) includes replicated
-#'   within-cluster factors and numeric covariates that vary within clusters
-#'   with at least three observations in most clusters. For a binary outcome with one
-#'   answer per combination of conditions, a factor needs at least three answers per
-#'   cluster and level. Every named predictor
+#'   by-cluster random slopes. \code{NULL} (default) includes numeric covariates that vary
+#'   within clusters with at least three observations in most clusters, and within-cluster
+#'   factors with repeated rows per cluster and level. These are at least one additional row
+#'   per two clusters, or per two combinations of cluster and level for a binary or nominal
+#'   outcome. For such an outcome with one answer per combination of conditions, a factor
+#'   needs at least three answers per cluster and level. Every named predictor
 #'   must vary within \code{cluster}. \code{character(0)} requests random
 #'   intercepts only. Unidentifiable or nonconverged structures may still be
 #'   simplified by [fit_recommended()].

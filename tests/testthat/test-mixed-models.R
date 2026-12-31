@@ -411,6 +411,32 @@ test_that("repeated trials per participant and condition earn random slopes", {
 })
 
 
+test_that("repeated rows in a single condition lead to a random slope", {
+  # The conditions have no effect. Their differences vary between participants. With random
+  # intercepts only, p was < .001.
+  set.seed(57)
+  d <- expand.grid(id = factor(1:16), ui = c("a", "b", "c"))
+  d <- d[rep(1:48, c(1, 1, 6)[d$ui]), ]
+  d$time <- rnorm(16)[d$id] + rnorm(48, 0, 2)[interaction(d$id, d$ui)] + rnorm(nrow(d))
+  expect_identical(recommend_test(d, "time", "ui", cluster = "id")$random$term, "(1 + ui | id)")
+  if (requireNamespace("lmerTest", quietly = TRUE)) {
+    expect_gt(fit_recommended(d, "time", "ui", cluster = "id", verbose = FALSE)$anova$p, 0.05)
+  }
+
+  # One additional row per two participants is enough, and one per two cells for yes/no answers.
+  random <- function(extra, type) {
+    d <- expand.grid(id = factor(1:16), ui = c("a", "b", "c"))
+    d <- rbind(d, d[seq_len(extra), ])
+    d$y <- if (type == "binary") as.integer(seq_len(nrow(d)) %% 3 == 0) else seq_len(nrow(d)) %% 5 + 1
+    recommend_test(d, "y", "ui", cluster = "id", outcome_type = type)$random$term
+  }
+  expect_identical(random(7, "ordinal"), "(1 | id)")
+  expect_identical(random(8, "ordinal"), "(1 + ui | id)")
+  expect_identical(random(23, "binary"), "(1 | id)")
+  expect_identical(random(24, "binary"), "(1 + ui | id)")
+})
+
+
 test_that("a slope for a binary or nominal outcome with one answer per cell needs three answers per level", {
   set.seed(1)
   random <- function(levels, trials = 1, type = "binary", ...) {

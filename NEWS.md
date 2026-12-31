@@ -61,9 +61,9 @@ existing scripts. To reproduce the tests and numbers of 0.3.2 with
   the new `$random_effects_steps` record every step. The old rule dropped all
   slopes when one component was degenerate, and the test then had too small an
   error term. In simulated data without an effect, tests at the .05 level were
-  significant in 16.8% (linear, 20 participants, 6 levels) and 15.0% (negative
-  binomial, 16 participants, 4 levels) of 400 data sets. The new rule gives 6.2%
-  and 7.2%. **Re-run mixed models whose random slopes were dropped.**
+  significant in 16.8% (linear, 20 participants, 6 levels) and 19.5% (negative
+  binomial, 16 participants, 4 levels) of 400 data sets. The new rule gives 7.7%
+  and 10.7%. **Re-run mixed models whose random slopes were dropped.**
   `re_reduction = "legacy"` restores the old rule.
 - Mixed, ordinal and multinomial models of `fit_recommended()` get numeric
   predictors as `scale(x)`. The unit of a predictor used to decide whether such a

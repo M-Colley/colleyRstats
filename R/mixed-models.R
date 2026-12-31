@@ -2074,6 +2074,13 @@ print.colley_recommendation <- function(x, ...) {
 }
 
 
+# Internal: the maximized log-likelihood. logLik() is NA for a model of 'glmmTMB' whose
+# likelihood is flat in one direction, e.g. because a variance is zero.
+.loglik <- function(model) {
+  if (inherits(model, "glmmTMB")) -model$fit$objective else as.numeric(stats::logLik(model))
+}
+
+
 # Internal: likelihood-ratio tests of linear hypotheses about the fixed effects.
 # `hypotheses` is a list of matrices with one row per constraint and one column per
 # coefficient, as emmeans gives them. A null model has the columns of X %*% N in place
@@ -2084,7 +2091,7 @@ print.colley_recommendation <- function(x, ...) {
   cl <- stats::getCall(model)
   env <- new.env(parent = environment(f))
   X <- .fixed_matrix(model)
-  full <- as.numeric(stats::logLik(model))
+  full <- .loglik(model)
   if (is.na(full) || (!isS4(model) && isTRUE(model$modelInfo$REML))) {
     stop("likelihood-ratio tests need a model that was fitted by maximum likelihood", call. = FALSE)
   }
@@ -2111,7 +2118,7 @@ print.colley_recommendation <- function(x, ...) {
     null <- tryCatch(suppressWarnings(suppressMessages(eval(cl, env))), error = function(e) {
       warning("A likelihood-ratio test could not be computed: ", conditionMessage(e), call. = FALSE)
     })
-    chisq <- if (is.character(null)) NA_real_ else max(0, 2 * (full - as.numeric(stats::logLik(null))))
+    chisq <- if (is.character(null)) NA_real_ else max(0, 2 * (full - .loglik(null)))
     data.frame(chisq = chisq, df = q$rank, p = stats::pchisq(chisq, q$rank, lower.tail = FALSE))
   }))
 }

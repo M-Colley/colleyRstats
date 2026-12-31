@@ -283,6 +283,12 @@ test_that("text with markup follows the size of the figure", {
   expect_equal(c(size("axis.title.y"), size("axis.text.x"), size("legend.text")), c(8.05, 7, 6.3))
 })
 
+test_that("generateEffectPlot names its axes after the columns", {
+  # The titles were "testxlab" and "testylab".
+  p <- generateEffectPlot(expand.grid(cond = c("a", "b"), group = c("k", "l"), score = 1:3), "cond", "score", "group")
+  expect_identical(c(p$labels$x, p$labels$y), c("cond", "score"))
+})
+
 test_that("generateEffectPlot applies custom axis and legend labels", {
   df <- data.frame(
     strat = rep(c("A", "B"), each = 10),

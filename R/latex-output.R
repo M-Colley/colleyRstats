@@ -426,10 +426,13 @@ define_result_macro <- function(name, value, path = NULL) {
 #'   \code{getOption("colleyRstats.macros")} (i.e. plain when that is
 #'   \code{FALSE}).
 #' @param columns Figure width preset passed to [save_paper_figure()]. A
-#'   single-column figure is included at its natural size, because
+#'   full-width figure (\code{columns = 2}, the default) goes into a
+#'   \code{figure*} at \code{\\textwidth}. A single-column figure
+#'   (\code{columns = 1}) is included at its natural size, because
 #'   [save_paper_figure()] chose its type size for exactly that width (scaling
-#'   it to the line width would enlarge the text with it); a full-width figure
-#'   (\code{columns = 2}) goes into a \code{figure*} at \code{\\textwidth}.
+#'   it to the line width would enlarge the text with it). The test results in
+#'   the figures of [analyze_and_report()] and [report_all()] do not fit into a
+#'   single column.
 #' @param overwrite Overwrite existing files in \code{dir}? Default
 #'   \code{FALSE}: if any file the project consists of already exists, nothing
 #'   is written.
@@ -445,7 +448,7 @@ define_result_macro <- function(name, value, path = NULL) {
 #' emit_overleaf(out, dir = file.path(tempdir(), "paper"), overwrite = TRUE)
 #' }
 emit_overleaf <- function(x, dir, figures = TRUE, methods = c("ggstatsplot", "effectsize"),
-                          title = "Results", plain = NULL, columns = 1, overwrite = FALSE) {
+                          title = "Results", plain = NULL, columns = 2, overwrite = FALSE) {
   not_empty(dir)
   sections <- .as_overleaf_sections(x)
   if (length(sections) == 0) stop("Nothing to emit: no sections found in `x`.", call. = FALSE)

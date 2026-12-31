@@ -96,6 +96,36 @@ test_that("save_paper_figure writes a file with column presets", {
   expect_error(save_paper_figure(p, "x.pdf", columns = 3), "must be 1")
 })
 
+test_that("save_paper_figure() names the titles that the output cuts", {
+  # The statistics of the plot wrappers were cut at one column without a word.
+  before <- grDevices::dev.cur()
+  file <- withr::local_tempfile(fileext = ".pdf")
+  save <- function(...) suppressMessages(save_paper_figure(..., filename = file))
+  p <- ggplot2::ggplot(mtcars, ggplot2::aes(factor(cyl), mpg)) + ggplot2::geom_boxplot()
+  wide <- strrep("long text ", 10)
+  high <- strrep("long text ", 5)
+  expect_no_warning(save(p + ggplot2::labs(title = "Title", y = "Miles per gallon")))
+  expect_warning(save(p + ggplot2::labs(subtitle = wide)), "3.33 x 2.22 in, .*: subtitle. Use `columns = 2`")
+  expect_warning(save(p + ggplot2::labs(y = high)), "missing: y-axis title.")
+  expect_no_warning(save(p + ggplot2::labs(subtitle = wide, y = high), columns = 2))
+  expect_warning(save(p + ggplot2::labs(caption = strrep(wide, 3)), columns = 2), "caption. Use a larger `width`")
+  expect_identical(grDevices::dev.cur(), before)
+
+  wrapper <- suppressMessages(suppressWarnings(ggbetweenstatsWithPriorNormalityCheck(mtcars, "cyl", "mpg", "MPG")))
+  expect_warning(save(wrapper), "subtitle, right axis title")
+  expect_no_warning(save(wrapper, columns = 2))
+})
+
+test_that("save_paper_figure() saves grid graphics without changing their text", {
+  # It stopped in ggsave() and left a blank file.
+  p <- ggplot2::ggplot(mtcars, ggplot2::aes(factor(cyl), mpg)) + ggplot2::geom_boxplot()
+  grob <- ggplot2::ggplotGrob(p)
+  file <- withr::local_tempfile(fileext = ".pdf")
+  expect_message(save_paper_figure(grob, file), "(3.33 x 2.22 in).", fixed = TRUE)
+  expect_gt(file.size(file), 2000)
+  expect_warning(suppressMessages(save_paper_figure(grob, file, base_size = 7)), "`base_size` has no effect")
+})
+
 test_that("figure_base_size ties type size to the physical width", {
   # The two widths save_paper_figure() presets must land on paper-legible sizes.
   expect_equal(figure_base_size(3.33), 7)

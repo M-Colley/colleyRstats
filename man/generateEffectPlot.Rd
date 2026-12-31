@@ -10,8 +10,8 @@ generateEffectPlot(
   x,
   y,
   fillColourGroup,
-  ytext = "testylab",
-  xtext = "testxlab",
+  ytext = y,
+  xtext = x,
   legendPos = c(0.1, 0.23),
   legendHeading = NULL,
   shownEffect = "main",
@@ -29,8 +29,8 @@ plot_effect(
   x,
   y,
   fillColourGroup,
-  ytext = "testylab",
-  xtext = "testxlab",
+  ytext = y,
+  xtext = x,
   legendPos = c(0.1, 0.23),
   legendHeading = NULL,
   shownEffect = "main",
@@ -52,9 +52,9 @@ plot_effect(
 
 \item{fillColourGroup}{group to color; numeric codes are treated as categories}
 
-\item{ytext}{label for y-axis}
+\item{ytext}{label for y-axis, by default the name of the column}
 
-\item{xtext}{label for x-axis}
+\item{xtext}{label for x-axis, by default the name of the column}
 
 \item{legendPos}{position for legend}
 

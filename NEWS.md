@@ -5,7 +5,8 @@ non-significant results are reported by default. Both change the output of
 existing scripts. To reproduce the tests and numbers of 0.3.2 with
 `fit_recommended()` and `recommend_test()`, pass `selection = "pretest"`,
 `rm_method = "lmm"`, `art_error = "mixed"` and `re_reduction = "legacy"`, and
-`outcome_type = "count"` for outcomes that 0.3.2 classified as counts.
+`outcome_type = "count"` for outcomes that 0.3.2 classified as counts. The
+corrections under "Wrong or missing results" apply to every setting.
 
 ## BREAKING CHANGES
 
@@ -167,6 +168,14 @@ existing scripts. To reproduce the tests and numbers of 0.3.2 with
   example. The text names the condition and gives the ratio as infinity or zero.
   `$separation` holds the condition. **Re-run models with a condition that has 0% or
   100% successes, only zero counts, or only the lowest or the highest rating.**
+- The check for over-dispersion missed most over-dispersed counts of repeated-measures
+  designs, so `recommend_test()` and `fit_recommended()` used a Poisson model whose
+  p-values are too small. With 20 participants, two conditions and one count per
+  condition, the check found 16% of the over-dispersed data sets, and 15.5% of 400
+  data sets without any effect were significant. A likelihood-ratio test against a
+  negative-binomial model decides now. It finds 62%, and 11.0% are significant. A
+  condition with zeros only no longer hides the over-dispersion of the other conditions.
+  **Re-run Poisson mixed models of counts.**
 - `reportArtCon()` and `reportArtConTable()` computed the rank-biserial
   correlation of within-subjects contrasts as if the samples were independent,
   which understated it (.23 instead of .79 in an example with 16 participants).
@@ -204,10 +213,9 @@ existing scripts. To reproduce the tests and numbers of 0.3.2 with
   numeric predictor such as `log(x)` or `cost $`, the main effect of the condition
   was tested where this predictor is zero (p = .481 instead of p < .001 in an
   example), and other tests were missing. With a cluster such as `P ID`, models of
-  counts had an R squared and an ICC of 1.00. A factor with the name of a column in
-  the tables of 'emmeans', such as `estimate`, stopped the analysis. The model is
-  now fitted on syntactic names, which `$model` shows. All other results have the
-  names of the data. **Re-run analyses with such names.**
+  counts had an R squared and an ICC of 1.00. The model is now fitted on syntactic
+  names, which `$model` shows. All other results have the names of the data.
+  **Re-run analyses with such names.**
   `reportGLMM()` says so when it has to leave out a test or R squared for this
   reason.
 - Printing a multinomial model no longer shows the source code of

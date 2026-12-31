@@ -245,6 +245,12 @@ corrections under "Wrong or missing results" apply to every setting.
   last step of the Holm, Hochberg, Benjamini-Hochberg and Benjamini-Yekutieli methods.
   `reportDunnTest()`, `reportDunnTestTable()` and `fit_recommended()` complete them now,
   so the values are those of `p.adjust()`.
+- `reportGLMM()` tested `glm()` models with an estimated dispersion, such as Gamma, inverse
+  Gaussian and quasi families, with the normal and chi-square distributions, although the
+  sentences showed t with its degrees of freedom. In a quasi-binomial example with 30
+  participants, the main effect gave p = .046 instead of .063. The tests and intervals use
+  the residual degrees of freedom now, as `summary()` does. **Re-run reports of such
+  models with small samples.**
 - `replace_values()` did not find 100000 in an integer or text column, because R
   writes this number as `1e+05`.
 - `replace_values()` turned an ordered factor into an unordered one, so

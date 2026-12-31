@@ -1813,12 +1813,20 @@ print.colley_recommendation <- function(x, ...) {
     # than pretend the residual df apply.
     return(if (requireNamespace("lmerTest", quietly = TRUE)) "satterthwaite" else "normal")
   }
-  NULL
+  if (.estimates_dispersion(model)) "residual"
+}
+
+
+# Internal: did glm() estimate the dispersion (Gamma, quasi families and others)? The
+# tests then have the residual degrees of freedom, as in summary().
+.estimates_dispersion <- function(model) {
+  identical(class(model), c("glm", "lm")) && "t value" %in% colnames(stats::coef(summary(model)))
 }
 
 .df_method_label <- function(ci_method) {
   switch(ci_method,
     satterthwaite = "Satterthwaite's degrees of freedom",
+    residual = "the residual degrees of freedom",
     "the asymptotic (normal) approximation"
   )
 }
@@ -1959,6 +1967,10 @@ print.colley_recommendation <- function(x, ...) {
     args$lmer.df <- if (has_lmertest) "satterthwaite" else "asymptotic"
     args$lmerTest.limit <- stats::nobs(model) # the default uses z-tests beyond 3000 rows
     method <- if (has_lmertest) "Satterthwaite" else "asymptotic"
+  }
+  if (.estimates_dispersion(model)) {
+    args$df <- stats::df.residual(model)
+    if (!isTRUE(info$gaussian)) method <- "Wald F"
   }
   if (length(covariates) > 0L) args$cov.reduce <- function(x) mean(x) + c(-1, 1) * stats::sd(x)
   if (!is.null(response)) args$mode <- "latent"

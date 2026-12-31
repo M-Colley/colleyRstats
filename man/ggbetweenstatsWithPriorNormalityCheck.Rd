@@ -64,7 +64,8 @@ For independent groups: one row per participant. By default
 (\code{selection = "prespecified"}) the figure shows Welch's t-test (two groups)
 or Welch's one-way ANOVA with Games-Howell post-hoc tests, and labels the
 means; none of these assume equal variances, which is why no Levene test is
-run. With \code{selection = "pretest"} a group-wise normality check
+run. Omega squared of Welch's ANOVA has the value of \code{\link[=reportggstatsplot]{reportggstatsplot()}},
+which is smaller than the one of 'ggstatsplot'. With \code{selection = "pretest"} a group-wise normality check
 (\code{\link[=check_normality_by_group]{check_normality_by_group()}}) decides: if it passes, the same tests are
 used, otherwise a Wilcoxon rank-sum (Mann-Whitney) or Kruskal-Wallis test
 with Dunn post-hoc tests, and the medians are labelled. The Games-Howell test

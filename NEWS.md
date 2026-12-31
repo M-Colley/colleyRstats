@@ -215,9 +215,9 @@ corrections under "Wrong or missing results" apply to every setting.
 - `reportggstatsplot()` overstated omega squared of Welch's ANOVA: .21 instead of .15
   in an example with three groups of 20. The value comes from 'effectsize', which
   uses the degrees of freedom of Welch's test in place of the number of observations.
-  The text has the corrected value and interval now. The figure still shows the old
-  value, and a message says so. **Check published values of omega squared from
-  Welch's ANOVA.**
+  The text and the figures of this package have the corrected value and interval now.
+  A figure of 'ggstatsplot' still shows the old value, and a message says so. **Check
+  published values of omega squared from Welch's ANOVA.**
 - A between-subjects factorial with a cell in which all values are equal stopped with
   an error about a singular covariance matrix. It is analysed with a tiny variance in
   this cell now, and the methods text says so. Welch's test handles such a group in

@@ -1,0 +1,492 @@
+# Likelihood-ratio tests, and models with an infinite coefficient (separation)
+#
+# When a condition has only the lowest or only the highest outcome value, e.g. because
+# nobody made an error there, a coefficient of a model for a binary, count or ordinal
+# outcome is infinite. The fit stops at a large value with a huge standard error, and a
+# Wald test is not significant, however large the effect is (Hauck & Donner, 1977). The
+# likelihood has a limit, so likelihood-ratio tests are valid.
+
+
+# Internal: the functions that fit these models by maximum likelihood, by the class of the
+# model. Models of other classes can have finite estimates for the same data, e.g. those
+# with a penalized likelihood ('brglm2', 'blme').
+.ml_functions <- list(
+  glm = quote(stats::glm), negbin = quote(MASS::glm.nb), glmerMod = quote(lme4::glmer),
+  glmmTMB = quote(glmmTMB::glmmTMB), clm = quote(ordinal::clm), clmm = quote(ordinal::clmm)
+)
+.ml_function <- function(model) {
+  if (!is.null(stats::getCall(model)$priors)) {
+    return(NULL)
+  }
+  # lme4::glmer.nb() returns a model of lme4::glmer() with the estimated dispersion.
+  if (isS4(model) && startsWith(stats::family(model)$family, "Negative Binomial")) quote(lme4::glmer.nb) else .ml_functions[[class(model)[[1L]]]]
+}
+
+
+# Internal: is a coefficient of a model for a binary, count or ordinal outcome infinite?
+# The value is NULL if not. Otherwise it has the conditions with one outcome value
+# ("`ui` = gaze"), or none when a numeric predictor or several factors together separate
+# the outcome.
+#
+# Only the standard error shows the second case. For the linear predictor it is about
+# 1 / sqrt(expected events). With 10, the model expects 0.01 events. Without separation,
+# it expects at least one.
+.separation <- function(model, info = .mixed_model_info(model)) {
+  if (!info$link %in% c("logit", "probit", "cloglog", "loglog", "cauchit", "log") ||
+      !grepl("^(quasi|beta)?binomial|^(quasi)?poisson|^negative binomial|^nbinom|^(gen|com)pois|^tweedie|^cumulative", info$family)) {
+    return(NULL)
+  }
+  tryCatch({
+    cells <- names(.constant_conditions(model)$rows)
+    if (length(cells) > 0L && (!is.null(.ml_function(model)) || inherits(model, "clmm2"))) return(cells)
+    X <- .fixed_matrix(model)
+    V <- .fixed_vcov(model)[colnames(X), colnames(X)]
+    X <- scale(X, scale = FALSE)
+    se <- suppressWarnings(sqrt(rowSums((X %*% V) * X)))
+    if (!anyNA(se) && max(se) > 10) as.character(cells)
+  }, error = function(e) NULL)
+}
+
+
+# Internal: why the tests of a model are likelihood-ratio tests, for $methods and the
+# reports. `cells` is the value of .separation().
+.separation_text <- function(cells, outcome) {
+  paste0(
+    if (length(cells) > 0L) {
+      paste0(
+        "With ", paste(cells, collapse = ", and also with "), ", `", outcome,
+        "` has only one value, so a coefficient of the model is infinite (separation). "
+      )
+    } else {
+      "A coefficient of the model is infinite or almost infinite (separation). "
+    },
+    "Wald tests are not valid then (Hauck & Donner, 1977)."
+  )
+}
+
+
+# Internal: the conditions of a model in which the outcome has only its lowest or only
+# its highest value: the `rows` of the model frame for each of them, and the direction `D`
+# in which the coefficients grow (one column per condition). For counts, only zero is such
+# a value. A condition without a coefficient of its own is left out.
+.constant_conditions <- function(model) {
+  info <- .mixed_model_info(model)
+  mf <- .model_frame(model)
+  y <- mf[[1L]]
+  if (is.matrix(y)) {
+    low <- y[, 1L] == 0
+    high <- y[, 2L] == 0
+  } else {
+    # The first level of a factor is the failure in a binomial model.
+    if (is.factor(y)) y <- if (info$is_cumulative) as.integer(droplevels(y)) - 1L else y != levels(y)[[1L]]
+    low <- y == 0
+    high <- y == if (info$is_cumulative) max(y) else 1
+  }
+  if (identical(info$link, "log")) high <- FALSE
+  side <- high - low
+  rows <- .cells_where(mf, .fixed_terms(model), function(i) side[i[[1L]]] != 0 && length(unique(side[i])) == 1L)
+  if (length(rows) == 0L) {
+    return(NULL)
+  }
+  X <- .design(model)
+  inside <- vapply(rows, function(i) as.numeric(seq_len(nrow(X)) %in% i), numeric(nrow(X)))
+  D <- qr.coef(qr(X), inside)
+  D[is.na(D)] <- 0
+  free <- colSums(abs(X %*% D - inside)) < 1e-6
+  signs <- vapply(rows, function(i) side[i[[1L]]], numeric(1))
+  list(rows = rows[free], D = sweep(D, 2L, signs, `*`)[, free, drop = FALSE])
+}
+
+
+# Internal: the conditions for which `test` is TRUE, as a list with the rows of the model
+# frame `mf` and names such as "`ui` = gaze and `size` = small". A model has free
+# parameters for each combination of the factor levels in its largest terms, so these
+# combinations are the conditions. `test` gets their rows.
+.cells_where <- function(mf, terms, test) {
+  used <- attr(terms, "factors") > 0
+  used <- used[rowSums(used) > 0, , drop = FALSE] # without the outcome
+  rownames(used) <- gsub("^`|`$", "", rownames(used))
+  used <- used[!vapply(mf[rownames(used)], is.numeric, logical(1)), , drop = FALSE]
+  sets <- unique(lapply(seq_len(ncol(used)), function(j) rownames(used)[used[, j]]))
+  largest <- vapply(sets, function(s) {
+    length(s) > 0L && sum(vapply(sets, function(o) all(s %in% o), logical(1))) == 1L
+  }, logical(1))
+  unlist(lapply(sets[largest], function(s) {
+    cell <- interaction(lapply(mf[s], as.character), drop = TRUE, sep = "\r")
+    rows <- Filter(test, split(seq_along(cell), cell))
+    if (length(rows) > 0L) stats::setNames(rows, .cell_labels(mf, s, cell, names(rows)))
+  }), recursive = FALSE)
+}
+
+
+# Internal: cells of a design as text, e.g. "`ui` = gaze and `size` = small". `cell`
+# has the cell of each row of `data`.
+.cell_labels <- function(data, factors, cell, cells) {
+  rows <- data[match(cells, cell), factors, drop = FALSE]
+  unname(apply(rows, 1L, function(v) paste0("`", factors, "` = ", v, collapse = " and ")))
+}
+
+
+# Internal: the design matrix of the fixed effects without the intercept and without
+# coefficients that the model does not estimate because of collinear predictors.
+.fixed_matrix <- function(model) {
+  X <- if (inherits(model, "clmm2")) {
+    stats::model.matrix(.fixed_terms(model), .model_frame(model))
+  } else {
+    insight::get_modelmatrix(model)
+  }
+  if (is.list(X)) X <- X$X # ordinal::clm()
+  b <- .fixed_coef(model)
+  X[, !colnames(X) %in% c("(Intercept)", names(b)[is.na(b)]), drop = FALSE]
+}
+
+
+# Internal: the fixed-effect coefficients. Those of ordinal models include the thresholds.
+.fixed_coef <- function(model) {
+  if (inherits(model, "merMod")) {
+    lme4::fixef(model)
+  } else if (inherits(model, "glmmTMB")) {
+    glmmTMB::fixef(model)$cond
+  } else {
+    stats::coef(model)
+  }
+}
+
+
+# Internal: the design matrix with the intercept, for models that have one. The thresholds
+# of ordinal models take its place. The columns are divided by their `norm`.
+.design <- function(model) {
+  X <- .fixed_matrix(model)
+  if (inherits(model, c("clm", "clmm", "clmm2")) || attr(.fixed_terms(model), "intercept") > 0) X <- cbind("(Intercept)" = 1, X)
+  norm <- sqrt(colSums(X^2))
+  norm[norm == 0] <- 1
+  structure(sweep(X, 2L, norm, `/`), norm = norm)
+}
+
+
+# Internal: linear hypotheses about the coefficients of a model, for the columns of
+# .design(). `L` has one row per constraint and the names of the coefficients.
+.hypothesis <- function(L, X) {
+  H <- matrix(0, nrow(L), ncol(X), dimnames = list(NULL, colnames(X)))
+  b <- intersect(colnames(X), colnames(L))
+  H[, b] <- L[, b]
+  sweep(H, 2L, attr(X, "norm"), `/`)
+}
+
+
+# Internal: the covariance matrix of the fixed effects. ordinal::clm() and clmm()
+# have none when a coefficient is infinite, because the likelihood is flat in its
+# direction. With a tiny curvature there, the inverse of the Hessian has a huge
+# variance for this coefficient and the usual ones for all others.
+.fixed_vcov <- function(model) {
+  V <- tryCatch(suppressWarnings(stats::vcov(model)), error = function(e) NULL)
+  if (is.list(V)) V <- V$cond # glmmTMB::glmmTMB()
+  if (inherits(model, c("clm", "clmm"))) {
+    if (is.null(V) || anyNA(V)) {
+      e <- eigen(model$Hessian, symmetric = TRUE)
+      V <- e$vectors %*% (t(e$vectors) / pmax(e$values, 1e-10 * max(e$values)))
+      dimnames(V) <- dimnames(model$Hessian)
+    }
+    V <- V[names(stats::coef(model)), names(stats::coef(model))]
+  }
+  as.matrix(V)
+}
+
+
+# Internal: the estimates `b` and covariance matrix `V` of the coefficients `names`. A
+# coefficient that the model does not have is zero.
+.fixed_estimates <- function(model, names) {
+  coefs <- .fixed_coef(model)
+  vcov <- .fixed_vcov(model)
+  b <- stats::setNames(numeric(length(names)), names)
+  V <- matrix(0, length(b), length(b), dimnames = list(names, names))
+  k <- Reduce(intersect, list(names, names(coefs)[!is.na(coefs)], colnames(vcov)))
+  b[k] <- coefs[k]
+  V[k, k] <- vcov[k, k]
+  list(b = b, V = V)
+}
+
+
+# Internal: the maximized log-likelihood. logLik() is NA for a model of 'glmmTMB' whose
+# likelihood is flat in one direction, e.g. because a variance is zero.
+.loglik <- function(model) {
+  if (inherits(model, "glmmTMB")) -model$fit$objective else as.numeric(stats::logLik(model))
+}
+
+
+# Internal: an orthonormal basis of the space of the columns of `W`, for rows of .design()
+# or combinations of its columns.
+.basis <- function(W) {
+  if (length(W) == 0L) {
+    return(matrix(0, nrow(W), 0L))
+  }
+  s <- svd(W, nv = 0L)
+  s$u[, s$d > 1e-8, drop = FALSE]
+}
+
+
+# Internal: a model with another design matrix `W` for its fixed effects, fitted to the rows
+# `keep` of its model frame. The other parts of the model stay the same. All variables come
+# from the model frame, because the data can have changed since the fit, and a function that
+# fitted the model has taken its data with it. Returns the `model`, its `loglik` and its
+# design matrix `B` with the intercept.
+.refit <- function(model, W, keep) {
+  fun <- .ml_function(model)
+  ordinal <- inherits(model, c("clm", "clmm"))
+  f <- stats::formula(model)
+  outside <- if (is.null(environment(f))) globalenv() else environment(f)
+
+  # An orthogonal basis of the columns of `W`, next to the intercept if they contain it
+  W <- W[keep, , drop = FALSE]
+  one <- rep(1, length(keep))
+  U <- .basis(W)
+  intercept <- ordinal || sum((one - U %*% crossprod(U, one))^2) < 1e-8 * length(keep)
+  if (intercept) U <- .basis(scale(W, scale = FALSE))
+  Z <- U * sqrt(length(keep))
+  colnames(Z) <- sprintf(".x%d", seq_len(ncol(Z)))
+
+  # The model frame with short names. The variables in the random effects and in the other
+  # formulas of the model get these names. A factor with one level is a constant there.
+  mf <- .model_frame(model)
+  if (inherits(model, "glmmTMB")) mf[["(offset)"]] <- NULL # It is in the formula, too.
+  offset <- stats::model.offset(mf)
+  data <- mf[keep, , drop = FALSE]
+  attr(data, "terms") <- NULL
+  new <- stats::setNames(sprintf(".v%d", seq_along(data)), names(data))
+  names(data) <- new
+  constant <- character(0)
+  for (v in new) {
+    if (is.character(data[[v]]) || is.logical(data[[v]]) && v != new[[1L]]) data[[v]] <- factor(data[[v]])
+    if (is.factor(data[[v]])) data[[v]] <- droplevels(data[[v]])
+    if (is.factor(data[[v]]) && nlevels(data[[v]]) < 2L) constant <- c(constant, v)
+  }
+  data$.one <- 1
+  data[colnames(Z)] <- as.data.frame(Z)
+  rename <- function(e, grouping = FALSE) {
+    key <- if (is.name(e)) as.character(e) else paste(deparse(e, width.cutoff = 500L), collapse = " ")
+    if (key %in% names(new)) {
+      return(as.name(if (!grouping && new[[key]] %in% constant) ".one" else new[[key]]))
+    }
+    if (is.call(e)) {
+      bar <- identical(e[[1L]], as.name("|")) || identical(e[[1L]], as.name("||"))
+      for (i in seq_along(e)[-1L]) e[[i]] <- rename(e[[i]], grouping || (bar && i == 3L))
+    }
+    e
+  }
+  random <- lapply(Filter(.has_bars, .summands(f[[length(f)]])), rename)
+
+  # The other arguments of the call, unless they are gone with the function that fitted it
+  cl <- as.list(stats::getCall(model))[-1L]
+  cl <- cl[intersect(names(cl), c("family", "link", "control", "nAGQ", "threshold", "nominal", "scale", "ziformula", "dispformula"))]
+  if (!is.null(cl$family)) cl$family <- if (!identical(fun, quote(lme4::glmer.nb))) stats::family(model)
+  if (ordinal) cl$link <- model$link
+  cl <- Filter(function(a) !inherits(try(eval(a, outside), silent = TRUE), "try-error"), cl)
+  for (a in intersect(names(cl), c("nominal", "scale", "ziformula", "dispformula"))) {
+    cl[[a]] <- rename(eval(cl[[a]], outside))
+  }
+  if (!is.null(offset)) {
+    data$.offset <- offset[keep]
+    random <- c(random, quote(offset(.offset)))
+  }
+  if (!is.null(stats::model.weights(mf))) {
+    data$.weights <- stats::model.weights(mf)[keep]
+    cl$weights <- quote(.weights)
+  }
+
+  env <- new.env(parent = outside)
+  assign("data", data, envir = env)
+  rhs <- Reduce(function(a, b) call("+", a, b), c(list(as.numeric(intercept)), lapply(colnames(Z), as.name), random))
+  formula <- stats::as.formula(call("~", quote(.v1), rhs), env = env)
+  fit <- function(control = cl$control) {
+    cl$control <- control
+    tryCatch(
+      suppressWarnings(suppressMessages(eval(as.call(c(list(fun, formula = formula, data = quote(data)), cl)), env))),
+      error = identity
+    )
+  }
+  best <- fit()
+  # The default optimizer of lme4 can stop with an error, or below the maximum.
+  if (isS4(model) && (inherits(best, "error") || length(best@optinfo$conv$lme4$messages) > 0L)) {
+    for (control in .retry_controls(quote(lme4::glmerControl))) {
+      other <- fit(control)
+      if (!inherits(other, "error") && (inherits(best, "error") || .loglik(other) > .loglik(best))) best <- other
+    }
+  }
+  if (inherits(best, "error")) stop(best)
+  list(model = best, loglik = .loglik(best), B = cbind("(Intercept)" = if (intercept) one, Z))
+}
+
+
+# Internal: the limit of a model with an infinite coefficient. The rows of a condition with
+# one outcome value have the probability one there, whatever the other coefficients are. So
+# the fit without these rows has the same maximum of the likelihood and the same estimates
+# and standard errors of everything that is finite, and its likelihood is not flat.
+#
+# The value has the design matrix `X`, the maximum `loglik`, `rows` and `D` of
+# .constant_conditions(), and the estimates `b` and covariance matrix `V` of the finite
+# part. `G` turns a hypothesis about the columns of `X` into one about `b`, if the
+# hypothesis is in the `space` of the remaining rows. Without such a condition, `b` and `V`
+# are those of the model.
+.limit_model <- function(model) {
+  X <- .design(model)
+  # Structured thresholds depend on the outcome values that are left out.
+  flexible <- !inherits(model, c("clm", "clmm")) || identical(model$threshold, "flexible")
+  cells <- if (flexible) .constant_conditions(model)
+  out <- list(X = X, rows = cells$rows, D = if (is.null(cells)) matrix(0, ncol(X), 0L) else cells$D)
+  rest <- setdiff(seq_len(nrow(X)), unlist(out$rows))
+  by_ml <- isS4(model) || !isTRUE(model$modelInfo$REML)
+  fit <- if ((length(out$rows) > 0L || !by_ml) && length(rest) > 0L) {
+    tryCatch(.refit(model, X, rest), error = function(e) NULL)
+  }
+  if (is.null(fit)) {
+    est <- .fixed_estimates(model, colnames(X))
+    norm <- attr(X, "norm")
+    out <- c(out, list(b = est$b * norm, V = est$V * outer(norm, norm), G = diag(ncol(X))))
+    out$space <- if (length(rest) > 0L) diag(ncol(X)) else matrix(0, ncol(X), ncol(X))
+  } else {
+    s <- svd(X[rest, , drop = FALSE])
+    r <- s$d > 1e-8 * s$d[[1L]]
+    v <- s$v[, r, drop = FALSE]
+    G <- v %*% (t(s$u[, r, drop = FALSE]) / s$d[r]) %*% fit$B
+    out <- c(out, .fixed_estimates(fit$model, colnames(G)), list(G = G, space = tcrossprod(v)))
+  }
+  out$loglik <- suppressWarnings(max(if (by_ml) .loglik(model), fit$loglik, if (length(rest) == 0L) 0, na.rm = TRUE))
+  out
+}
+
+
+# Internal: likelihood-ratio tests of linear hypotheses about the fixed effects.
+# `hypotheses` is a list of matrices with one row per constraint and one column per
+# coefficient, as emmeans gives them. A null model has the columns of X %*% N in place
+# of the design matrix X, where N spans the coefficients that fulfil the constraints.
+# Conditions with one outcome value whose coefficient is infinite under the null
+# hypothesis, too, are left out.
+.lrt <- function(model, hypotheses, limit = .limit_model(model)) {
+  if (is.null(.ml_function(model)) || !is.finite(limit$loglik)) {
+    stop("likelihood-ratio tests need a maximum likelihood fit of `glm()`, `glm.nb()`, `glmer()`, ",
+      "`glmer.nb()`, `glmmTMB()`, `clm()` or `clmm()`",
+      call. = FALSE
+    )
+  }
+  X <- limit$X
+  rank <- function(M) ncol(.basis(M))
+  do.call(rbind, lapply(hypotheses, function(L) {
+    L <- .hypothesis(L, X)
+    q <- qr(t(L))
+    N <- qr.Q(q, complete = TRUE)[, -seq_len(q$rank), drop = FALSE]
+    keep <- setdiff(seq_len(nrow(X)), unlist(limit$rows[.can_cancel(L %*% limit$D)]))
+    W <- X %*% N
+    chisq <- if (rank(W[keep, , drop = FALSE]) == rank(X[keep, , drop = FALSE])) {
+      0 # The remaining rows say nothing about the hypothesis.
+    } else {
+      tryCatch(max(0, 2 * (limit$loglik - .refit(model, W, keep)$loglik)), error = function(e) {
+        warning("A likelihood-ratio test could not be computed: ", conditionMessage(e), call. = FALSE)
+        NA_real_
+      })
+    }
+    data.frame(chisq = chisq, df = q$rank, p = stats::pchisq(chisq, q$rank, lower.tail = FALSE))
+  }))
+}
+
+
+# Internal: which columns of M are part of a sum with positive weights that is zero? For
+# M = L %*% D, these are the conditions whose coefficients can be infinite although the
+# hypothesis L is true. A smallest such sum has a one-dimensional null space.
+.can_cancel <- function(M) {
+  out <- logical(ncol(M))
+  tol <- 1e-8 * max(abs(M), 1e-8)
+  for (size in seq_len(min(ncol(M), nrow(M) + 1L))) {
+    for (s in utils::combn(ncol(M), size, simplify = FALSE)) {
+      if (all(out[s])) next
+      v <- svd(M[, s, drop = FALSE], 0L, size)
+      zero <- c(v$d, numeric(size - length(v$d))) <= tol
+      w <- v$v[, size]
+      if (sum(zero) == 1L && (all(w > 1e-8) || all(w < -1e-8))) out[s] <- TRUE
+    }
+  }
+  out
+}
+
+
+# Internal: the estimates of hypotheses with one constraint each (the rows of `L`), with
+# their standard errors and tests. A difference is infinite when only one side of it is,
+# or when both sides are infinite in opposite directions. It is NA between two conditions
+# that both have only the lowest or only the highest value. The tests are NA for a model
+# without likelihood-ratio tests.
+.limit_tests <- function(model, L) {
+  limit <- .limit_model(model)
+  out <- tryCatch(
+    .lrt(model, lapply(seq_len(nrow(L)), function(i) L[i, , drop = FALSE]), limit),
+    error = function(e) data.frame(chisq = rep(NA_real_, nrow(L)), df = 1, p = NA_real_)
+  )
+  L <- .hypothesis(L, limit$X)
+  G <- L %*% limit$G
+  est <- drop(G %*% limit$b)
+  se <- suppressWarnings(sqrt(rowSums((G %*% limit$V) * G)))
+  # Separation by a numeric predictor shows in the standard error only.
+  flat <- which(se > 10 | (is.na(se) & abs(est) > 5))
+  est[flat] <- ifelse(is.na(out$chisq[flat]) | out$chisq[flat] > 1e-3, sign(est[flat]) * Inf, NA)
+  M <- L %*% limit$D
+  up <- rowSums(M > 1e-8) > 0
+  down <- rowSums(M < -1e-8) > 0
+  est[up] <- Inf
+  est[down] <- -Inf
+  est[(up & down) | (!up & !down & rowSums(abs(L %*% limit$space - L)) > 1e-6)] <- NA
+  se[!is.finite(est)] <- NA
+  cbind(out, est = est, se = se)
+}
+
+
+# Internal: a contrast table with likelihood-ratio tests, for a model with an infinite
+# coefficient. An infinite difference has no standard error and no confidence interval.
+.lrt_contrasts <- function(tab, con, model, adjust) {
+  tests <- .limit_tests(model, con@linfct)
+  family <- ifelse(is.na(tab$by), "", tab$by)
+  m <- if (identical(tab$ci_adjust[[1L]], "none")) 1 else stats::ave(tests$est, family, FUN = length)
+  half <- stats::qnorm(1 - 0.05 / 2 / m) * tests$se
+  ratio <- all(tab$scale %in% c("odds ratio", "ratio"))
+  back <- if (ratio) exp else identity
+  tab$estimate <- back(tests$est)
+  tab$SE <- tests$se * if (ratio) tab$estimate else 1
+  tab$lower.CL <- back(tests$est - half)
+  tab$upper.CL <- back(tests$est + half)
+  tab$statistic <- tests$chisq
+  tab$df <- tests$df
+  tab$p.value <- stats::ave(tests$p, family, FUN = function(p) stats::p.adjust(p, adjust, n = length(p)))
+  tab$test <- "LRT"
+  tab
+}
+
+
+# Internal: the rows of .mixed_fixed_effects() with likelihood-ratio tests, for a model
+# with an infinite coefficient. The thresholds of ordinal models have none. Some models
+# have no such tests, e.g. those with a quasi-likelihood. Their finite coefficients keep
+# the Wald tests, and the infinite ones have no test.
+.lrt_coefficients <- function(eff, model, exponentiate, conf_level) {
+  plain <- function(x) gsub("`", "", x, fixed = TRUE)
+  b <- colnames(.design(model))
+  j <- match(plain(eff$Parameter), plain(b))
+  i <- which(!is.na(j))
+  if (length(i) > 0L) {
+    L <- diag(length(b))[j[i], , drop = FALSE]
+    colnames(L) <- b
+    tests <- .limit_tests(model, L)
+    if (all(is.na(tests$chisq))) {
+      i <- i[!is.finite(tests$est)]
+      tests <- tests[!is.finite(tests$est), ]
+    }
+    half <- stats::qnorm((1 + conf_level) / 2) * tests$se
+    back <- if (exponentiate) exp else identity
+    eff$Coefficient[i] <- back(tests$est)
+    eff$CI_low[i] <- back(tests$est - half)
+    eff$CI_high[i] <- back(tests$est + half)
+    eff$p[i] <- tests$p
+    eff$.stat[i] <- tests$chisq
+    eff$.stat_name[i] <- ifelse(is.na(tests$chisq), NA, "chisq")
+    eff$df_error[i] <- tests$df
+  }
+  se <- suppressWarnings(sqrt(diag(.fixed_vcov(model))))
+  se <- se[match(plain(eff$Parameter), plain(names(se)))]
+  eff[is.na(j) & (is.na(se) | se > 10), c("Coefficient", "CI_low", "CI_high", "p", ".stat")] <- NA_real_
+  eff
+}

@@ -1740,7 +1740,7 @@ print.colley_recommendation <- function(x, ...) {
   }
   link <- if (is_cumulative) {
     l <- tryCatch(as.character(model$link), error = function(e) character(0))
-    if (length(l)) l[[1]] else "logit"
+    if (length(l) && l[[1]] != "logistic") l[[1]] else "logit" # "logistic" in clmm2()
   } else {
     tryCatch(stats::family(model)$link, error = function(e) NA_character_)
   }
@@ -1932,7 +1932,10 @@ print.colley_recommendation <- function(x, ...) {
                       method = character(0), stringsAsFactors = FALSE)
   lmm <- inherits(model, "merMod") && isTRUE(info$gaussian)
   has_lmertest <- requireNamespace("lmerTest", quietly = TRUE)
-  covariates <- .omnibus_covariates(model)
+  # Only the hypotheses are used for likelihood-ratio tests. The covariance matrix of
+  # the model may not exist.
+  unit <- if (lrt) list(vcov. = diag(nrow(.fixed_vcov(model))))
+  covariates <- .omnibus_covariates(model, unit)
 
   if (lmm && has_lmertest && length(covariates) == 0L) {
     m <- if (inherits(model, "lmerModLmerTest")) model else lmerTest::as_lmerModLmerTest(model)
@@ -1959,7 +1962,7 @@ print.colley_recommendation <- function(x, ...) {
   }
   if (length(covariates) > 0L) args$cov.reduce <- function(x) mean(x) + c(-1, 1) * stats::sd(x)
   if (!is.null(response)) args$mode <- "latent"
-  if (lrt) args$vcov. <- diag(nrow(.fixed_vcov(model))) # only the hypotheses are used
+  args <- c(args, unit)
   jt <- tryCatch(
     withCallingHandlers(
       suppressMessages(do.call(emmeans::joint_tests, args)),
@@ -2008,171 +2011,19 @@ print.colley_recommendation <- function(x, ...) {
   )
 }
 
-# Internal: the design matrix of the fixed effects without the intercept.
-.fixed_matrix <- function(model) {
-  X <- insight::get_modelmatrix(model)
-  if (is.list(X)) X <- X$X # ordinal::clm()
-  X[, colnames(X) != "(Intercept)", drop = FALSE]
-}
-
-
-# Internal: the covariance matrix of the fixed effects. ordinal::clm() and clmm()
-# have none when a coefficient is infinite, because the likelihood is flat in its
-# direction. With a tiny curvature there, the inverse of the Hessian has a huge
-# variance for this coefficient and the usual ones for all others.
-.fixed_vcov <- function(model) {
-  V <- tryCatch(suppressWarnings(stats::vcov(model)), error = function(e) NULL)
-  if (is.list(V)) V <- V$cond # glmmTMB::glmmTMB()
-  if (inherits(model, c("clm", "clmm"))) {
-    if (is.null(V) || anyNA(V)) {
-      e <- eigen(model$Hessian, symmetric = TRUE)
-      V <- e$vectors %*% (t(e$vectors) / pmax(e$values, 1e-10 * max(e$values)))
-      dimnames(V) <- dimnames(model$Hessian)
-    }
-    V <- V[names(stats::coef(model)), names(stats::coef(model))]
-  }
-  as.matrix(V)
-}
-
-
-# Internal: is a coefficient of a model for a binary, count or ordinal outcome
-# infinite (separation)? This happens when a condition has only the lowest or only
-# the highest outcome value, e.g. because nobody made an error there. The fit then
-# stops at a large value with a huge standard error, and a Wald test is not
-# significant, however large the effect is (Hauck & Donner, 1977). The likelihood has a
-# limit, so likelihood-ratio tests are valid.
-#
-# The standard error of the linear predictor is about 1 / sqrt(expected events). With
-# 10, the model expects 0.01 events. Without separation, it expects at least one.
-#
-# The value is NULL without separation. Otherwise it has the conditions with one
-# outcome value ("`ui` = gaze"), or none when a numeric predictor is the cause.
-.separation <- function(model, info = .mixed_model_info(model)) {
-  if (!info$link %in% c("logit", "probit", "cloglog", "loglog", "cauchit", "log")) {
-    return(NULL)
-  }
-  tryCatch({
-    X <- .fixed_matrix(model)
-    V <- .fixed_vcov(model)[colnames(X), colnames(X)]
-    X <- scale(X, scale = FALSE)
-    se <- suppressWarnings(sqrt(rowSums((X %*% V) * X)))
-    constant <- if (anyNA(se) || max(se) > 10) .constant_conditions(model)
-    if (anyNA(se) && length(constant) == 0L) NULL else constant
-  }, error = function(e) NULL)
-}
-
-
-# Internal: the conditions of a model in which the outcome has only its lowest or only
-# its highest value. For counts, only zero is such a value.
-.constant_conditions <- function(model) {
-  mf <- .model_frame(model)
-  y <- mf[[1L]]
-  if (is.matrix(y)) {
-    low <- y[, 1L] == 0
-    high <- y[, 2L] == 0
-  } else {
-    top <- 1
-    if (is.factor(y)) {
-      y <- as.integer(y) - min(as.integer(y))
-      top <- max(y)
-    }
-    low <- y == 0
-    high <- y == top & !identical(.mixed_model_info(model)$link, "log")
-  }
-  .cells_where(mf, .fixed_terms(model), function(i) all(low[i]) || all(high[i]))
-}
-
-
-# Internal: the conditions for which `test` is TRUE, as text. A model has free
-# parameters for each combination of the factor levels in its largest terms, so these
-# combinations are the conditions. `test` gets their rows of the model frame `mf`.
-.cells_where <- function(mf, terms, test) {
-  used <- attr(terms, "factors") > 0
-  used <- used[rowSums(used) > 0, , drop = FALSE] # without the outcome
-  rownames(used) <- gsub("^`|`$", "", rownames(used))
-  used <- used[!vapply(mf[rownames(used)], is.numeric, logical(1)), , drop = FALSE]
-  sets <- unique(lapply(seq_len(ncol(used)), function(j) rownames(used)[used[, j]]))
-  largest <- vapply(sets, function(s) {
-    length(s) > 0L && sum(vapply(sets, function(o) all(s %in% o), logical(1))) == 1L
-  }, logical(1))
-  as.character(unlist(lapply(sets[largest], function(s) {
-    cell <- interaction(lapply(mf[s], as.character), drop = TRUE, sep = "\r")
-    .cell_labels(mf, s, cell, levels(cell)[vapply(split(seq_along(cell), cell), test, logical(1))])
-  })))
-}
-
-
-# Internal: cells of a design as text, e.g. "`ui` = gaze and `size` = small". `cell`
-# has the cell of each row of `data`.
-.cell_labels <- function(data, factors, cell, cells) {
-  rows <- data[match(cells, cell), factors, drop = FALSE]
-  unname(apply(rows, 1L, function(v) paste0("`", factors, "` = ", v, collapse = " and ")))
-}
-
-
-# Internal: the maximized log-likelihood. logLik() is NA for a model of 'glmmTMB' whose
-# likelihood is flat in one direction, e.g. because a variance is zero.
-.loglik <- function(model) {
-  if (inherits(model, "glmmTMB")) -model$fit$objective else as.numeric(stats::logLik(model))
-}
-
-
-# Internal: likelihood-ratio tests of linear hypotheses about the fixed effects.
-# `hypotheses` is a list of matrices with one row per constraint and one column per
-# coefficient, as emmeans gives them. A null model has the columns of X %*% N in place
-# of the design matrix X, where N spans the coefficients that fulfil the constraints.
-# The rows of the data, the random effects, offsets and weights stay the same.
-.lrt <- function(model, hypotheses) {
-  f <- stats::formula(model)
-  cl <- stats::getCall(model)
-  env <- new.env(parent = environment(f))
-  X <- .fixed_matrix(model)
-  full <- .loglik(model)
-  if (is.na(full) || (!isS4(model) && isTRUE(model$modelInfo$REML))) {
-    stop("likelihood-ratio tests need a model that was fitted by maximum likelihood", call. = FALSE)
-  }
-  rows <- rownames(.model_frame(model))
-  data <- if (is.null(cl$data)) data.frame(row.names = rows) else as.data.frame(eval(cl$data, environment(f)))
-  for (arg in intersect(c("weights", "offset"), names(cl))) {
-    data[[paste0(".", arg)]] <- eval(cl[[arg]], data, environment(f))
-    cl[[arg]] <- as.name(paste0(".", arg))
-  }
-  data <- data[match(rows, rownames(data)), , drop = FALSE]
-  cl$subset <- NULL
-  cl$data <- quote(data)
-  intercept <- as.numeric(inherits(model, c("clm", "clmm")) || attr(.fixed_terms(model), "intercept") > 0)
-  kept <- Filter(function(e) .has_bars(e) || (is.call(e) && identical(e[[1L]], as.name("offset"))), .summands(f[[length(f)]]))
-  do.call(rbind, lapply(hypotheses, function(L) {
-    q <- qr(t(L[, colnames(X), drop = FALSE]))
-    Z <- X %*% qr.Q(q, complete = TRUE)[, -seq_len(q$rank), drop = FALSE]
-    z <- sprintf(".x%d", seq_len(ncol(Z)))
-    data[z] <- as.data.frame(Z)
-    cl$formula <- f
-    cl$formula[[length(f)]] <- Reduce(function(a, b) call("+", a, b), c(list(intercept), lapply(z, as.name), kept))
-    environment(cl$formula) <- env
-    assign("data", data, envir = env)
-    null <- tryCatch(suppressWarnings(suppressMessages(eval(cl, env))), error = function(e) {
-      warning("A likelihood-ratio test could not be computed: ", conditionMessage(e), call. = FALSE)
-    })
-    chisq <- if (is.character(null)) NA_real_ else max(0, 2 * (full - .loglik(null)))
-    data.frame(chisq = chisq, df = q$rank, p = stats::pchisq(chisq, q$rank, lower.tail = FALSE))
-  }))
-}
-
-
 # Internal: the numeric covariates of a model and their means, as a named list,
 # read from emmeans' reference grid (which holds a covariate at its mean and a
 # factor at its levels). Empty when there are none. A covariate that emmeans cannot
 # handle (`log(x)` as a column name) is an error: the tests of lmerTest would then
-# be about another hypothesis.
-.omnibus_covariates <- function(model) {
+# be about another hypothesis. `args` has further arguments for emmeans.
+.omnibus_covariates <- function(model, args = NULL) {
   if (!requireNamespace("emmeans", quietly = TRUE)) {
     return(list())
   }
   # A probe only: for a backticked name such as `Condition ID` model.frame()
   # warns that the variable "is not a factor" while emmeans still reads its
   # levels correctly, so that warning is noise here.
-  rg <- tryCatch(suppressWarnings(suppressMessages(emmeans::ref_grid(model))), error = identity)
+  rg <- tryCatch(suppressWarnings(suppressMessages(do.call(emmeans::ref_grid, c(list(model), args)))), error = identity)
   if (inherits(rg, "error")) {
     mf <- .model_frame(model)
     used <- attr(.fixed_terms(model), "factors")
@@ -2262,10 +2113,16 @@ print.colley_recommendation <- function(x, ...) {
   if (inherits(model, c("clm", "clmm")) && !is.null(model$terms)) {
     return(stats::delete.response(model$terms))
   }
+  if (inherits(model, "clmm2")) {
+    return(stats::delete.response(attr(model$location, "terms")))
+  }
   stats::terms(.drop_bars(stats::formula(model)))
 }
 
 .model_frame <- function(model) {
+  if (inherits(model, "clmm2")) {
+    return(model$location)
+  }
   if (!isS4(model) && is.data.frame(model$model)) {
     return(model$model)
   }
@@ -2404,33 +2261,6 @@ print.colley_recommendation <- function(x, ...) {
   attr(out, "has_factor") <- any(vapply(coding[vars %in% unlist(lapply(labels, function(t) vars[fac[, t] > 0]))],
     function(z) identical(z$type, "factor"), logical(1)))
   out
-}
-
-
-# Internal: the rows of .mixed_fixed_effects() with likelihood-ratio tests, for a model
-# with an infinite coefficient. An intercept keeps its test unless it is infinite.
-.lrt_coefficients <- function(eff, model, exponentiate, conf_level) {
-  plain <- function(x) gsub("`", "", x, fixed = TRUE)
-  se <- suppressWarnings(sqrt(diag(.fixed_vcov(model))))
-  se <- se[match(plain(eff$Parameter), plain(names(se)))]
-  b <- colnames(.fixed_matrix(model))
-  j <- match(plain(eff$Parameter), plain(b))
-  i <- which(!is.na(j))
-  tests <- .lrt(model, lapply(j[i], function(k) matrix(as.numeric(seq_along(b) == k), 1L, dimnames = list(NULL, b))))
-  est <- .infinite_estimates(if (exponentiate) log(eff$Coefficient[i]) else eff$Coefficient[i], se[i], tests$chisq)
-  # ordinal::clm() and clmm() have no standard errors here, see .fixed_vcov().
-  half <- stats::qnorm((1 + conf_level) / 2) * se[i]
-  limits <- cbind(est - half, est + half)
-  none <- is.na(eff$CI_low[i])
-  eff[i[none], c("CI_low", "CI_high")] <- (if (exponentiate) exp(limits) else limits)[none, , drop = FALSE]
-  eff$Coefficient[i] <- if (exponentiate) exp(est) else est
-  eff$p[i] <- tests$p
-  eff$.stat[i] <- tests$chisq
-  eff$.stat_name[i] <- "chisq"
-  eff$df_error[i] <- tests$df
-  eff[i[!is.finite(est) | is.na(se[i])], c("CI_low", "CI_high")] <- NA_real_
-  eff[is.na(j) & (is.na(se) | se > 10), c("Coefficient", "CI_low", "CI_high", "p", ".stat")] <- NA_real_
-  eff
 }
 
 
@@ -2646,7 +2476,10 @@ print.colley_recommendation <- function(x, ...) {
   intro <- .report_intro(info, dv_tex, omni, label, exponentiate, ci_method, labelled = !is.null(label_map) && isTRUE(attr(label_map, "has_factor")),
     coefficients = coefficients)
   if (!is.null(separation) && isTRUE(coefficients)) {
-    why <- paste(.separation_text(separation, dv), "All tests are likelihood-ratio tests.")
+    why <- paste(
+      .separation_text(separation, dv),
+      if ("chisq" %in% eff$.stat_name) "All tests are likelihood-ratio tests." else "Such coefficients are not tested."
+    )
     intro <- paste(intro, .methods_tex(why))
   }
 
@@ -2675,7 +2508,7 @@ print.colley_recommendation <- function(x, ...) {
       sd <- coding[[i]]$sd
       values <- if (exponentiate) values^(1 / sd) else values / sd
     }
-    interval <- !identical(row$.stat_name, "chisq") || !anyNA(values)
+    interval <- !anyNA(values)
     est <- if (is.na(values[[1L]])) NULL else if (interval) .fmt_estimate(values)[[1L]] else .fmt_or(values[[1L]])
     ci <- if (interval) paste0("[", paste(.fmt_estimate(values)[-1L], collapse = ", "), "]")
     stat_txt <- .fmt_stat(row$.stat_name, row$.stat, row$df_error)

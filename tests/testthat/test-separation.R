@@ -209,6 +209,22 @@ test_that("the null models keep offsets, weights, random effects and rows", {
 })
 
 
+test_that("a 'glmmTMB' model with a flat likelihood still gets its tests", {
+  skip_on_cran() # slow
+  skip_if_not_installed("glmmTMB")
+  d <- successes()
+  d$id <- factor(rep(1:15, 3))
+  m <- quiet(glmmTMB::glmmTMB(x ~ g + (1 | id), d, stats::poisson()))
+  L <- matrix(c(1, 0), 1, dimnames = list(NULL, c("gb", "gc")))
+  expected <- quiet(.lrt(m, list(L)))
+  # logLik() is NA for such a model, for example when a variance is zero.
+  m$sdr$pdHess <- FALSE
+  expect_true(is.na(stats::logLik(m)))
+  expect_equal(quiet(.lrt(m, list(L))), expected)
+  expect_false(is.na(expected$p))
+})
+
+
 test_that("a category that never occurs in a condition stops the test of a mixed nominal model", {
   skip_on_cran() # slow
   skip_if_not_installed("mgcv")

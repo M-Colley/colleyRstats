@@ -322,11 +322,17 @@ latex_escape <- function(x) {
 #' \code{options(colleyRstats.macros = FALSE)}.
 #'
 #' @param x A character vector of report text.
+#' @param format `"latex"` (default), or `"markdown"` for Quarto and R Markdown.
+#'   Pandoc leaves LaTeX commands out of HTML and Word documents, so the names in
+#'   \code{\\textit{}} and \code{\\texttt{}} disappear there. `"markdown"` writes
+#'   them as Markdown. The statistics stay LaTeX math, which Pandoc converts.
 #' @return The text with the macros expanded to standard LaTeX math.
 #' @export
 #' @examples
 #' expand_latex_macros("A significant effect (\\F{2}{57}{4.50}, \\p{0.012}).")
-expand_latex_macros <- function(x) {
+#' expand_latex_macros("\\textit{A} vs.\\ \\textit{B} (\\p{0.012})", format = "markdown")
+expand_latex_macros <- function(x, format = c("latex", "markdown")) {
+  format <- match.arg(format)
   x <- as.character(x)
   rp <- function(pat, repl) x <<- gsub(pat, repl, x, perl = TRUE)
   # three-argument F macro first
@@ -344,7 +350,26 @@ expand_latex_macros <- function(x) {
   rp("\\\\rankbiserial\\{([^{}]*)\\}", "$r_{rb} = \\1$")
   rp("\\\\effectsize\\{([^{}]*)\\}", "$r = \\1$")
   rp("\\\\chisq", "$\\\\chi^2$")
-  x
+  if (format == "markdown") .latex_text_to_markdown(x) else x
+}
+
+# Internal: the text commands of latex_escape() and of the sentences as Markdown. Escaped
+# characters such as "\_" are the same in both.
+.latex_text_to_markdown <- function(x) {
+  symbols <- c(asciitilde = "~", asciicircum = "^", less = "<", greater = ">", backslash = "\\")
+  for (s in names(symbols)) {
+    x <- gsub(paste0("\\text", s, "{}"), paste0("\\", symbols[[s]]), x, fixed = TRUE)
+  }
+  replace <- function(command, f) {
+    at <- gregexpr(paste0("\\\\", command, "\\{(?:[^{}\\\\]|\\\\.)*\\}"), x, perl = TRUE)
+    regmatches(x, at) <<- lapply(regmatches(x, at), function(m) {
+      f(substr(m, nchar(command) + 3L, nchar(m) - 1L))
+    })
+  }
+  replace("textit", function(s) paste0("*", gsub("([*`[])", "\\\\\\1", s), "*"))
+  replace("texttt", function(s) paste0("`", gsub("\\\\(.)", "\\1", s), "`"))
+  # A name that is a command, such as "\cond{}"
+  gsub("\\\\([A-Za-z]+)\\{\\}", "\\1", x)
 }
 
 # Internal: number formatting for reported statistics (fixed decimal places).

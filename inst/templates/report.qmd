@@ -95,7 +95,7 @@ for (dv in outcomes) {
 for (dv in names(results$fits)) {
   fit <- results$fits[[dv]]
   cat("\n\n### ", dv, "\n\n", sep = "")
-  cat(expand_latex_macros(paste(fit$sentences, collapse = " ")), "\n\n")
+  cat(expand_latex_macros(paste(fit$sentences, collapse = " "), format = "markdown"), "\n\n")
 
   if (!is.null(fit$contrasts)) {
     print(knitr::kable(as.data.frame(fit$contrasts), digits = 3))

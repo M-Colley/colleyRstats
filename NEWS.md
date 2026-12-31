@@ -147,6 +147,7 @@ corrections under "Wrong or missing results" apply to every setting.
 - `reportMeanAndSD()` gains `descriptives = c("mean", "median", "trimmed")`.
 - `generateEffectPlot()`, `generateMoboPlot()` and `generateMoboPlot2()` gain
   `seed` for reproducible bootstrap error bars.
+- `expand_latex_macros()` gains `format = "markdown"` for Quarto and R Markdown.
 - `score_reliability()` adds confidence intervals for alpha (Feldt,
   `psych::alpha.ci()`) and omega (robust maximum likelihood, 'lavaan'), and
   ordinal alpha and omega from polychoric correlations (`ordinal = TRUE`).
@@ -381,6 +382,11 @@ corrections under "Wrong or missing results" apply to every setting.
   this name.
 - `use_study_project()` wrote invalid YAML for a project name with quotes, and it
   scored a questionnaire twice when it was listed twice.
+- A study project of `use_study_project()` left out all rows of a condition that is not in
+  `R/prepare.R`, without a word. It stops now and names the condition. The HTML report
+  shows the names of conditions and variables, which Pandoc had removed.
+  `descriptives.tex` names each outcome. `tar_make()` writes `paper/colleyRstats.sty` as
+  well. The README of the project names its own outcomes and questionnaires.
 - `fit_recommended()` runs the alignment check of 'ARTool' for aligned rank
   transforms. An error stops the fit and a warning is recorded.
 - `stat_sum_df()` accepts its own `colour` and `width`.

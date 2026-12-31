@@ -14,8 +14,9 @@ targets::tar_read(plots)     # plots annotated with those models' tests
 ```
 
 The pipeline ships with example data in `data-raw/`, so it runs end to end
-before any real data exists. Replace that file with your own export, adjust
-`R/read.R` if the format differs, and run `tar_make()` again.
+before any real data exists. Replace that file with your own export. Set the
+conditions of your study in `R/prepare.R` and the outcomes and predictors in
+`R/analysis.R`, adjust `R/read.R` if the format differs, and run `tar_make()` again.
 
 Figures reuse the fitted models' tests and analyzed samples. The pipeline builds
 each plot once, then reuses it for individual PDFs, the combined figure and the
@@ -35,8 +36,8 @@ report; rendering the report does not fit another set of models.
 | `output/figures/` | Generated figures. |
 | `_targets.R` | The pipeline: which stage depends on what. |
 
-`paper/` and `output/` are generated. Deleting either and running `tar_make()`
-must reproduce them exactly; if it does not, that is a bug in the pipeline.
+`paper/` and `output/` are generated. After deleting either, `tar_make()` must
+reproduce the same results; if it does not, that is a bug in the pipeline.
 
 ## Getting numbers into the manuscript
 
@@ -46,26 +47,12 @@ Numbers are never re-typed. The pipeline writes one `.tex` file per outcome into
 ```latex
 \usepackage{colleyRstats}     % paper/colleyRstats.sty, defines \p, \F, \m, \sd
 ...
-\input{generated/RTLX}
+\input{generated/{{first_outcome}}}
 ```
 
 Re-run `tar_make()` after a data fix and every number in the paper updates.
 
-## Before you trust the scores
-
-Run this once per instrument, per study, and read what it prints:
-
-```r
-targets::tar_load(clean)
-check_questionnaire(clean, "sus", prefix = "sus_")
-```
-
-It shows which column supplies which item, which subscale it loads on, and
-which items are reverse-coded. Item order and polarity belong to the sheet your
-participants actually saw -- a shifted or re-ordered export scores silently, and
-wrongly.
-
-## Reproducibility
+{{check_scores}}## Reproducibility
 
 Pin the package versions this analysis runs with, so it still runs in three
 years. If the project was scaffolded with `use_study_project(renv = TRUE)`,

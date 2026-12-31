@@ -662,6 +662,20 @@ test_that("a wrong-length maximise is rejected rather than silently truncated", 
 })
 
 
+test_that("expand_latex_macros() writes names as Markdown", {
+  # Pandoc leaves \textit{} out of HTML: "The contrast  vs.  of  on y was significant".
+  x <- paste0(
+    "\\textit{", latex_escape("a_b*c"), "} vs.\\ \\textit{", latex_escape("< 5%"), "} of \\texttt{",
+    latex_escape("C:\\x_1^2"), "} and \\cond{} (\\p{.012}, $\\eta^2_p = .3$)"
+  )
+  expect_identical(
+    expand_latex_macros(x, format = "markdown"),
+    "*a\\_b\\*c* vs.\\ *\\< 5\\%* of `C:\\x_1^2` and cond ($p = .012$, $\\eta^2_p = .3$)"
+  )
+  expect_match(expand_latex_macros(x), "\\textit{a\\_b*c} vs.", fixed = TRUE)
+})
+
+
 test_that("maximise is matched to the objectives by its names", {
   # The names were ignored: trust was minimised and workload was maximised.
   skip_if_not_installed("emoa")

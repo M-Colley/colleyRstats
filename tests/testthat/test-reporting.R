@@ -357,7 +357,7 @@ test_that("reportggstatsplotPostHoc reports significant differences", {
   # A 3-level factor (cyl) is required: with only two groups ggstatsplot emits
   # no pairwise comparisons (see the note on the NA test below), so `am` would
   # yield "No pairwise comparison data found" instead of a post-hoc sentence.
-  plt <- ggstatsplot::ggbetweenstats(mtcars, cyl, mpg)
+  plt <- ggstatsplot::ggbetweenstats(mtcars, cyl, mpg, p.adjust.method = "none")
   expect_message(
     reportggstatsplotPostHoc(data = mtcars, p = plt, iv = "cyl", dv = "mpg"),
     "post-hoc test"
@@ -398,10 +398,10 @@ test_that("reportggstatsplotPostHoc names the multiplicity correction", {
 
   expect_message(
     reportggstatsplotPostHoc(
-      df, fake_pwc_plot("Games-Howell", "Holm"),
+      df, fake_pwc_plot("Student's t", "Holm"),
       iv = "grp", dv = "val"
     ),
-    "Games-Howell post-hoc test \\(Holm-adjusted\\)"
+    "Student's t post-hoc test \\(Holm-adjusted\\)"
   )
   expect_message(
     reportggstatsplotPostHoc(
@@ -419,7 +419,7 @@ test_that("reportggstatsplotPostHoc does not label an uncorrected p as p_adj", {
 
   result <- suppressMessages(
     reportggstatsplotPostHoc(
-      df, fake_pwc_plot("Games-Howell", "None"),
+      df, fake_pwc_plot("Student's t", "None"),
       iv = "grp", dv = "val"
     )
   )
@@ -428,6 +428,24 @@ test_that("reportggstatsplotPostHoc does not label an uncorrected p as p_adj", {
   expect_false(grepl("padj", result, fixed = TRUE))
   # nothing to name, so no correction parenthetical either
   expect_false(grepl("adjusted", result, fixed = TRUE))
+})
+
+test_that("reportggstatsplotPostHoc warns when Games-Howell p-values are adjusted again", {
+  df <- data.frame(grp = c("A", "A", "B", "B"), val = c(5, 6, 1, 2))
+  expect_warning(
+    suppressMessages(
+      reportggstatsplotPostHoc(df, fake_pwc_plot("Games-Howell", "Holm"), iv = "grp", dv = "val")
+    ),
+    "adjusted twice.*the Holm adjustment"
+  )
+  # The test adjusts for all pairs, so its own p-value is an adjusted one.
+  expect_no_warning(
+    once <- suppressMessages(
+      reportggstatsplotPostHoc(df, fake_pwc_plot("Games-Howell", "None"), iv = "grp", dv = "val")
+    )
+  )
+  expect_match(once, "A Games-Howell post-hoc test found that A", fixed = TRUE)
+  expect_match(once, "\\padj{.010}", fixed = TRUE)
 })
 
 test_that("reportggstatsplotPostHoc names the test when nothing is significant", {
@@ -463,7 +481,7 @@ test_that("reportggstatsplotPostHoc tolerates NA in the dependent variable", {
   data_with_na <- mtcars
   data_with_na$mpg[1] <- NA
 
-  plt <- ggstatsplot::ggbetweenstats(data_with_na, cyl, mpg)
+  plt <- ggstatsplot::ggbetweenstats(data_with_na, cyl, mpg, p.adjust.method = "none")
 
   # mean()/sd() without na.rm used to yield NA and crash the direction check
   expect_message(
@@ -518,7 +536,7 @@ test_that("reportggstatsplot rounds Greenhouse-Geisser degrees of freedom", {
 })
 
 test_that("reportggstatsplotPostHoc falls back to raw levels for unmapped labels", {
-  plt <- ggstatsplot::ggbetweenstats(mtcars, cyl, mpg)
+  plt <- ggstatsplot::ggbetweenstats(mtcars, cyl, mpg, p.adjust.method = "none")
 
   # Mapping only covers "4"; the other levels must fall back to their raw
   # level names instead of silently vanishing from the sentence
@@ -1293,7 +1311,7 @@ test_that("reportggstatsplotPostHoc writes the dv as text, never as a macro", {
   # .tex_name("v") used to give \v -- the hacek accent -- and "Workload" became
   # a \Workload macro, unlike every other reporter.
   df <- data.frame(grp = c("A", "A", "B", "B"), v = c(5, 6, 1, 2), Workload = c(5, 6, 1, 2))
-  plot <- fake_pwc_plot("Games-Howell", "Holm")
+  plot <- fake_pwc_plot("Student's t", "Holm")
 
   v <- suppressMessages(reportggstatsplotPostHoc(df, plot, iv = "grp", dv = "v"))
   expect_match(v, "in terms of v compared to", fixed = TRUE)
@@ -1311,7 +1329,7 @@ test_that("reportggstatsplotPostHoc overwrites sink_to when nothing is significa
   writeLines("A post-hoc test found that A was significantly higher.", path)
 
   result <- suppressMessages(reportggstatsplotPostHoc(
-    df, fake_pwc_plot("Games-Howell", "Holm", p.value = 0.4),
+    df, fake_pwc_plot("Student's t", "Holm", p.value = 0.4),
     iv = "grp", dv = "val", sink_to = path, only_significant = TRUE
   ))
   expect_equal(readLines(path), result)
@@ -1425,7 +1443,7 @@ test_that("reportggstatsplotPostHoc ignores `subject` for a between-subjects des
   )
   expect_message(
     result <- reportggstatsplotPostHoc(
-      df, fake_pwc_plot("Games-Howell", "Holm"),
+      df, fake_pwc_plot("Student's t", "Holm"),
       iv = "grp", dv = "val", subject = "pid"
     ),
     "between-subjects"

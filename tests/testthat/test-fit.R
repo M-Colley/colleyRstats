@@ -1107,6 +1107,7 @@ test_that("fit_recommended drops incomplete rows once, so ART accepts data with 
 })
 
 test_that("a clustered nominal outcome stored as text is fitted", {
+  skip_if_not_installed("glmmTMB")
   set.seed(8)
   d <- data.frame(id = factor(rep(1:20, each = 6)), cond = factor(rep(c("A", "B"), 60)))
   d$choice <- sample(c("p", "q", "r"), 120, TRUE)
@@ -2169,6 +2170,7 @@ test_that("predictors whose effects cannot be separated are named", {
   expect_error(fit(c("ui", "code"), interaction = FALSE), "Leave one of them out of `predictors`", fixed = TRUE)
   # The dose does not vary in one condition, so only the interaction cannot be estimated.
   expect_error(fit(c("ui", "dose")), "`ui`, `dose`, and `ui:dose` cannot be separated.*Use `interaction = FALSE`")
+  skip_if_not_installed("emmeans")
   expect_identical(fit(c("ui", "dose"), interaction = FALSE)$anova$term, c("ui", "dose"))
 })
 
@@ -2181,6 +2183,7 @@ test_that("comparisons of groups without variance are p = 1 or have no test", {
   expect_equal(f$contrasts$p.value, c(1, 3 * p, 3 * p), tolerance = 1e-4)
 
   # HC3: the comparison of two constant cells with different values depended on the tiny variance.
+  skip_if_not_installed("emmeans")
   d <- expand.grid(rep = 1:12, ui = c("menu", "voice"), grp = c("novice", "expert"))
   d$y <- 5 + stats::rnorm(48)
   voice <- d$ui == "voice"

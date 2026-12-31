@@ -1707,8 +1707,9 @@ checkAssumptionsForAnova <- function(data, y, factors, subject = NULL) {
 #'
 #' @description
 #' Replace all occurrences of given values in all columns of a data frame.
-#' Factor levels are preserved (and extended by the replacement values), and
-#' numeric/logical columns are only touched where a value actually matches, so
+#' The levels of a factor are renamed in place, so their order does not change, and
+#' an ordered factor stays ordered. A replacement by \code{NA} removes the level.
+#' Numeric and logical columns are only touched where a value actually matches, so
 #' unrelated entries keep their exact binary representation.
 #'
 #' @param data The input data frame to be modified.
@@ -1769,7 +1770,14 @@ replace_values <- function(data, to_replace, replace_with) {
   # through as.character()/as.numeric() would silently lose precision in values
   # that were never replaced (as.character() keeps only 15 significant digits).
   data[] <- lapply(data, function(column) {
-    if (!is.factor(column) && !is.character(column) && !is.logical(column) && !is.numeric(column)) {
+    if (is.factor(column)) {
+      # Renamed in place: ordered factors stay ordered, and the order of the levels
+      # does not change.
+      at <- position(levels(column))
+      levels(column)[!is.na(at)] <- as_text(replace_with[at[!is.na(at)]])
+      return(column)
+    }
+    if (!is.character(column) && !is.logical(column) && !is.numeric(column)) {
       return(column)
     }
     at <- position(column)
@@ -1779,13 +1787,9 @@ replace_values <- function(data, to_replace, replace_with) {
     }
     new <- replace_with[at[hits]]
 
-    if (is.factor(column) || is.character(column)) {
-      out <- as.character(column)
-      out[hits] <- as_text(new)
-      if (is.character(column)) {
-        return(out)
-      }
-      return(factor(out, levels = unique(c(levels(column), as_text(replace_with)))))
+    if (is.character(column)) {
+      column[hits] <- as_text(new)
+      return(column)
     }
 
     # Logical and numeric columns: replace in place, and only if the

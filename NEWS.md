@@ -95,7 +95,8 @@ existing scripts. To reproduce the tests and numbers of 0.3.2 with
 - `score_reliability()` computes omega for the sum of the items as they are, which
   is what the scores are based on. It used standardized items. The two differ when
   the items have unequal variances: .87 instead of .81 in an example with raw TLX
-  ratings. Omega no longer needs a suggested package.
+  ratings. The estimates come from maximum likelihood (`stats::factanal()`). With no
+  more complete responses than items, they come from minimum residuals ('psych').
 
 ## NEW FEATURES
 
@@ -219,8 +220,15 @@ existing scripts. To reproduce the tests and numbers of 0.3.2 with
 - The Shapiro-Wilk result in the methods text of `fit_recommended()` could belong
   to another model than the fitted one, for example with `interaction = FALSE`. It
   now describes the residuals of the fitted model, or it names the model.
+- `score_reliability()` leaves out items to which everyone gave the same response, as
+  `psych::alpha()` does, and names them in `note`. One such item was enough to lose
+  omega, and alpha was too small (.90 instead of .92 with one of seven items).
 - `replace_values()` did not find 100000 in an integer or text column, because R
   writes this number as `1e+05`.
+- `replace_values()` turned an ordered factor into an unordered one, so
+  `fit_recommended()` analysed ratings as a nominal outcome. It now renames the
+  levels of a factor in place. The order of the levels does not change, and the
+  replaced value does not stay as an unused level.
 - `remove_outliers_REI()` compared a rounded percentile with its limits. It
   flagged the outer 5.5% as suspicious instead of the outer 5%.
 - `reshape_data()` read another sheet when the requested one was missing, and it

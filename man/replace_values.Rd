@@ -18,8 +18,9 @@ Modified data frame with specified values replaced.
 }
 \description{
 Replace all occurrences of given values in all columns of a data frame.
-Factor levels are preserved (and extended by the replacement values), and
-numeric/logical columns are only touched where a value actually matches, so
+The levels of a factor are renamed in place, so their order does not change, and
+an ordered factor stays ordered. A replacement by \code{NA} removes the level.
+Numeric and logical columns are only touched where a value actually matches, so
 unrelated entries keep their exact binary representation.
 }
 \examples{

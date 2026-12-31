@@ -102,12 +102,18 @@ reversal.
 McDonald's omega (total) is the reliability of the item sum in a one-factor
 model: \eqn{(\sum \lambda)^2 / ((\sum \lambda)^2 + \sum \theta)}{(sum(loadings))^2 /
 ((sum(loadings))^2 + sum(error variances))}. The model is estimated by maximum
-likelihood (\code{stats::factanal()}). Loadings and error variances are in the
+likelihood (\code{stats::factanal()}), which needs more complete responses than
+items. Otherwise it is estimated by minimum residuals (\code{psych::fa()}), without
+an interval, and \code{note} says so. Loadings and error variances are in the
 unit of the items, because the scores are sums or means of unstandardized items.
 \pkg{colleyRstats} up to 0.3.2 used standardized items, which differs when the
 items have unequal variances. Items that load negatively are not flipped, since
 that would hide the reverse-coding error this function is meant to expose. Omega
 needs at least three items; for two-item scales it is not identified.
+
+Items to which everyone gave the same response are left out of the coefficients,
+as in \code{psych::alpha()}. They add nothing to the variance of the score.
+\code{note} names them.
 
 For two-item scales (the SUS Learnability scale, three TiA subscales) the
 Spearman-Brown coefficient \eqn{2r / (1 + r)} is reported as well, which

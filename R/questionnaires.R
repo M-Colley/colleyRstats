@@ -1525,12 +1525,18 @@ reverse_code <- function(x, min, max) {
 #' McDonald's omega (total) is the reliability of the item sum in a one-factor
 #' model: \eqn{(\sum \lambda)^2 / ((\sum \lambda)^2 + \sum \theta)}{(sum(loadings))^2 /
 #' ((sum(loadings))^2 + sum(error variances))}. The model is estimated by maximum
-#' likelihood (\code{stats::factanal()}). Loadings and error variances are in the
+#' likelihood (\code{stats::factanal()}), which needs more complete responses than
+#' items. Otherwise it is estimated by minimum residuals (\code{psych::fa()}), without
+#' an interval, and \code{note} says so. Loadings and error variances are in the
 #' unit of the items, because the scores are sums or means of unstandardized items.
 #' \pkg{colleyRstats} up to 0.3.2 used standardized items, which differs when the
 #' items have unequal variances. Items that load negatively are not flipped, since
 #' that would hide the reverse-coding error this function is meant to expose. Omega
 #' needs at least three items; for two-item scales it is not identified.
+#'
+#' Items to which everyone gave the same response are left out of the coefficients,
+#' as in \code{psych::alpha()}. They add nothing to the variance of the score.
+#' \code{note} names them.
 #'
 #' For two-item scales (the SUS Learnability scale, three TiA subscales) the
 #' Spearman-Brown coefficient \eqn{2r / (1 + r)} is reported as well, which
@@ -1760,9 +1766,22 @@ score_reliability <- function(data, instrument, items = NULL, prefix = NULL,
 # Internal: the reliability coefficients of one block of recoded items.
 .q_reliability_block <- function(block, label, ci = FALSE, ordinal = FALSE, conf_level = 0.95) {
   block <- block[stats::complete.cases(block), , drop = FALSE]
-  k <- ncol(block)
+  n_items <- ncol(block)
   n <- nrow(block)
   notes <- character()
+  # An item without variance has no correlations and adds nothing to the variance of
+  # the score, so the coefficients describe the same score without it.
+  # psych::alpha() leaves it out as well.
+  constant <- n >= 3 & apply(block, 2, function(v) length(unique(v)) == 1L)
+  left_out <- NULL
+  if (n_items > 1 && any(constant)) {
+    left_out <- paste0(
+      "everyone gave the same response to ", .and_list(colnames(block)[constant]),
+      ", which ", if (sum(constant) > 1) "were" else "was", " left out"
+    )
+    block <- block[, !constant, drop = FALSE]
+  }
+  k <- ncol(block)
 
   alpha <- NA_real_
   mic <- NA_real_
@@ -1771,7 +1790,9 @@ score_reliability <- function(data, instrument, items = NULL, prefix = NULL,
   alpha_lo <- alpha_hi <- omega_lo <- omega_hi <- alpha_ord <- omega_ord <- NA_real_
 
   if (k < 2) {
-    notes <- "single item: internal consistency is not defined"
+    notes <- paste0(
+      if (n_items == 1) "single item" else "fewer than two items left", ": internal consistency is not defined"
+    )
   } else if (n < 3) {
     notes <- "fewer than 3 complete responses"
   } else {
@@ -1810,7 +1831,8 @@ score_reliability <- function(data, instrument, items = NULL, prefix = NULL,
       om <- .q_omega_total(block)
       omega <- om$value
       notes <- c(notes, om$note)
-      if (isTRUE(ci) && is.finite(omega)) {
+      # The interval belongs to the maximum likelihood estimate.
+      if (isTRUE(ci) && is.null(om$note)) {
         oc <- .q_omega_ci(block, conf_level)
         omega_lo <- oc$low
         omega_hi <- oc$high
@@ -1820,7 +1842,7 @@ score_reliability <- function(data, instrument, items = NULL, prefix = NULL,
   }
 
   out <- data.frame(
-    subscale = label, n_items = k, n_complete = n,
+    subscale = label, n_items = n_items, n_complete = n,
     alpha = alpha, omega = omega, spearman_brown = sb, mean_item_cor = mic,
     stringsAsFactors = FALSE
   )
@@ -1834,7 +1856,7 @@ score_reliability <- function(data, instrument, items = NULL, prefix = NULL,
     out$alpha_ordinal <- alpha_ord
     out$omega_ordinal <- omega_ord
   }
-  out$note <- paste(notes, collapse = "; ")
+  out$note <- paste(c(left_out, notes), collapse = "; ")
   out
 }
 
@@ -1844,20 +1866,39 @@ score_reliability <- function(data, instrument, items = NULL, prefix = NULL,
 # rescaled to the unit of the items, which gives the estimate that belongs to
 # the interval of .q_omega_ci(). Negative loadings are kept: flipping them, as
 # psych::omega() does by default, would hide a forgotten reversal.
+# Maximum likelihood needs a correlation matrix that can be inverted, so more
+# responses than items. In simulated samples with 14 responses to 16 items, the
+# minimum residuals of psych::fa() came closer to the true omega than alpha did.
 .q_omega_total <- function(block) {
-  res <- tryCatch(
-    {
-      sds <- apply(block, 2, stats::sd)
-      fit <- stats::factanal(factors = 1, covmat = list(cov = stats::cor(block), n.obs = nrow(block)))
-      common <- sum(sds * fit$loadings[, 1])^2
-      common / (common + sum(sds^2 * fit$uniquenesses))
-    },
-    error = function(e) e
-  )
-  if (inherits(res, "error")) {
-    return(list(value = NA_real_, note = paste0("omega not estimated: ", conditionMessage(res))))
+  sds <- apply(block, 2, stats::sd)
+  cors <- stats::cor(block)
+  omega <- function(fit) {
+    common <- sum(sds * fit$loadings[, 1])^2
+    common / (common + sum(sds^2 * fit$uniquenesses))
   }
-  list(value = res, note = NULL)
+  n <- nrow(block)
+  why <- if (n <= ncol(block)) {
+    "maximum likelihood needs more complete responses than items"
+  } else {
+    ml <- tryCatch(
+      omega(stats::factanal(factors = 1, covmat = list(cov = cors, n.obs = n))),
+      error = function(e) NULL
+    )
+    if (!is.null(ml)) {
+      return(list(value = ml, note = NULL))
+    }
+    "maximum likelihood found no solution"
+  }
+  if (!requireNamespace("psych", quietly = TRUE)) {
+    return(list(value = NA_real_, note = paste0("omega not estimated: ", why, ", and the alternative needs the 'psych' package")))
+  }
+  res <- tryCatch(
+    omega(suppressWarnings(suppressMessages(
+      psych::fa(cors, nfactors = 1, rotate = "none", fm = "minres", warnings = FALSE)
+    ))),
+    error = function(e) NA_real_
+  )
+  list(value = res, note = paste0("omega ", if (is.na(res)) "not estimated" else "estimated by minimum residuals", ": ", why))
 }
 
 

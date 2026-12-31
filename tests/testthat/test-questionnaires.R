@@ -1402,8 +1402,7 @@ test_that("an improper one-factor solution gives a note instead of an interval",
 })
 
 test_that("the notes of a two-item scale are all kept", {
-  block <- cbind(c(1, 2, 3, 4), c(3, 3, 3, 3))
-  row <- colleyRstats:::.q_reliability_block(block, "two")
+  row <- colleyRstats:::.q_reliability_block(cbind(a = c(1, 2, 3, 4), b = c(4, 3, 2, 1)), "two")
   expect_identical(row$spearman_brown, NA_real_)
   expect_match(row$note, "spearman_brown is not defined for these responses", fixed = TRUE)
   local_mocked_bindings(.q_alpha_ci = function(...) list(low = NA_real_, high = NA_real_, note = "alpha interval failed"))
@@ -1433,4 +1432,48 @@ test_that("summarize_sickness() accepts any column name and reports unassigned r
     "1 rating has no value in `Participant ID`", fixed = TRUE
   )
   expect_equal(out$n, c(3, 2))
+})
+
+test_that("items without variance are left out of the reliability coefficients", {
+  skip_if_not_installed("psych")
+  set.seed(42)
+  sickness <- rnorm(30)
+  d <- as.data.frame(lapply(1:16, function(i) pmin(3, pmax(0, round(1.5 + sickness + rnorm(30, 0, 0.8))))))
+  names(d) <- paste0("s", 1:16)
+  d$s16 <- 0
+  r <- score_reliability(d, "ssq", prefix = "s")
+  nausea <- r[r$subscale == "Nausea", ]
+  ref <- psych::alpha(d[paste0("s", c(1, 6:9, 15))], warnings = FALSE)$total$raw_alpha
+  expect_equal(nausea$alpha, ref)
+  # The interval did not contain the estimate, because only it left the item out.
+  expect_true(nausea$alpha_ci_low < ref && ref < nausea$alpha_ci_high)
+  expect_true(nausea$omega > 0.9)
+  expect_identical(nausea$n_items, 7L)
+  expect_identical(nausea$note, "everyone gave the same response to s16, which was left out")
+  expect_identical(r$note[r$subscale == "Oculomotor"], "")
+
+  d[1:15] <- 1
+  r <- score_reliability(d, "ssq", prefix = "s")
+  expect_true(all(is.na(c(r$alpha, r$omega))))
+  expect_match(r$note, "s16, which were left out; fewer than two items left: internal consistency is not defined", all = FALSE)
+})
+
+test_that("omega is estimated with fewer responses than items", {
+  skip_if_not_installed("psych")
+  set.seed(42)
+  sickness <- rnorm(14)
+  d <- as.data.frame(lapply(1:16, function(i) pmin(3, pmax(0, round(1.5 + sickness + rnorm(14, 0, 0.8))))))
+  names(d) <- paste0("s", 1:16)
+  total <- function(d) score_reliability(d, "ssq", prefix = "s")[4, ]
+  few <- total(d)
+  fa <- suppressWarnings(psych::fa(stats::cor(d), nfactors = 1, rotate = "none", fm = "minres", warnings = FALSE))
+  s <- vapply(d, stats::sd, numeric(1))
+  common <- sum(s * fa$loadings[, 1])^2
+  expect_equal(few$omega, common / (common + sum(s^2 * fa$uniquenesses)))
+  expect_true(is.na(few$omega_ci_low))
+  expect_match(few$note, "omega estimated by minimum residuals: maximum likelihood needs more complete responses", fixed = TRUE)
+  # Two items with the same responses: the correlation matrix has no inverse.
+  many <- as.data.frame(lapply(d, function(v) c(v, rev(v), pmin(v + 1, 3))))
+  many$s2 <- many$s1
+  expect_match(total(many)$note, "omega estimated by minimum residuals: maximum likelihood found no solution", fixed = TRUE)
 })

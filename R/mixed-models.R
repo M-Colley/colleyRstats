@@ -370,6 +370,7 @@ classify_outcome <- function(y, ordinal_max_levels = 11L) {
 # as a linear trend. Ratings and binary outcomes become factors when the model needs them.
 # ARTool::art() needs factors, and so does ordinal::clmm() for a term like (1 | id:a).
 # nparLD::nparLD() needs participants with all conditions, and factors without unused levels.
+# afex::aov_car() confuses some names of levels, see .afex_levels().
 # The calls for a clustered nominal outcome do all this themselves.
 .raw_data_call <- function(call, data, rec) {
   if (grepl("^(dplyr|withr)::", call)) {
@@ -385,22 +386,27 @@ classify_outcome <- function(y, ordinal_max_levels = 11L) {
     x <- data[[v]][rows]
     if (is.factor(x)) nlevels(x) > nlevels(droplevels(x)) else only_factors || is.numeric(x)
   }, c(names(which(rec$categorical)), if (only_factors) rec$cluster))
-  to_factor <- c(
-    if (identical(rec$outcome_type, "ordinal") && is.numeric(y)) stats::setNames("ordered", rec$outcome),
+  convert <- c(
+    if (identical(rec$outcome_type, "ordinal") && is.numeric(y)) stats::setNames("ordered(%s)", rec$outcome),
     if (identical(rec$outcome_type, "binary") && !is.factor(y) && !is.logical(y) &&
-      !(is.numeric(y) && all(y %in% c(0, 1, NA)))) stats::setNames("factor", rec$outcome),
-    vapply(factors, function(v) "factor", "")
+      !(is.numeric(y) && all(y %in% c(0, 1, NA)))) stats::setNames("factor(%s)", rec$outcome),
+    vapply(factors, function(v) "factor(%s)", "")
   )
-  columns <- .bt(names(to_factor))
+  if (startsWith(call, "afex::aov_car(") && isTRUE(rec$rm_design$ambiguous)) {
+    others <- c(rec$cluster, rec$rm_design$between)
+    new <- lapply(.afex_levels(data[rows, , drop = FALSE], rec$rm_design$within, others), names)
+    convert[names(new)] <- paste0("factor(%s, labels = ", vapply(new, deparse1, ""), ")")
+  }
+  columns <- .bt(names(convert))
   n <- if (startsWith(call, "nparLD::nparLD(")) table(data[[rec$cluster]][rows])
   whole <- if (length(unique(n)) > 1L) {
     paste0("dplyr::filter(dplyr::n() == ", max(n), ", .by = ", .bt(rec$cluster), ")")
   }
   steps <- paste(c(
-    if (length(c(to_factor, whole)) > 0L) "dplyr::ungroup(your_data)" else "your_data",
+    if (length(c(convert, whole)) > 0L) "dplyr::ungroup(your_data)" else "your_data",
     if (!all(rows)) paste0("tidyr::drop_na(", paste(.bt(used), collapse = ", "), ")"),
     whole,
-    if (length(to_factor) > 0L) paste0("dplyr::mutate(", paste0(columns, " = ", to_factor, "(", columns, ")", collapse = ", "), ")")
+    if (length(convert) > 0L) paste0("dplyr::mutate(", paste(columns, "=", sprintf(convert, columns), collapse = ", "), ")")
   ), collapse = " |> ")
   paste0(gsub("your_data", steps, call, fixed = TRUE), if (labels) "  # outcome must be an ordered factor")
 }
@@ -582,12 +588,13 @@ classify_outcome <- function(y, ordinal_max_levels = 11L) {
 # `few`: the highest-order within term has more df than its error matrix has rank, so that
 # 'afex' leaves out its Greenhouse-Geisser correction (see .gg_table()).
 # `clash`: the variables with the name of a level, which 'afex' confuses (see .afex_levels()).
+# `ambiguous`: there are such variables, or two conditions get the same name in 'afex'.
 # `needs_strata`: a within factor has more than two levels (sphericity) or
 # there are several within factors (a random intercept would pool their error
 # strata). `within`/`between`: the predictor names of each kind.
 .rm_design <- function(data, predictors, categorical, cluster, dsg) {
   out <- list(complete = FALSE, needs_strata = FALSE, few = FALSE, clash = character(0),
-              within = character(0), between = character(0))
+              ambiguous = FALSE, within = character(0), between = character(0))
   if (is.null(cluster) || !isTRUE(dsg$clustered) || length(predictors) == 0L ||
       !all(vapply(predictors, function(p) isTRUE(categorical[[p]]), logical(1)))) {
     return(out)
@@ -615,6 +622,7 @@ classify_outcome <- function(y, ordinal_max_levels = 11L) {
   if (out$complete) {
     lev <- lapply(data[w], function(x) make.names(levels(droplevels(as.factor(x))), unique = TRUE))
     out$clash <- .afex_clash(lev, c(cluster, b))
+    out$ambiguous <- length(out$clash) > 0L || anyDuplicated(.afex_columns(lev)) > 0L
   }
   out$few <- out$complete && prod(n_lev - 1L) > nrow(tab) - if (length(b)) nrow(unique(ids[b])) else 1L
   out$within <- w
@@ -1504,8 +1512,8 @@ recommend_test <- function(data, outcome, predictors = NULL, cluster = NULL,
     },
     if (length(ctx$rm_clash) > 0L) {
       paste0(
-        "; rename ", .and_list(ctx$rm_clash), " before you run this call, because 'afex' gives wrong results when a ",
-        "level has the name of another variable (`fit_recommended()` handles this)"
+        "; the call renames the levels, because 'afex' gives wrong results when a level has the name of ",
+        "another variable (", .and_list(ctx$rm_clash), ")"
       )
     }
   )

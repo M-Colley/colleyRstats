@@ -412,8 +412,12 @@ test_that("non-syntactic column names produce a parseable fit_call", {
     `tlx-mental` = rnorm(60), check.names = FALSE
   )
   r <- recommend_test(sc, "tlx-mental", "Condition ID", cluster = "id")
+  # afex::aov_car() stops at such names, so its call renames the columns.
+  expect_match(r$fit_call, "tlx_mental_ ~ Condition_ID_", fixed = TRUE)
+  expect_match(r$fit_call, "dplyr::rename(your_data, tlx_mental_ = `tlx-mental`, Condition_ID_ = `Condition ID`)", fixed = TRUE)
+  expect_no_error(str2lang(r$fit_call))
+  r <- recommend_test(sc, "tlx-mental", "Condition ID")
   expect_match(r$fit_call, "`tlx-mental` ~ `Condition ID`", fixed = TRUE)
-  expect_no_error(str2lang(sub("  #.*$", "", r$fit_call)))
 })
 
 test_that("repeated trials per participant and condition earn random slopes", {

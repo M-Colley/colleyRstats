@@ -820,6 +820,24 @@
     }
     x <- gsub(new, old, x, fixed = TRUE)
   }
+  if (identical(style, "code")) .rename_in_call(x, map) else x
+}
+
+
+# Internal: these functions stop at a name such as `P ID`. Their printed calls in `x` get
+# the names of `map`, from .safe_names(), and rename the columns.
+.rename_in_call <- function(x, map) {
+  map <- map[make.names(names(map)) != names(map)]
+  i <- grepl("(afex::aov_car|ARTool::art|glmmTMB::glmmTMB|nparLD::nparLD)\\(.*your_data", x)
+  if (length(map) == 0L || !any(i)) {
+    return(x)
+  }
+  for (old in names(map)) {
+    x[i] <- gsub(.bt(old), map[[old]], x[i], fixed = TRUE)
+    x[i] <- gsub(paste0("\"", old, "\""), paste0("\"", map[[old]], "\""), x[i], fixed = TRUE)
+  }
+  columns <- paste(map, "=", .bt(names(map)), collapse = ", ")
+  x[i] <- sub("your_data", paste0("dplyr::rename(your_data, ", columns, ")"), x[i], fixed = TRUE)
   x
 }
 
@@ -2933,7 +2951,8 @@
 #'   outcome; an empty vector with the attribute \code{why} if the standard errors
 #'   are not valid for another reason; otherwise \code{NULL}),
 #'   \code{anova} (the omnibus table: term, df1, df2,
-#'   statistic, stat_name, p, method), \code{emmeans} (a named list of the estimated
+#'   statistic, stat_name, p, method; \code{NULL} for \pkg{nparLD}, whose tests are in
+#'   \code{model} and \code{text}), \code{emmeans} (a named list of the estimated
 #'   marginal means grids) and \code{contrasts} (a data frame with one row per
 #'   comparison: \code{term}, \code{by}, \code{contrast}, \code{level1} and
 #'   \code{level2} (the two levels compared, named as in the data),

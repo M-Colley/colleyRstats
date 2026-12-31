@@ -369,6 +369,7 @@ classify_outcome <- function(y, ordinal_max_levels = 11L) {
 # them. Conditions that are coded as numbers become factors, because a model would take them
 # as a linear trend. Ratings and binary outcomes become factors when the model needs them.
 # ARTool::art() needs factors, and so does ordinal::clmm() for a term like (1 | id:a).
+# nparLD::nparLD() needs participants with all conditions.
 # The calls for a clustered nominal outcome do all this themselves.
 .raw_data_call <- function(call, data, rec) {
   if (grepl("^(dplyr|withr)::", call)) {
@@ -391,9 +392,14 @@ classify_outcome <- function(y, ordinal_max_levels = 11L) {
   )
   columns <- .bt(names(to_factor))
   used <- c(rec$outcome, rec$predictors, rec$cluster)
+  n <- if (startsWith(call, "nparLD::nparLD(")) table(data[[rec$cluster]][stats::complete.cases(data[used])])
+  complete <- if (length(unique(n)) > 1L) {
+    paste0("dplyr::filter(dplyr::n() == ", max(n), ", .by = ", .bt(rec$cluster), ")")
+  }
   rows <- paste(c(
-    if (length(to_factor) > 0L) "dplyr::ungroup(your_data)" else "your_data",
+    if (length(c(to_factor, complete)) > 0L) "dplyr::ungroup(your_data)" else "your_data",
     if (anyNA(data[used])) paste0("tidyr::drop_na(", paste(.bt(used), collapse = ", "), ")"),
+    complete,
     if (length(to_factor) > 0L) paste0("dplyr::mutate(", paste0(columns, " = ", to_factor, "(", columns, ")", collapse = ", "), ")")
   ), collapse = " |> ")
   paste0(gsub("your_data", rows, call, fixed = TRUE), if (labels) "  # outcome must be an ordered factor")
@@ -1232,7 +1238,10 @@ recommend_test <- function(data, outcome, predictors = NULL, cluster = NULL,
     alternatives = rec$alternatives,
     rationale = rec$rationale
   )
-  out$fit_call <- .raw_data_call(out$fit_call, data, out)
+  out$fit_call <- .rename_in_call(
+    .raw_data_call(out$fit_call, data, out),
+    .safe_names(data, c(outcome, predictors, cluster))
+  )
   out$methods_text <- .recommendation_methods_text(out)
   out$methods_tex <- .methods_tex(out$methods_text)
   class(out) <- "colley_recommendation"

@@ -193,7 +193,8 @@ conditions with only one outcome value or without a category of a nominal
 outcome; an empty vector with the attribute \code{why} if the standard errors
 are not valid for another reason; otherwise \code{NULL}),
 \code{anova} (the omnibus table: term, df1, df2,
-statistic, stat_name, p, method), \code{emmeans} (a named list of the estimated
+statistic, stat_name, p, method; \code{NULL} for \pkg{nparLD}, whose tests are in
+\code{model} and \code{text}), \code{emmeans} (a named list of the estimated
 marginal means grids) and \code{contrasts} (a data frame with one row per
 comparison: \code{term}, \code{by}, \code{contrast}, \code{level1} and
 \code{level2} (the two levels compared, named as in the data),

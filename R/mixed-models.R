@@ -367,8 +367,8 @@ classify_outcome <- function(y, ordinal_max_levels = 11L) {
 # Internal: a printed call that gives the reported result with the raw `data`. `rec` is the
 # recommendation. Rows with a missing value are removed first, because scale() would include
 # them. Conditions that are coded as numbers become factors, because a model would take them
-# as a linear trend. Ratings and binary outcomes become factors when the model needs them, and
-# so do the variables in a term like (1 | id:a) of ordinal::clmm().
+# as a linear trend. Ratings and binary outcomes become factors when the model needs them.
+# ARTool::art() needs factors, and so does ordinal::clmm() for a term like (1 | id:a).
 # The calls for a clustered nominal outcome do all this themselves.
 .raw_data_call <- function(call, data, rec) {
   if (grepl("^(dplyr|withr)::", call)) {
@@ -377,10 +377,11 @@ classify_outcome <- function(y, ordinal_max_levels = 11L) {
   y <- data[[rec$outcome]]
   labels <- identical(rec$outcome_type, "ordinal") && !is.ordered(y) && !is.numeric(y)
   conditions <- names(which(rec$categorical))
-  crossed <- startsWith(call, "ordinal::clmm(") && grepl(":", rec$random$term, fixed = TRUE)
+  only_factors <- startsWith(call, "ARTool::art(") ||
+    startsWith(call, "ordinal::clmm(") && grepl(":", rec$random$term, fixed = TRUE)
   factors <- Filter(
-    function(v) if (crossed) !is.factor(data[[v]]) else is.numeric(data[[v]]),
-    c(conditions, if (crossed) rec$cluster)
+    function(v) if (only_factors) !is.factor(data[[v]]) else is.numeric(data[[v]]),
+    c(conditions, if (only_factors) rec$cluster)
   )
   to_factor <- c(
     if (identical(rec$outcome_type, "ordinal") && is.numeric(y)) stats::setNames("ordered", rec$outcome),

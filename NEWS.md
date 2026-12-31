@@ -328,6 +328,11 @@ corrections under "Wrong or missing results" apply to every setting.
   F(2, 267) = 2.85, p = .059 instead of F(2, 267) = 36.04, p < .001 in an example with the
   values 2 and 4. Contrasts belonged to the midpoint of the two values instead of their
   mean. **Re-run models with an interaction of a condition and such a predictor.**
+- `reportGLMM()` and `reportCLMM()` missed curved effects of a numeric predictor. The
+  omnibus test of `poly(x, 2)`, `x + I(x^2)` or a spline compared only two values of `x`,
+  one SD below and one SD above the mean. A U-shaped effect had p = .568 instead of
+  p < .001 in an example. The test covers all coefficients of the predictor now.
+  **Re-run reports of models with such terms.**
 - `reportGLMM()` tested `glm()` models with an estimated dispersion, such as Gamma, inverse
   Gaussian and quasi families, with the normal and chi-square distributions, although the
   sentences showed t with its degrees of freedom. In a quasi-binomial example with 30

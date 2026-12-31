@@ -2019,7 +2019,8 @@ print.colley_recommendation <- function(x, ...) {
 # factor effects are then averaged to the mean, and the covariate's own slope
 # and its interactions are still tested. For a term linear in the covariate, the
 # spacing of the two points does not change the test, but points that are close
-# together in the unit of the data cause rounding errors.
+# together in the unit of the data cause rounding errors. A curved effect needs more
+# points, see .covariate_points().
 #
 # `response` names the outcome of a .nominal_mixed(). It is a factor there, and its
 # interaction with a term is the test of this term. With `lrt`, the same hypotheses are
@@ -2063,7 +2064,7 @@ print.colley_recommendation <- function(x, ...) {
     args$df <- stats::df.residual(model)
     if (!isTRUE(info$gaussian)) method <- "Wald F"
   }
-  if (length(covariates) > 0L) args$cov.reduce <- function(x) mean(x) + c(-1, 1) * stats::sd(x)
+  if (length(covariates) > 0L) args$cov.reduce <- .covariate_points(model, names(covariates))
   args <- c(args, unit)
   jt <- tryCatch(
     withCallingHandlers(
@@ -2141,6 +2142,33 @@ print.colley_recommendation <- function(x, ...) {
   }
   lv <- rg@levels
   lv[vapply(lv, function(v) is.numeric(v) && length(v) == 1L, logical(1))]
+}
+
+
+# Internal: the values at which the omnibus tests compare each covariate, as functions of
+# the covariate for emmeans. Two values are enough for a linear effect. poly(x, 2),
+# x + I(x^2) or a spline need one value more than columns, or a U-shaped effect has no
+# test. emmeans can get the rank wrong with more values than that. They get quantiles of
+# the data. So a factor effect is averaged over the distribution of the covariate, and a
+# transformation such as log(x) gets no values that it cannot take.
+.covariate_points <- function(model, covariates) {
+  mf <- .model_frame(model)
+  used <- rownames(attr(.fixed_terms(model), "factors"))
+  lapply(stats::setNames(nm = covariates), function(x) {
+    forms <- gsub("^`|`$", "", Filter(function(v) x %in% all.vars(str2lang(v)), used))
+    if (length(forms) == 1L && (forms == x || startsWith(forms, "scale("))) {
+      return(function(v) mean(v) + c(-1, 1) * stats::sd(v))
+    }
+    n <- 1 + sum(vapply(forms, function(v) NCOL(mf[[v]]), numeric(1)))
+    function(v) {
+      points <- unique(stats::quantile(v, (seq_len(n) - 0.5) / n, type = 1, names = FALSE))
+      if (length(points) == n) {
+        return(points)
+      }
+      all <- sort(unique(v))
+      all[unique(round(seq(1, length(all), length.out = n)))]
+    }
+  })
 }
 
 
@@ -2685,7 +2713,9 @@ print.colley_recommendation <- function(x, ...) {
 #' models, \pkg{lmerTest}'s Type III \eqn{F}-tests with Satterthwaite's degrees
 #' of freedom; for all other models, \code{emmeans::joint_tests()} (Type III
 #' Wald \eqn{F} for \code{lm}, Wald \eqn{\chi^2} otherwise). Both are
-#' independent of the contrast coding. The coefficient sentences that follow
+#' independent of the contrast coding. A numeric predictor with a curved effect
+#' (\code{poly(x, 2)}, \code{x + I(x^2)}, a spline) has one test for all of its
+#' coefficients. The coefficient sentences that follow
 #' are labelled as what they are, e.g. "the contrast a2 vs. a1 of a (at b =
 #' b1)", "the slope of age (at cond = A)". Wald tests are not valid when a condition
 #' of a model for a binary, count or ordinal outcome has only the lowest or only the

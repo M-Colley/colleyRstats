@@ -88,7 +88,9 @@ omnibus tests answer the questions a results section asks: for linear mixed
 models, \pkg{lmerTest}'s Type III \eqn{F}-tests with Satterthwaite's degrees
 of freedom; for all other models, \code{emmeans::joint_tests()} (Type III
 Wald \eqn{F} for \code{lm}, Wald \eqn{\chi^2} otherwise). Both are
-independent of the contrast coding. The coefficient sentences that follow
+independent of the contrast coding. A numeric predictor with a curved effect
+(\code{poly(x, 2)}, \code{x + I(x^2)}, a spline) has one test for all of its
+coefficients. The coefficient sentences that follow
 are labelled as what they are, e.g. "the contrast a2 vs. a1 of a (at b =
 b1)", "the slope of age (at cond = A)". Wald tests are not valid when a condition
 of a model for a binary, count or ordinal outcome has only the lowest or only the

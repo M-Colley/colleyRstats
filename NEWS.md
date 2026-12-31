@@ -214,7 +214,8 @@ corrections under "Wrong or missing results" apply to every setting.
   numeric predictor such as `log(x)` or `cost $`, the main effect of the condition
   was tested where this predictor is zero (p = .481 instead of p < .001 in an
   example), and other tests were missing. With a cluster such as `P ID`, models of
-  counts had an R squared and an ICC of 1.00. The model is now fitted on syntactic
+  counts had an R squared and an ICC of 1.00. A predictor named `pi` had no tests,
+  because 'emmeans' reads it as the number. The model is now fitted on syntactic
   names, which `$model` shows. All other results have the names of the data.
   **Re-run analyses with such names.**
   `reportGLMM()` says so when it has to leave out a test or R squared for this

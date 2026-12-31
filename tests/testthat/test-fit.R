@@ -484,11 +484,11 @@ test_that("the results do not depend on the names of the columns", {
 })
 
 
-test_that("a factor with the name `scale` keeps its tests", {
+test_that("a factor with the name `scale` or `pi` keeps its tests", {
   skip_if_not_installed("lmerTest")
   skip_if_not_installed("emmeans")
   # Numeric predictors enter the model as `scale(x)`, and emmeans took the function for
-  # the factor.
+  # the factor. It reads `pi` as the number.
   set.seed(5)
   d <- expand.grid(id = paste0("p", 1:12), ui = c("a1", "a2"), trial = 1:3)
   d$time <- stats::runif(nrow(d), 1, 9)
@@ -499,11 +499,13 @@ test_that("a factor with the name `scale` keeps its tests", {
   }
   quiet_fit <- function(...) suppressWarnings(suppressMessages(fit_recommended(..., verbose = FALSE)))
   a <- run("ui")
-  b <- run("scale")
-  expect_identical(b$anova$term, c("scale", "time", "scale:time"))
-  expect_equal(b$anova[-1], a$anova[-1], tolerance = 1e-6)
-  expect_equal(b$contrasts$p.value, a$contrasts$p.value, tolerance = 1e-6)
-  expect_named(as.data.frame(b$emmeans[[1]])[1], "scale")
+  for (name in c("scale", "pi")) {
+    b <- run(name)
+    expect_identical(b$anova$term, c(name, "time", paste0(name, ":time")))
+    expect_equal(b$anova[-1], a$anova[-1], tolerance = 1e-6)
+    expect_equal(b$contrasts$p.value, a$contrasts$p.value, tolerance = 1e-6)
+    expect_named(as.data.frame(b$emmeans[[1]])[1], name)
+  }
 })
 
 

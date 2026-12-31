@@ -58,6 +58,7 @@ test_that("a condition without events gets likelihood-ratio tests", {
 
 
 test_that("the texts say when a binary outcome has few events", {
+  skip_if_not_installed("emmeans")
   # 0 and 4 successes in 15 trials: the likelihood-ratio test gives p = .013, and Fisher's
   # exact test p = .10.
   d <- data.frame(ui = rep(c("a", "b"), each = 15), hit = rep(c(0, 1, 0), c(15, 4, 11)))

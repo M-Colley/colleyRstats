@@ -387,12 +387,13 @@
 
 
 # Internal: fit a mixed model with a stepwise random-effects reduction instead of
-# the all-or-nothing candidate list. The full structure is fitted first. When it is singular or does not converge, uncorrelated components
-# replace it, and components that are practically zero are removed one at a time,
-# the smallest first. A component with a positive variance stays: without it, the
-# test of its fixed effect has too small an error term. The random intercept of the
-# cluster is never removed. Returns what .fit_mixed() returns plus `steps` (one row
-# per structure), the terms kept (`slopes`) and the call string of the final model.
+# the all-or-nothing candidate list. The full structure is fitted first. When it is
+# singular or does not converge, uncorrelated components replace it, and components
+# that are practically zero are removed one at a time, the smallest first. A component
+# with a positive variance stays: without it, the test of its fixed effect has too
+# small an error term. The random intercept of the cluster is never removed. Returns
+# what .fit_mixed() returns plus `steps` (one row per structure), the terms kept
+# (`slopes`) and the call string of the final model.
 #
 # A convergence warning can be a false alarm, and a singular fit with correlated
 # slopes can be a local optimum. The optimizers in `controls` then compete with the
@@ -752,11 +753,12 @@
 # Internal: syntactic names for the columns whose names the model packages cannot
 # handle, as c(`Time (s)` = "Time_s_"); empty when there are none. emmeans reads
 # `Time (s)` as a function call and insight splits `P ID` at the space, so that a
-# test or a variance was wrong or missing. A new name ends with "_" and does not
-# occur in the data, so that .restore_names() can find it in any text.
+# test or a variance was wrong or missing. It also takes the function in `scale(x)`
+# for a column with this name. A new name ends with "_" and does not occur in the
+# data, so that .restore_names() can find it in any text.
 .safe_names <- function(data, vars) {
   vars <- unique(vars)
-  need <- vars[make.names(vars) != vars | vars %in% .reserved_names]
+  need <- vars[make.names(vars) != vars | vars %in% c(.reserved_names, "scale")]
   taken <- c(names(data), unlist(lapply(data[vars], function(v) if (!is.numeric(v)) unique(as.character(v)))))
   map <- character(0)
   for (v in need) {

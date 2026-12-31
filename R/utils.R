@@ -1082,7 +1082,7 @@ check_homogeneity_by_group <- function(data, x, y) {
   # grouped tibble, and only the first of those results would be read below.
   # The grouping column becomes a factor, because car::leveneTest() refuses a
   # numeric one ("not appropriate with quantitative explanatory variables").
-  d <- as.data.frame(data)[, c(x, y), drop = FALSE]
+  d <- .plain_numbers(as.data.frame(data)[, c(x, y), drop = FALSE], y)
   d[[x]] <- if (is.factor(d[[x]])) droplevels(d[[x]]) else factor(d[[x]])
 
   # reformulate() + backticks, not paste(): "Mental Demand ~ cond" does not parse

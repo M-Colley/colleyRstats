@@ -1079,4 +1079,10 @@ test_that("time differences are analysed as numbers in their unit", {
   expect_equal(test(p), test(suppressMessages(plot(d))))
   dated <- transform(d, time = as.Date("2026-01-01") + round(time))
   expect_error(plot(dated), "must be numeric. It has the class 'Date'", fixed = TRUE)
+  skip_if_not_installed("rstatix")
+  homogeneity <- function(data) suppressMessages(check_homogeneity_by_group(data, "ui", "time"))
+  expect_equal(homogeneity(timed), homogeneity(d))
+  # scale() returns a matrix, which stopped with "non-conformable arrays".
+  d$time <- scale(d$time)
+  expect_equal(homogeneity(d), homogeneity(timed))
 })

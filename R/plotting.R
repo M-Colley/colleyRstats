@@ -60,9 +60,10 @@
 }
 
 
-# Internal: `data` with time differences and `I()` columns as plain numbers.
-# `is.numeric()` is FALSE for a time difference, and 'datawizard', which 'ggstatsplot'
-# uses, stops with both. `dates = TRUE` converts dates and times as well. They count from
+# Internal: `data` with time differences, `I()` columns and the result of `scale()` as
+# plain numbers. `is.numeric()` is FALSE for a time difference, 'datawizard', which
+# 'ggstatsplot' uses, stops with the first two, and 'rstatix' stops with a matrix of one
+# column. `dates = TRUE` converts dates and times as well. They count from
 # the first one, because 'emmeans' loses precision when a predictor is far from zero.
 .plain_numbers <- function(data, vars, dates = FALSE, verbose = TRUE) {
   for (v in vars) {
@@ -74,7 +75,7 @@
       start <- suppressWarnings(min(x, na.rm = TRUE))
       unit <- if (inherits(x, "Date")) "days" else "seconds"
       note <- paste0("`", v, "` is used as the number of ", unit, " since ", format(start), ".")
-    } else if (inherits(x, "AsIs") && is.numeric(x)) {
+    } else if (is.numeric(x) && (inherits(x, "AsIs") || identical(ncol(x), 1L))) {
       note <- NULL
     } else {
       next

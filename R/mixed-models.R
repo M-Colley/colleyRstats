@@ -2465,6 +2465,17 @@ print.colley_recommendation <- function(x, ...) {
   separation <- .separation(model, info)
   if (!is.null(separation) && nrow(eff) > 0L) eff <- .lrt_coefficients(eff, model, exponentiate, conf_level)
 
+  dropped <- .dropped_coefs(model)
+  if (length(dropped)) {
+    warning(
+      "The effects in this model cannot be separated: ", .and_list(paste0("`", dropped, "`")),
+      if (length(dropped) > 1L) " follow" else " follows", " from the other columns of the model matrix and ",
+      if (length(dropped) > 1L) "have" else "has", " no coefficient. Tests can be missing or cover only a part ",
+      "of an effect. Leave out a predictor or an interaction.",
+      call. = FALSE
+    )
+  }
+
   omni <- if (is.data.frame(omnibus)) omnibus
   if (isTRUE(omnibus)) {
     omni <- tryCatch(.omnibus_table(model, info), error = function(e) {

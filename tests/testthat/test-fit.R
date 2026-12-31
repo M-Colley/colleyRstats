@@ -2106,3 +2106,26 @@ test_that("ART-C simple effects of an Error() strata fit use the random-intercep
   expect_true(any(grepl(" | ", f3$contrasts$term, fixed = TRUE)))
   expect_false(any(grepl("could not be computed", f3$warnings)))
 })
+
+test_that("predictors whose effects cannot be separated are named", {
+  # The fitting functions dropped one of them, so its test was missing without a word.
+  set.seed(12)
+  d <- expand.grid(rep = 1:2, ui = factor(c("a", "b", "c")), id = factor(1:12))
+  d$age <- round(stats::rnorm(12, 28, 5))[d$id]
+  d$`birth year` <- 2024 - d$age
+  d$code <- as.integer(d$ui)^2
+  d$dose <- ifelse(d$ui == "a", 0, seq_len(nrow(d)) %% 9)
+  d$y <- stats::rnorm(12, 0, 0.5)[d$id] + stats::rnorm(nrow(d))
+  d$hit <- stats::rbinom(nrow(d), 1, 0.5)
+  fit <- function(predictors, ..., outcome = "y") {
+    fit_recommended(d, outcome, predictors, ..., factors = "ui", random_slopes = character(0), verbose = FALSE)
+  }
+  pair <- "The effects of `age` and `birth year` cannot be separated"
+  expect_error(fit(c("ui", "age", "birth year"), cluster = "id", interaction = FALSE), pair, fixed = TRUE)
+  expect_error(fit(c("ui", "age", "birth year"), interaction = FALSE), pair, fixed = TRUE)
+  expect_error(fit(c("ui", "age", "birth year"), cluster = "id", interaction = FALSE, outcome = "hit"), pair, fixed = TRUE)
+  expect_error(fit(c("ui", "code"), interaction = FALSE), "Leave one of them out of `predictors`", fixed = TRUE)
+  # The dose does not vary in one condition, so only the interaction cannot be estimated.
+  expect_error(fit(c("ui", "dose")), "`ui`, `dose`, and `ui:dose` cannot be separated.*Use `interaction = FALSE`")
+  expect_identical(fit(c("ui", "dose"), interaction = FALSE)$anova$term, c("ui", "dose"))
+})

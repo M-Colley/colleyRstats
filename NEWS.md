@@ -228,6 +228,11 @@ corrections under "Wrong or missing results" apply to every setting.
   single value or infinite values, and they name the column. A constant numeric
   predictor used to disappear from the model without a word. A constant outcome could
   give p = 1.
+- `fit_recommended()` stops when the effects of the predictors cannot be separated, such
+  as age and year of birth, or a condition and its numeric code. The message names them.
+  The model used to drop one of them without a word, and a condition with three levels
+  could be tested with one degree of freedom. `reportGLMM()` and `reportCLMM()` give a
+  warning for such models.
 - `recommend_test()` and `fit_recommended()` stop when an outcome has the same value in
   all rows of each participant, e.g. a questionnaire score that is repeated in every
   trial. The message says to keep one row per participant. `fit_recommended()` also

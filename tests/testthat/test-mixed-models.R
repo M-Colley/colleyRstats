@@ -886,3 +886,22 @@ test_that("a numeric predictor with two values is not a factor", {
   ))))
   expect_equal(fit$contrasts$estimate, at_mean$estimate, tolerance = 1e-6)
 })
+
+test_that("the reporters warn about effects that the model dropped", {
+  # `ui` has three levels. Next to `code`, its test covers only one of two degrees of freedom.
+  skip_if_not_installed("lmerTest")
+  skip_if_not_installed("emmeans")
+  skip_if_not_installed("parameters")
+  skip_if_not_installed("ordinal")
+  set.seed(12)
+  d <- expand.grid(rep = 1:2, ui = factor(c("a", "b", "c")), id = factor(1:12))
+  d$code <- as.integer(d$ui)^2
+  d$y <- stats::rnorm(12, 0, 0.5)[d$id] + stats::rnorm(nrow(d))
+  d$rating <- cut(d$y, c(-Inf, -0.5, 0.5, Inf), ordered_result = TRUE)
+  report <- function(model, fun = reportGLMM) invisible(utils::capture.output(suppressMessages(fun(model, dv = "y"))))
+  dropped <- "`code` follows from the other columns of the model matrix and has no coefficient"
+  expect_warning(report(stats::lm(y ~ ui + code, d)), dropped, fixed = TRUE)
+  expect_warning(report(suppressMessages(lmerTest::lmer(y ~ ui + code + (1 | id), d))), dropped, fixed = TRUE)
+  expect_warning(report(suppressMessages(ordinal::clmm(rating ~ ui + code + (1 | id), d)), reportCLMM), dropped, fixed = TRUE)
+  expect_no_warning(report(stats::lm(y ~ ui, d)))
+})

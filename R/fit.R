@@ -1089,17 +1089,53 @@
 }
 
 
-# Internal: a model of a continuous outcome needs error variance. Without it, its
-# tests divide by zero: 'lmerTest' gave p = 1 for two conditions in which every
-# participant had the values 0 and 1.
-.check_error_variance <- function(rec, data, interaction) {
-  if (!identical(rec$family, "gaussian") || length(rec$predictors) == 0L) {
+# Internal: the checks of the fixed effects before a model is fitted.
+.check_fixed_effects <- function(rec, data, interaction) {
+  if (length(rec$predictors) == 0L) {
     return(invisible())
   }
   numeric <- rec$predictors[vapply(data[rec$predictors], is.numeric, logical(1))]
-  X <- stats::model.matrix(
-    .fit_formula(rec$outcome, rec$predictors, NULL, interaction = interaction, scaled = numeric), data
+  fml <- .fit_formula(rec$outcome, rec$predictors, NULL, interaction = interaction, scaled = numeric)
+  # Unused levels and stored contrasts have no influence on the fitted models.
+  X <- stats::model.matrix(fml, droplevels(data))
+  .check_rank(X, stats::terms(fml))
+  if (identical(rec$family, "gaussian")) .check_error_variance(rec, data, X)
+}
+
+
+# Internal: each effect needs its own information. When a column of the model matrix
+# `X` follows from other columns (`age` and `birth_year`, a condition and its numeric
+# code), the fitting functions drop it, and a term loses its test or a part of it.
+.check_rank <- function(X, model_terms) {
+  q <- qr(X)
+  if (q$rank == ncol(X)) {
+    return(invisible())
+  }
+  kept <- q$pivot[seq_len(q$rank)]
+  extra <- q$pivot[-seq_len(q$rank)]
+  size <- sqrt(colSums(X^2))
+  share <- abs(as.matrix(qr.coef(q, X[, extra, drop = FALSE]))[kept, , drop = FALSE]) * size[kept]
+  used <- c(extra, kept[rowSums(share > 1e-6 * rep(size[extra], each = length(kept))) > 0])
+  term <- attr(X, "assign")
+  terms <- .unscaled_terms(attr(model_terms, "term.labels"))[sort(setdiff(term[used], 0L))]
+  main <- X[, c(0L, attr(model_terms, "order"))[term + 1L] < 2L, drop = FALSE]
+  stop(
+    "The effects of ", .and_list(paste0("`", terms, "`")), " cannot be separated, because one of them ",
+    "follows from the other", if (length(terms) > 2L) "s", " in these data. ",
+    if (ncol(main) < ncol(X) && qr(main)$rank == ncol(main)) {
+      "Use `interaction = FALSE`, or leave one of these variables out of `predictors`."
+    } else {
+      "Leave one of them out of `predictors`."
+    },
+    call. = FALSE
   )
+}
+
+
+# Internal: a model of a continuous outcome needs error variance. Without it, its
+# tests divide by zero: 'lmerTest' gave p = 1 for two conditions in which every
+# participant had the values 0 and 1. `X` is the matrix of the fixed effects.
+.check_error_variance <- function(rec, data, X) {
   y <- data[[rec$outcome]] - mean(data[[rec$outcome]])
   size <- max(abs(y))
   sources <- paste0("`", rec$predictors, "`")
@@ -2712,7 +2748,7 @@ fit_recommended <- function(data, outcome, predictors = NULL, cluster = NULL,
   if (isTRUE(interaction)) {
     .check_cells(data, names(which(rec$categorical)), rank_based = grepl("rank-based", rec$family, fixed = TRUE))
   }
-  .check_error_variance(rec, data, interaction)
+  .check_fixed_effects(rec, data, interaction)
 
   fit <- .fit_dispatch(rec, data, interaction = interaction, verbose = verbose, re_reduction = re_reduction)
   if (isTRUE(verbose)) {

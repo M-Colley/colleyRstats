@@ -532,13 +532,16 @@ test_that("the unit of a numeric predictor does not change the results", {
 })
 
 
-test_that("a predictor that is constant or infinite is refused by name", {
+test_that("a column that is constant or infinite is refused by name", {
   d <- data.frame(y = c(2.1, 3.4, 1.9, 4.2, 3.3, 2.8), g = factor(rep(c("a", "b"), 3)), `my x` = 3, check.names = FALSE)
   d$one <- factor("only", levels = c("only", "never"))
   expect_error(fit_recommended(d, "y", c("g", "my x"), verbose = FALSE), "The predictor `my x` has the same value in all 6 analysed rows", fixed = TRUE)
   expect_error(recommend_test(d, "y", c("g", "one")), "Leave it out of `predictors`.", fixed = TRUE)
   d$z <- c(1, 2, 3, Inf, 5, 6)
   expect_error(recommend_test(d, "y", c("g", "z")), "The predictor `z` has infinite values", fixed = TRUE)
+  # p = 1 from a model of a constant outcome
+  d$hit <- 1
+  expect_error(fit_recommended(d, "hit", "g", outcome_type = "count", verbose = FALSE), "The outcome `hit` has the same value in all 6", fixed = TRUE)
 })
 
 

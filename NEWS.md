@@ -192,9 +192,10 @@ existing scripts. To reproduce the tests and numbers of 0.3.2 with
   and the model has interactions. The message says how to analyse such a design. It
   used to report main effects that are not defined, to leave out other tests without
   a word, or to stop with "aliased coefficients".
-- `recommend_test()` and `fit_recommended()` stop when a predictor has a single value
-  or infinite values, and they name the predictor. A constant numeric predictor used
-  to disappear from the model without a word.
+- `recommend_test()` and `fit_recommended()` stop when the outcome or a predictor has a
+  single value or infinite values, and they name the column. A constant numeric
+  predictor used to disappear from the model without a word. A constant outcome could
+  give p = 1.
 - The Shapiro-Wilk result in the methods text of `fit_recommended()` could belong
   to another model than the fitted one, for example with `interaction = FALSE`. It
   now describes the residuals of the fitted model, or it names the model.

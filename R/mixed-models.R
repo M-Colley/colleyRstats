@@ -844,14 +844,15 @@ recommend_test <- function(data, outcome, predictors = NULL, cluster = NULL,
   if (nrow(d) == 0L) {
     stop("No row has `", outcome, "`, the predictors and the cluster all non-missing.", call. = FALSE)
   }
-  for (p in predictors) {
-    if (is.numeric(d[[p]]) && any(is.infinite(d[[p]]))) {
-      stop("The predictor `", p, "` has infinite values. Recode them or set them to `NA`.", call. = FALSE)
+  for (v in c(outcome, predictors)) {
+    what <- paste0("The ", if (v == outcome) "outcome" else "predictor", " `", v, "` has ")
+    if (is.numeric(d[[v]]) && any(is.infinite(d[[v]]))) {
+      stop(what, "infinite values. Recode them or set them to `NA`.", call. = FALSE)
     }
-    if (length(unique(d[[p]])) < 2L) {
+    if (length(unique(d[[v]])) < 2L) {
       stop(
-        "The predictor `", p, "` has the same value in all ", nrow(d), " analysed rows, so its ",
-        "effect cannot be estimated. Leave it out of `predictors`.",
+        what, "the same value in all ", nrow(d), " analysed rows, so ",
+        if (v == outcome) "there is nothing to test." else "its effect cannot be estimated. Leave it out of `predictors`.",
         call. = FALSE
       )
     }

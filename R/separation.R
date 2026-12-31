@@ -391,7 +391,7 @@
       0 # The remaining rows say nothing about the hypothesis.
     } else {
       tryCatch(max(0, 2 * (limit$loglik - .refit(model, W, keep)$loglik)), error = function(e) {
-        warning("A likelihood-ratio test could not be computed: ", conditionMessage(e), call. = FALSE)
+        .result_warning("A likelihood-ratio test could not be computed: ", conditionMessage(e))
         NA_real_
       })
     }

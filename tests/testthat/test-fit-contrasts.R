@@ -86,7 +86,16 @@ test_that("equivalence tests name the adjustment that emmeans applied", {
 test_that("a pair that cannot be tested for equivalence does not stop the analysis", {
   skip_if_not_installed("TOSTER")
   set.seed(1)
-  d <- data.frame(g = rep(c("A", "B", "C"), each = 12), y = c(rep(1, 24), stats::rnorm(12, 1)))
+  d <- data.frame(g = rep(c("A", "B", "C"), each = 12), y = stats::rnorm(36, 1))
+  t_TOST <- TOSTER::t_TOST
+  testthat::local_mocked_bindings(
+    t_TOST = function(...) {
+      d <- list(...)$data
+      if (is.data.frame(d) && !"C" %in% d$g) stop("no result")
+      t_TOST(...)
+    },
+    .package = "TOSTER"
+  )
   w <- testthat::capture_warnings(
     f <- suppressMessages(fit_recommended(d, "y", "g", equivalence_bounds = 1, verbose = FALSE))
   )

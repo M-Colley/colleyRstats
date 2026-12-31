@@ -168,6 +168,21 @@ corrections under "Wrong or missing results" apply to every setting.
   example. The text names the condition and gives the ratio as infinity or zero.
   `$separation` holds the condition. **Re-run models with a condition that has 0% or
   100% successes, only zero counts, or only the lowest or the highest rating.**
+- Tests of ordinal mixed models with one random intercept could be wrong. With its
+  default, `ordinal::clmm()` can return standard errors that are far too small, so that
+  p is 0 without any effect, or none at all. In simulated data without an effect
+  (20 participants, three conditions, one rating per condition), `fit_recommended()`
+  gave p < .000001 in 4% of the data sets and no test in 15%. It fits these models with
+  adaptive quadrature now (`nAGQ = 20`, or 50 if participants differ very much).
+  `reportCLMM()` compares the standard errors of a model without quadrature with those
+  from quadrature, and stops when they differ by more than 25%. **Re-run ordinal mixed
+  models with one random intercept.**
+- Participants who give almost the same answer in all conditions lead to random
+  intercepts with a very large SD. Above 10, the standard errors of `ordinal::clmm()`
+  are not reliable: with an SD between 10 and 30, 18% of the Wald tests were
+  significant in 379 simulated data sets without an effect. `fit_recommended()` and
+  `reportCLMM()` use likelihood-ratio tests then (7%). Above 30, the tests of all
+  logistic and ordinal mixed models are too often significant, and a warning says so.
 - The check for over-dispersion missed most over-dispersed counts of repeated-measures
   designs, so `recommend_test()` and `fit_recommended()` used a Poisson model whose
   p-values are too small. With 20 participants, two conditions and one count per

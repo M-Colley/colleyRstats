@@ -595,6 +595,63 @@ test_that("reportCLMM reports odds ratios and omits the thresholds", {
   expect_false(grepl("\\|", txt))
 })
 
+test_that("ordinal mixed models have the right standard errors", {
+  skip_on_cran() # slow
+  for (p in c("ordinal", "emmeans")) skip_if_not_installed(p)
+  ratings <- function(seed) {
+    set.seed(seed)
+    d <- expand.grid(g = factor(c("a", "b", "c")), id = factor(1:24))
+    d$y <- findInterval(c(0, 0.5, 0.8)[d$g] + stats::rlogis(72), c(-2, -0.7, 0.7, 2)) + 1
+    d$y <- factor(d$y, ordered = TRUE)
+    d
+  }
+  # The participants hardly differ in these data, so the tests are those of clm(). With the
+  # default of clmm(), there was no test for seed 7, and p was 0 for seed 8.
+  for (seed in 7:8) {
+    d <- ratings(seed)
+    fit <- fit_recommended(d, "y", "g", cluster = "id", verbose = FALSE)
+    wald <- summary(ordinal::clm(y ~ g, data = d))$coefficients
+    expect_equal(fit$anova$p, stats::anova(ordinal::clm(y ~ 1, data = d), ordinal::clm(y ~ g, data = d))[2, "Pr(>Chisq)"], tolerance = 0.01)
+    expect_equal(fit$contrasts$SE[1:2], unname(wald[c("gb", "gc"), "Std. Error"]), tolerance = 0.01)
+    expect_match(fit$recommendation$fit_call, "ordinal::clmm(y ~ g + (1 | id), nAGQ = 20, data", fixed = TRUE)
+  }
+  expect_identical(recommend_test(d, "y", "g", cluster = "id")$fit_call,
+    paste0(fit$recommendation$fit_call, "  # outcome must be an ordered factor"))
+
+  # Participants who differ extremely need more quadrature points and likelihood-ratio
+  # tests. There is no effect in these data, and the Wald test had p = 0.
+  set.seed(5027)
+  d$y <- stats::rnorm(24, 0, 12)[d$id] + stats::rlogis(72)
+  d$y <- factor(findInterval(d$y, stats::qnorm(1:4 / 5) * sqrt(12^2 + pi^2 / 3)) + 1, ordered = TRUE)
+  fit <- fit_recommended(d, "y", "g", cluster = "id", verbose = FALSE)
+  expect_match(fit$recommendation$fit_call, "nAGQ = 50", fixed = TRUE)
+  expect_gt(attr(fit$separation, "sd"), 10)
+  loglik <- function(f) as.numeric(stats::logLik(ordinal::clmm(f, data = d, nAGQ = 50)))
+  expect_equal(fit$anova$statistic, 2 * (loglik(y ~ g + (1 | id)) - loglik(y ~ 1 + (1 | id))), tolerance = 0.01)
+  expect_gt(fit$anova$p, 0.1)
+  expect_true(all(is.na(fit$contrasts$SE)))
+  expect_match(fit$methods, "The standard errors of `ordinal::clmm()` are not reliable for such large differences", fixed = TRUE)
+
+  # A model with wrong standard errors is not reported.
+  report <- function(m) suppressMessages(reportCLMM(m, dv = "rating"))
+  d <- ratings(1)
+  m <- ordinal::clmm(y ~ g + (1 | id), data = d)
+  expect_match(report(m), "main effect of \\textit{g} on rating was not significant", fixed = TRUE, all = FALSE)
+  m$Hessian["gb", "gb"] <- 1e5
+  expect_error(report(m), "standard errors of this `clmm()` model are wrong", fixed = TRUE)
+})
+
+test_that("a warning says when the outcome hardly varies within participants", {
+  skip_if_not_installed("lme4")
+  set.seed(1)
+  d <- data.frame(id = factor(rep(1:12, 2)), g = rep(c("a", "b"), each = 12), y = stats::rbinom(24, 1, 0.5))
+  m <- lme4::glmer(y ~ g + (1 | id), d, stats::binomial)
+  local_mocked_bindings(.intercept_sd = function(...) c(id = 45))
+  expect_warning(suppressMessages(reportGLMM(m, dv = "y")), "The random intercepts of `id` have SD = 45, so the outcome hardly varies", fixed = TRUE)
+  expect_warning(fit <- fit_recommended(d, "y", "g", cluster = "id", verbose = FALSE), "stats::friedman.test()", fixed = TRUE)
+  expect_match(fit$methods, "The p-values of such a model can be far too small.", fixed = TRUE)
+})
+
 test_that(".fmt_p_macro tolerates NA without erroring", {
   # Regression: an un-estimable fixed effect yields p = NA; formatting it used
   # to abort with "missing value where TRUE/FALSE needed".

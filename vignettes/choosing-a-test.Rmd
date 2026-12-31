@@ -161,7 +161,7 @@ For the **ordinal** recommendation, fit the CLMM and report it with
 as odds ratios (the multiplicative change in the odds of a higher rating):
 
 ```{r, eval = has_mixed}
-m_clmm <- ordinal::clmm(rating ~ cond + (1 | id), data = d)
+m_clmm <- ordinal::clmm(rating ~ cond + (1 | id), data = d, nAGQ = 20)
 reportCLMM(m_clmm, dv = "rating")
 ```
 

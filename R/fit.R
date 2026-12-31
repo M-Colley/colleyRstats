@@ -166,6 +166,15 @@
       invokeRestart("muffleMessage")
     }
   )
+  if (inherits(model, "clmm")) {
+    args <- list(...)
+    if (identical(args$nAGQ, 20) && .clmm_points(model) > 20) {
+      args$nAGQ <- .clmm_points(model)
+      precise <- tryCatch(do.call(.fit_eval, c(list(fun, formula, data), args)), error = function(e) NULL)
+      if (!is.null(precise)) return(precise)
+    }
+    model <- .without_flat_directions(model)
+  }
   list(model = model, warnings = .model_warnings(model, warns), messages = msgs)
 }
 
@@ -197,6 +206,15 @@
     if (is.numeric(code) && length(code) == 1L) return(isTRUE(code == 0))
   }
   TRUE
+}
+
+
+# Internal: a clmm() with one random intercept is fitted with quadrature, because its
+# standard errors can be wrong with the default, see .is_laplace(). .fit_eval() repeats
+# the fit with more points if the participants differ very much. clmm() has no quadrature
+# for other random effects.
+.quadrature <- function(fun, random) {
+  if (identical(fun, quote(ordinal::clmm)) && grepl("^\\(1 \\| [^|]+\\)$", random)) list(nAGQ = 20)
 }
 
 
@@ -295,8 +313,9 @@
   attempts <- list()
   for (re in candidates) {
     fml <- .fit_formula(outcome, predictors, cluster, interaction, random = re)
+    points <- .quadrature(fun, re)
     res <- tryCatch(
-      do.call(.fit_eval, c(list(fun, fml, data), extra)),
+      do.call(.fit_eval, c(list(fun, fml, data), extra, points)),
       error = function(e) list(error = conditionMessage(e))
     )
     if (is.null(res$error) && conv_bad(res$warnings) && !is.null(retry_control)) {
@@ -307,6 +326,7 @@
       if (!is.null(retry) && !conv_bad(retry$warnings)) res <- c(retry, list(control = retry_control))
     }
     res$random <- re
+    res$args <- list(nAGQ = if (!is.null(points)) as.numeric(res$model$nAGQ), control = res$control)
     if (is.null(res$error)) {
       res$converged <- !conv_bad(res$warnings)
       res$singular <- isTRUE(tryCatch(.is_singular_fit(res$model), error = function(e) FALSE))
@@ -410,9 +430,9 @@
   steps <- list()
   attempts <- list()
 
-  fit_with <- function(fml, control = NULL) {
+  fit_with <- function(fml, args, control = NULL) {
     res <- tryCatch(
-      do.call(.fit_eval, c(list(fun, fml, data), extra, if (!is.null(control)) list(control = control))),
+      do.call(.fit_eval, c(list(fun, fml, data), args, if (!is.null(control)) list(control = control))),
       error = function(e) list(error = conditionMessage(e))
     )
     if (!is.null(res$error)) {
@@ -437,24 +457,29 @@
   try_fit <- function(step, terms, kept) {
     random <- paste(terms, collapse = " + ")
     fml <- .fit_formula(outcome, predictors, cluster, interaction, random = random, scaled = scaled)
-    res <- fit_with(fml)
+    points <- .quadrature(fun, random)
+    args <- c(extra, points)
+    res <- fit_with(fml, args)
     correlated <- length(steps) == 0L && length(kept) > 0L
     # The likelihood is flat where a variance is almost zero, so each optimizer stops
     # at another value there. A singular fit with the same likelihood decides.
     if (!isTRUE(res$converged) || (correlated && res$smallest < 5 * .re_singular_tol)) {
       for (optimizer in names(controls)) {
-        new <- fit_with(fml, controls[[optimizer]])
+        new <- fit_with(fml, args, controls[[optimizer]])
         if (better(new, res)) res <- c(new, list(optimizer = optimizer))
       }
     }
     if (!is.null(res$optimizer)) step <- paste0(step, " (optimizer ", res$optimizer, ")")
     # A condition with one outcome value has no information on its own slope.
-    res$unidentified <- correlated && is.null(res$error) && !is.null(.separation(res$model))
+    separation <- if (correlated && is.null(res$error)) .separation(res$model)
+    res$unidentified <- !is.null(separation) && is.null(attr(separation, "sd"))
     if (res$unidentified) res$singular <- TRUE
     res$random <- random
     res$slopes <- kept
     res$fun <- fun_chr
-    res$call_str <- .call_string(fun_chr, fml, c(extra_str, .control_string(res$control)))
+    res$call_str <- .call_string(fun_chr, fml, c(extra_str, .argument_string(
+      list(nAGQ = if (!is.null(points)) as.numeric(res$model$nAGQ), control = res$control)
+    )))
     steps[[length(steps) + 1L]] <<- data.frame(
       step = step, formula = paste(deparse(fml, width.cutoff = 500L), collapse = " "),
       random = random,
@@ -687,9 +712,12 @@
 }
 
 
-# Internal: the `control` argument of a refit for .call_string(), NULL for none.
-.control_string <- function(control) {
-  if (!is.null(control)) paste("control =", paste(deparse(control, width.cutoff = 500L), collapse = " "))
+# Internal: further arguments of a fit for .call_string(), without those that are NULL.
+.argument_string <- function(args) {
+  args <- Filter(Negate(is.null), args)
+  vapply(names(args), function(a) {
+    paste(a, "=", paste(deparse(args[[a]], width.cutoff = 500L), collapse = " "))
+  }, character(1), USE.NAMES = FALSE)
 }
 
 
@@ -1237,7 +1265,7 @@
     )
     result(
       r$model, engine, reporter, fun_chr,
-      .call_string(fun_chr, stats::formula(r$model), c(extra_str, .control_string(r$control))),
+      .call_string(fun_chr, stats::formula(r$model), c(extra_str, .argument_string(r$args))),
       random = r$random, dropped = r$dropped, singular = r$singular,
       converged = r$converged, warnings = r$warnings, messages = r$messages
     )
@@ -2463,6 +2491,14 @@
 #' There is no such test for a nominal outcome with a \code{cluster}. If a category
 #' never occurs in a condition, \code{$anova} is \code{NULL} and a warning says why.
 #'
+#' @section Participants who differ extremely:
+#' Participants who give almost the same answer in all conditions lead to random
+#' intercepts with a very large SD. Above 10 on the logit scale, the standard errors of
+#' \code{ordinal::clmm()} are not reliable. All tests of such a model are
+#' likelihood-ratio tests, and its estimates have no confidence interval. Above 30, the
+#' p-values of all logistic and ordinal mixed models can be far too small, and a warning
+#' says so.
+#'
 #' @section Nominal outcomes:
 #' A multinomial model compares each category with a reference category, and the
 #' test of a predictor covers all of these comparisons. Independent observations
@@ -2606,7 +2642,8 @@
 #'   \code{formula}, \code{random}, \code{singular}, \code{converged};
 #'   \code{NULL} for other routes), \code{singular} and
 #'   \code{converged} (flags), \code{separation} (if a coefficient is infinite, the
-#'   conditions with only one outcome value, see above; otherwise \code{NULL}),
+#'   conditions with only one outcome value; an empty vector with the attribute
+#'   \code{sd} if participants differ extremely, see above; otherwise \code{NULL}),
 #'   \code{anova} (the omnibus table: term, df1, df2,
 #'   statistic, stat_name, p, method), \code{emmeans} (a named list of the estimated
 #'   marginal means grids) and \code{contrasts} (a data frame with one row per
@@ -3077,7 +3114,10 @@ fit_recommended <- function(data, outcome, predictors = NULL, cluster = NULL,
     }, "."
   ))
   if (!is.null(fit$re_steps) && nrow(fit$re_steps) > 1L) {
-    notes <- c(notes, .re_steps_text(fit$re_steps, residual = identical(fit$engine, "lmer"), separated = separated))
+    notes <- c(notes, .re_steps_text(fit$re_steps,
+      residual = identical(fit$engine, "lmer"),
+      separated = separated && is.null(attr(fit$separation, "sd"))
+    ))
   }
   po <- NULL
   if (fit$engine %in% c("clmm", "clm")) {
@@ -3106,6 +3146,7 @@ fit_recommended <- function(data, outcome, predictors = NULL, cluster = NULL,
     notes <- c(notes, "The model did not converge cleanly, so its estimates should be interpreted with caution.")
     warning("The ", rec$recommendation, " did not converge cleanly; see $methods.", call. = FALSE)
   }
+  if (by_likelihood) notes <- c(notes, .extreme_sd_text(fit$model))
   if (!is.null(con)) {
     notes <- c(notes, .contrasts_methods_text(
       posthoc_engine, adjust, simple, simple_adjust,

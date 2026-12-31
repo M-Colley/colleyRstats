@@ -1085,7 +1085,10 @@ recommend_test <- function(data, outcome, predictors = NULL, cluster = NULL,
     ordinal = if (clustered) {
       make(
         "Cumulative Link Mixed Model (CLMM)", "ordinal::clmm", "reportCLMM",
-        paste0("ordinal::clmm(", f_mixed, ", data = your_data)  # outcome must be an ordered factor"),
+        paste0(
+          paste(c(paste0("ordinal::clmm(", f_mixed), .argument_string(.quadrature(quote(ordinal::clmm), re))), collapse = ", "),
+          ", data = your_data)  # outcome must be an ordered factor"
+        ),
         "the outcome is ordinal and the observations are clustered, so an ordinal (proportional-odds) model with random effects is appropriate",
         family = "cumulative link (logit)",
         alternatives = "nparLD (rank-based repeated measures) if proportional odds is untenable"
@@ -2411,7 +2414,8 @@ print.colley_recommendation <- function(x, ...) {
     out
   }
   # R squared has no meaning when a coefficient is infinite.
-  r2 <- if (is.null(.separation(model, info))) quiet(performance::r2_nakagawa(model))
+  separation <- .separation(model, info)
+  r2 <- if (is.null(separation) || !is.null(attr(separation, "sd"))) quiet(performance::r2_nakagawa(model))
   icc <- quiet(performance::icc(model))
   if (!is.null(r2$R2_conditional) && isTRUE(r2$R2_conditional[[1]] > 1 - 1e-8)) {
     message("R squared and the ICC are not reported: 'insight' could not compute the residual variance.")
@@ -2464,6 +2468,8 @@ print.colley_recommendation <- function(x, ...) {
   )
   separation <- .separation(model, info)
   if (!is.null(separation) && nrow(eff) > 0L) eff <- .lrt_coefficients(eff, model, exponentiate, conf_level)
+  extreme <- .extreme_sd_text(model, info)
+  if (!is.null(extreme)) warning(extreme, call. = FALSE)
 
   dropped <- .dropped_coefs(model)
   if (length(dropped)) {
@@ -2712,6 +2718,13 @@ reportGLMM <- function(model, dv = "Testdependentvariable", exponentiate = "auto
 #'   predictor effects on the location, so unlike [reportGLMM()] this reporter
 #'   has no \code{include_intercept} argument.
 #'
+#'   Fit a \code{clmm()} with one random intercept with \code{nAGQ = 20}. Without
+#'   quadrature, \pkg{ordinal} can return standard errors that are far too small,
+#'   so that p is 0 without any effect. \code{reportCLMM()} compares the standard
+#'   errors of such a model with those from quadrature and stops when they differ
+#'   by more than 25%. When the SD of the random intercepts is above 10, these standard
+#'   errors are not reliable either, and all tests are likelihood-ratio tests.
+#'
 #' @return Invisibly returns the reported sentence(s) as a character vector; the
 #'   text is also emitted via \code{message()}.
 #' @export
@@ -2720,7 +2733,7 @@ reportGLMM <- function(model, dv = "Testdependentvariable", exponentiate = "auto
 #' \donttest{
 #' if (requireNamespace("ordinal", quietly = TRUE) &&
 #'   requireNamespace("parameters", quietly = TRUE)) {
-#'   m <- ordinal::clmm(rating ~ temp + contact + (1 | judge), data = ordinal::wine)
+#'   m <- ordinal::clmm(rating ~ temp + contact + (1 | judge), data = ordinal::wine, nAGQ = 20)
 #'   reportCLMM(m, dv = "wine rating")
 #' }
 #' }
@@ -2742,6 +2755,10 @@ reportCLMM <- function(model, dv = "Testdependentvariable", exponentiate = "auto
 
   info <- .mixed_model_info(model)
   exp <- if (identical(exponentiate, "auto")) info$exponentiate else isTRUE(exponentiate)
+  if (inherits(model, "clmm")) {
+    model <- .without_flat_directions(model)
+    if (is.null(.separation(model, info))) .check_clmm(model)
+  }
 
   .report_mixed(
     model = model, dv = dv, info = info, exponentiate = exp,

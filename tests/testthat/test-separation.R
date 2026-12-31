@@ -131,7 +131,7 @@ test_that("all models of counts, ratings and binary outcomes handle such conditi
   check(d, "hit", "binary", "glmer", function(x) lme4::glmer(form("hit", x, re), d, binomial), "id")
   check(d, "errors", "count", "glmer", function(x) lme4::glmer(form("errors", x, re), d, poisson), "id")
   check(d, "tasks", "count", "glmmtmb", function(x) glmmTMB::glmmTMB(form("tasks", x, re), d, nbinom2), "id")
-  f <- check(d, "rating", "ordinal", "clmm", function(x) ordinal::clmm(form("stage", x, re), data = d), "id")
+  f <- check(d, "rating", "ordinal", "clmm", function(x) ordinal::clmm(form("stage", x, re), data = d, nAGQ = 20), "id")
   expect_equal(f$contrasts$estimate[2:3], c(-Inf, -Inf))
   expect_match(f$text[length(f$text)], " = -\\infty$ ($OR = 0$), $\\chi^2(1) = ", fixed = TRUE)
 
@@ -153,10 +153,16 @@ test_that("the tests are right when the model does not converge", {
   )
   f <- fit_recommended(d, "y", "g", "id", outcome_type = "ordinal", verbose = FALSE)
   expect_identical(f$separation, "`g` = b")
-  expect_equal(f$anova$statistic, 36.319, tolerance = 1e-4)
-  expect_equal(f$contrasts$statistic, c(30.846, 0.4129, 32.662), tolerance = 1e-4)
+  # Condition b has the probability one, so the maximum is that of the other conditions.
+  rest <- d[d$g != "b", ]
+  loglik <- function(formula, data) {
+    as.numeric(stats::logLik(ordinal::clmm(stats::update(formula, ordered(y) ~ . + (1 | id)), data, nAGQ = 20)))
+  }
+  chisq <- 2 * (loglik(~g, rest) - c(loglik(~1, d), loglik(~ I(g == "c"), d), loglik(~1, rest), loglik(~ I(g == "a"), d)))
+  expect_equal(f$anova$statistic, chisq[1], tolerance = 1e-4)
+  expect_equal(f$contrasts$statistic, chisq[2:4], tolerance = 1e-4)
   # Everything that is finite is the same as without condition b.
-  m <- summary(ordinal::clmm(ordered(y) ~ g + (1 | id), data = d[d$g != "b", ]))$coefficients
+  m <- summary(ordinal::clmm(ordered(y) ~ g + (1 | id), data = rest, nAGQ = 20))$coefficients
   expect_equal(f$contrasts$estimate, c(-Inf, -m["gc", "Estimate"], Inf), tolerance = 1e-3)
   expect_equal(f$contrasts$SE[2], m["gc", "Std. Error"], tolerance = 1e-3)
   expect_match(f$text[length(f$text)], "= \\infty$ ($OR = \\infty$), ", fixed = TRUE)

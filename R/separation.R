@@ -4,7 +4,8 @@
 # nobody made an error there, a coefficient of a model for a binary, count or ordinal
 # outcome is infinite. The fit stops at a large value with a huge standard error, and a
 # Wald test is not significant, however large the effect is (Hauck & Donner, 1977). The
-# likelihood has a limit, so likelihood-ratio tests are valid.
+# likelihood has a limit, so likelihood-ratio tests are valid. They also replace the Wald
+# tests of a clmm() whose participants differ extremely, see .unreliable_se().
 
 
 # Internal: the functions that fit these models by maximum likelihood, by the class of the
@@ -31,6 +32,8 @@
 # Only the standard error shows the second case. For the linear predictor it is about
 # 1 / sqrt(expected events). With 10, the model expects 0.01 events. Without separation,
 # it expects at least one.
+#
+# The value has the attribute "sd" if the reason is .unreliable_se().
 .separation <- function(model, info = .mixed_model_info(model)) {
   if (!info$link %in% c("logit", "probit", "cloglog", "loglog", "cauchit", "log") ||
       !grepl("^(quasi|beta)?binomial|^(quasi)?poisson|^negative binomial|^nbinom|^(gen|com)pois|^tweedie|^cumulative", info$family)) {
@@ -39,6 +42,7 @@
   tryCatch({
     cells <- names(.constant_conditions(model)$rows)
     if (length(cells) > 0L && (!is.null(.ml_function(model)) || inherits(model, "clmm2"))) return(cells)
+    if (.unreliable_se(model)) return(structure(character(0), sd = .intercept_sd(model)))
     X <- .fixed_matrix(model)
     V <- .fixed_vcov(model)[colnames(X), colnames(X)]
     X <- scale(X, scale = FALSE)
@@ -51,6 +55,13 @@
 # Internal: why the tests of a model are likelihood-ratio tests, for $methods and the
 # reports. `cells` is the value of .separation().
 .separation_text <- function(cells, outcome) {
+  sd <- attr(cells, "sd")
+  if (!is.null(sd)) {
+    return(paste0(
+      "The random intercepts of `", names(sd), "` have SD = ", .fmt_num(sd, 1), ". The standard errors of ",
+      "`ordinal::clmm()` are not reliable for such large differences, so Wald tests are not valid."
+    ))
+  }
   paste0(
     if (length(cells) > 0L) {
       paste0(
@@ -190,6 +201,7 @@
 # direction. With a tiny curvature there, the inverse of the Hessian has a huge
 # variance for this coefficient and the usual ones for all others.
 .fixed_vcov <- function(model) {
+  if (inherits(model, "clmm")) model <- .without_flat_directions(model)
   V <- tryCatch(suppressWarnings(stats::vcov(model)), error = function(e) NULL)
   if (is.list(V)) V <- V$cond # glmmTMB::glmmTMB()
   if (inherits(model, c("clm", "clmm"))) {
@@ -201,6 +213,110 @@
     V <- V[names(stats::coef(model)), names(stats::coef(model))]
   }
   as.matrix(V)
+}
+
+
+# Internal: is this a clmm() with one random intercept and without quadrature? Its
+# standard errors can be wrong, so that p is 0 without any effect. ordinal 2026.7-26 stops
+# the inner iterations before it updates the curvature, so the log-likelihood jumps between
+# neighbouring points. The standard errors come from finite differences, which turn a tiny
+# jump into a huge curvature.
+#
+# Standard errors that differed by more than 25% from the exact ones of 'glmmTMB', in
+# simulated data by the SD of the participants:
+#   default:   2% (SD 0), 3% (SD 1), 15% (SD 3), 43% (SD 6)
+#   20 points: 0 of 248 data sets up to an estimated SD of 5, 3% from 7 to 10
+#   50 points: 0 of 148 data sets from 5 to 10
+# With several random terms, clmm() uses other code. 0 of 1500 data sets had this error.
+.is_laplace <- function(model) {
+  inherits(model, "clmm") && length(model$ST) == 1L && length(model$ST[[1L]]) == 1L &&
+    model$nAGQ %in% 0:4
+}
+
+
+# Internal: the number of quadrature points that such a model needs. 50 points take 2 to 5
+# times as long as 20.
+.clmm_points <- function(model) if (model$ST[[1L]][[1L]] > 5) 50 else 20
+
+
+# Internal: the largest SD of random intercepts, with the name of its grouping factor.
+.intercept_sd <- function(model) {
+  vc <- if (isS4(model)) {
+    lme4::VarCorr(model)
+  } else if (inherits(model, "glmmTMB")) {
+    glmmTMB::VarCorr(model)$cond
+  } else if (inherits(model, "clmm")) {
+    ordinal::VarCorr(model)
+  }
+  sds <- vapply(vc, function(v) max(attr(v, "stddev")["(Intercept)"], 0, na.rm = TRUE), numeric(1))
+  if (length(sds) > 0L) sds[which.max(sds)] else 0
+}
+
+
+# Internal: with a large SD of the random intercepts, more quadrature points do not help.
+# Significant tests in simulated data without an effect, by the estimated SD:
+#                 10 to 15   15 to 20   20 to 30   above 30
+#   clmm()  Wald       9%        22%        42%        72%
+#            LRT       7%        10%         6%        18%
+#   glmer() Wald       1%         3%         1%        21%
+#            LRT       1%        10%         4%        18%
+.unreliable_se <- function(model) inherits(model, "clmm") && .intercept_sd(model) > 10
+
+
+# Internal: above 30, the outcome hardly varies within participants, and no test of the
+# model is valid. The value is a warning, or NULL.
+.extreme_sd_text <- function(model, info = .mixed_model_info(model)) {
+  sd <- if (info$link %in% c("logit", "probit", "cloglog", "loglog", "cauchit")) .intercept_sd(model) else 0
+  if (sd > 30) {
+    paste0(
+      "The random intercepts of `", names(sd), "` have SD = ", .fmt_num(sd, 0), ", so the outcome hardly varies within `",
+      names(sd), "`. The p-values of such a model can be far too small. Check them with a rank-based test, for ",
+      "example `stats::friedman.test()`."
+    )
+  }
+}
+
+
+# Internal: stop when the standard errors of a clmm() are wrong.
+.check_clmm <- function(model) {
+  if (!.is_laplace(model) || length(model$beta) == 0L) {
+    return(invisible())
+  }
+  X <- scale(.fixed_matrix(model), scale = FALSE)
+  fit <- tryCatch(.refit(model, X, seq_len(nrow(X))), error = function(e) NULL)
+  if (is.null(fit) || !.has_standard_errors(.without_flat_directions(fit$model))) {
+    return(invisible())
+  }
+  G <- qr.solve(X, fit$B[, -1L, drop = FALSE])
+  V <- .fixed_vcov(fit$model)[colnames(G), colnames(G), drop = FALSE]
+  right <- sqrt(rowSums((G %*% V) * G))
+  se <- sqrt(diag(.fixed_vcov(model)))[colnames(X)]
+  off <- abs(log(se / right))
+  if (!isTRUE(max(off) < log(1.25))) {
+    i <- which.max(replace(off, is.na(off), Inf))
+    stop(
+      "The standard errors of this `clmm()` model are wrong, for example ", signif(se[[i]], 2), " instead of ",
+      signif(right[[i]], 2), " for `", colnames(X)[[i]], "`, so its tests are not valid. This numerical error of ",
+      "'ordinal' can occur with one random intercept. Fit the model with `nAGQ = ", .clmm_points(model), "`.",
+      call. = FALSE
+    )
+  }
+}
+
+
+# Internal: the likelihood does not change with the standard deviation of a random effect
+# when it is zero, and vcov() stops. The other standard errors exist. They are those of the
+# model without this random effect.
+.without_flat_directions <- function(model) {
+  H <- model$Hessian
+  random <- seq_len(nrow(H)) > length(model$alpha) + length(model$beta)
+  flat <- random & apply(abs(H), 1L, max) < 1e-4 * max(abs(H))
+  if (any(flat)) {
+    H[flat, ] <- H[, flat] <- 0
+    diag(H)[flat] <- 1
+    model$Hessian <- H
+  }
+  model
 }
 
 
@@ -292,6 +408,7 @@
   if (!is.null(cl$family)) cl$family <- if (!identical(fun, quote(lme4::glmer.nb))) stats::family(model)
   if (ordinal) cl$link <- model$link
   cl <- Filter(function(a) !inherits(try(eval(a, outside), silent = TRUE), "try-error"), cl)
+  if (.is_laplace(model)) cl$nAGQ <- .clmm_points(model)
   for (a in intersect(names(cl), c("nominal", "scale", "ziformula", "dispformula"))) {
     cl[[a]] <- rename(eval(cl[[a]], outside))
   }
@@ -345,7 +462,8 @@
   cells <- if (flexible) .constant_conditions(model)
   out <- list(X = X, rows = cells$rows, D = if (is.null(cells)) matrix(0, ncol(X), 0L) else cells$D)
   rest <- setdiff(seq_len(nrow(X)), unlist(out$rows))
-  by_ml <- isS4(model) || !isTRUE(model$modelInfo$REML)
+  # .refit() uses maximum likelihood, and quadrature for a clmm() without it.
+  by_ml <- (isS4(model) || !isTRUE(model$modelInfo$REML)) && !.is_laplace(model)
   fit <- if ((length(out$rows) > 0L || !by_ml) && length(rest) > 0L) {
     tryCatch(.refit(model, X, rest), error = function(e) NULL)
   }
@@ -434,9 +552,13 @@
   G <- L %*% limit$G
   est <- drop(G %*% limit$b)
   se <- suppressWarnings(sqrt(rowSums((G %*% limit$V) * G)))
-  # Separation by a numeric predictor shows in the standard error only.
-  flat <- which(se > 10 | (is.na(se) & abs(est) > 5))
-  est[flat] <- ifelse(is.na(out$chisq[flat]) | out$chisq[flat] > 1e-3, sign(est[flat]) * Inf, NA)
+  if (.unreliable_se(model)) {
+    se[] <- NA
+  } else {
+    # Separation by a numeric predictor shows in the standard error only.
+    flat <- which(se > 10 | (is.na(se) & abs(est) > 5))
+    est[flat] <- ifelse(is.na(out$chisq[flat]) | out$chisq[flat] > 1e-3, sign(est[flat]) * Inf, NA)
+  }
   M <- L %*% limit$D
   up <- rowSums(M > 1e-8) > 0
   down <- rowSums(M < -1e-8) > 0

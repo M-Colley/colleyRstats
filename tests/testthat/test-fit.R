@@ -1024,6 +1024,7 @@ test_that("ART simple effects use ART-C within the levels of the other factor", 
 
 
 test_that("a nominal outcome with one answer per condition is compared within participants", {
+  skip_if_not_installed("coin")
   # The mixed model gave chisq(4) = 20.14, p < .001 for these data.
   d <- expand.grid(`P ID` = factor(1:16), ui = c("gaze", "touch", "voice"))
   d$choice <- strsplit("wuvvvuvwuuuuvuvuvuvvvuvuuuuuuuvvwuvvuuwwvuuuwvvv", "")[[1]]

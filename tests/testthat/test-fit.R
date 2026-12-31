@@ -1138,6 +1138,20 @@ test_that("a clustered nominal outcome stored as text is fitted", {
   expect_identical(f$engine, "multinom_mixed")
 })
 
+test_that("a nominal outcome is counted whatever the columns are called", {
+  skip_if_not_installed("glmmTMB")
+  set.seed(8)
+  d <- data.frame(id = rep(1:20, each = 6), cond = rep(c("A", "B"), 60), choice = sample(c("p", "q", "r"), 120, TRUE))
+  fit <- function(names) {
+    names(d) <- names
+    suppressWarnings(fit_recommended(d, names[3], names[2], cluster = names[1], outcome_type = "nominal", verbose = FALSE))
+  }
+  expected <- fit(names(d))$anova[-1]
+  # Arguments of dplyr::count(), and the column with the counts
+  expect_equal(fit(c("x", "wt", "name"))$anova[-1], expected)
+  expect_equal(fit(c("sort", "x", ".n"))$anova[-1], expected)
+})
+
 test_that("ART sentences from fit_recommended name the factors as text, so they compile", {
   skip_if_not_installed("ARTool")
   set.seed(5)

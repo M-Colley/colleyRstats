@@ -1870,7 +1870,10 @@ test_that("a condition can have the name of the participant column or of a betwe
   expect_equal(between$contrasts$p.value, ref$contrasts$p.value)
   expect_identical(id$contrasts$contrast, ref$contrasts$contrast)
   expect_match(between$methods, "levels of cond were renamed for the fit, because 'afex'", fixed = TRUE)
-  expect_match(between$recommendation$rationale, "rename ar before you run this call", fixed = TRUE)
+  expect_match(between$recommendation$rationale, "the call renames the levels, because 'afex'", fixed = TRUE)
+  your_data <- stats::setNames(d, c("id", "cond", "ar", "y"))
+  again <- suppressMessages(eval(str2lang(between$recommendation$fit_call)))
+  expect_equal(again$anova_table$`Pr(>F)`, ref$anova$p)
   expect_no_match(ref$methods, "renamed", fixed = TRUE)
 })
 

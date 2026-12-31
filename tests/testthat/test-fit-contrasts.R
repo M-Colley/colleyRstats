@@ -47,8 +47,11 @@ test_that("levels with underscores do not collide in the repeated-measures ANOVA
   # Joined with "_", both x + y_z and x_y + z are "x_y_z"; afex stopped with
   # "object 'x_y_z.1' not found".
   plain <- quiet_fit(within_2x2(), "y", c("a", "b"), "id")
-  clash <- quiet_fit(within_2x2(c("x", "x_y"), c("y_z", "z")), "y", c("a", "b"), "id")
+  your_data <- within_2x2(c("x", "x_y"), c("y_z", "z"))
+  clash <- quiet_fit(your_data, "y", c("a", "b"), "id")
   expect_equal(clash$anova$p, plain$anova$p)
+  again <- suppressMessages(eval(str2lang(clash$recommendation$fit_call)))
+  expect_equal(again$anova_table$`Pr(>F)`, plain$anova$p)
   expect_identical(clash$contrasts$contrast[1:2], c("x - x_y", "y_z - z"))
 })
 

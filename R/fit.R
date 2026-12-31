@@ -1052,9 +1052,12 @@
   }
 }
 
-# Internal: the variables with the name of a column of the wide data of 'afex'.
+# Internal: the columns of the wide data of 'afex', and the variables with such a name.
+.afex_columns <- function(levels) {
+  do.call(paste, c(expand.grid(levels), sep = "_"))
+}
 .afex_clash <- function(levels, others) {
-  intersect(others, do.call(paste, c(expand.grid(levels), sep = "_")))
+  intersect(others, .afex_columns(levels))
 }
 
 

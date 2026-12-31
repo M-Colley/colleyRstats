@@ -825,6 +825,44 @@ test_that("the printed calls work with numeric condition codes and missing value
   expect_equal(again$fit$objective, fit$model$fit$objective, tolerance = 1e-6)
 })
 
+test_that("the printed calls work with column names that a model function refuses", {
+  skip_if_not_installed("afex")
+  skip_if_not_installed("ARTool")
+  skip_if_not_installed("nparLD")
+  replayed <- function(fit, your_data) suppressWarnings(eval(str2lang(fit$recommendation$fit_call)))
+  run <- function(data, outcome, predictors, ...) {
+    suppressWarnings(fit_recommended(data, outcome, predictors, "P ID", contrasts = FALSE, verbose = FALSE, ...))
+  }
+  set.seed(5)
+  d <- expand.grid(`P ID` = 1:12, `UI (type)` = 1:3, size = c("s", "m"))
+  d$`score %` <- exp(2 * stats::rnorm(72))
+
+  fit <- run(d, "score %", c("UI (type)", "size"))
+  expect_match(fit$recommendation$fit_call, "^afex::aov_car")
+  expect_equal(replayed(fit, d)$anova_table$`Pr(>F)`, fit$anova$p)
+  fit <- run(d, "score %", c("UI (type)", "size"), selection = "pretest")
+  expect_match(fit$recommendation$fit_call, "^ARTool::art")
+  expect_equal(stats::anova(replayed(fit, d))$`Pr(>F)`, fit$anova$p)
+
+  # nparLD() also needs participants with all conditions.
+  d <- d[d$size == "s", ][-2, ]
+  fit <- run(d, "score %", "UI (type)", selection = "pretest")
+  expect_match(fit$recommendation$fit_call, "^nparLD::nparLD")
+  invisible(utils::capture.output(again <- replayed(fit, d)))
+  expect_equal(colleyRstats:::.nparld_anova_table(again), colleyRstats:::.nparld_anova_table(fit$model), ignore_attr = TRUE)
+  rec <- suppressMessages(recommend_test(d, "score %", "UI (type)", "P ID", selection = "pretest"))
+  expect_identical(rec$fit_call, fit$recommendation$fit_call)
+
+  skip_on_cran() # slow
+  skip_if_not_installed("glmmTMB")
+  d <- expand.grid(trial = 1:8, `UI (type)` = 1:2, `P ID` = 1:20)
+  eta <- 1 + stats::rnorm(20, 0, 0.5)[d$`P ID`] + stats::rnorm(20)[d$`P ID`] * (d$`UI (type)` == 2)
+  d$`n %` <- stats::rnbinom(320, mu = exp(eta), size = 2)
+  fit <- run(d, "n %", "UI (type)", outcome_type = "count")
+  expect_match(fit$recommendation$fit_call, "(1 + UI_type_ | P_ID_), family = glmmTMB::nbinom2", fixed = TRUE)
+  expect_equal(as.numeric(stats::logLik(replayed(fit, d))), as.numeric(stats::logLik(fit$model)), tolerance = 1e-6)
+})
+
 test_that("participants can differ in the effect of a condition on a nominal outcome", {
   skip_on_cran() # slow
   skip_if_not_installed("glmmTMB")

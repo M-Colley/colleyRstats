@@ -170,6 +170,83 @@ test_that("animate_mobo2 writes a video of the run", {
   expect_gt(file.size(out), 0)
 })
 
+# The label that a plot shows for each level of its x-axis
+axis_labels <- function(p) {
+  ax <- suppressWarnings(ggplot2::ggplot_build(p))$layout$panel_params[[1L]]$x
+  stats::setNames(as.character(ax$get_labels()), ax$get_breaks())
+}
+
+test_that("axis labels stay with their level when a level has no data", {
+  # The labels were assigned by position: "explicit" got the label of "ambient".
+  set.seed(1)
+  d <- data.frame(id = rep(1:12, 3), cond = rep(c("a", "b", "c"), each = 12), g = c("f", "m"), y = stats::rnorm(36))
+  d$y[d$cond == "b"] <- NA
+  labels <- c("Baseline", "Ambient", "Explicit")
+  shown <- c(a = "Baseline", c = "Explicit")
+  expect_identical(axis_labels(generateEffectPlot(d, "cond", "y", "g", xLabelsOverwrite = labels)), shown)
+  expect_identical(axis_labels(generateEffectPlot(d, "cond", "y", "g", xLabelsOverwrite = labels[-2L])), shown)
+  expect_identical(axis_labels(ggbetweenstatsWithPriorNormalityCheckAsterisk(d, "cond", "y", "Y", labels)), shown)
+  # Also a level of the factor that never occurs, and labels with names
+  d$cond <- factor(d$cond, c("a", "b", "c", "d"))
+  expect_identical(axis_labels(ggbetweenstatsWithPriorNormalityCheck(d, "cond", "y", "Y", c(labels, "Never"))), shown)
+  out <- suppressMessages(analyze_and_report(d, "y", "cond", xlabels = labels))
+  expect_identical(axis_labels(out$plot), shown)
+  expect_identical(axis_labels(generateEffectPlot(d, "cond", "y", "g", xLabelsOverwrite = c(c = "Explicit"))),
+                   c(a = "a", c = "Explicit"))
+  expect_warning(
+    generateEffectPlot(d, "cond", "y", "g", xLabelsOverwrite = c(A = "Baseline")), "`cond` has no level 'A'"
+  )
+})
+
+test_that("an outcome that is not numeric is an error", {
+  # "7" was drawn at 2, because the text has the levels "1" and "7".
+  d <- data.frame(id = 1:12, cond = rep(c("a", "b"), each = 6), g = c("k", "l"), y = as.character(c(1, 7)))
+  expect_error(generateEffectPlot(d, "cond", "y", "g"), "`y` must be numeric. It has the class 'character'")
+  d$y <- factor(d$y)
+  expect_error(ggbetweenstatsWithPriorNormalityCheck(d, "cond", "y", "Y"), "`y` must be numeric. It has the class 'factor'")
+  expect_error(ggwithinstatsWithPriorNormalityCheckAsterisk(d, "cond", "y", "Y", c("A", "B"), subject = "id"), "must be numeric")
+  expect_error(analyze_and_report(d, "y", "cond"), "`y` must be numeric")
+})
+
+test_that("generateEffectPlot treats numeric codes as groups and as labelled conditions", {
+  set.seed(1)
+  d <- data.frame(cond = rep(1:3, each = 10), g = 1:2, y = stats::rnorm(30))
+  p <- generateEffectPlot(d, "cond", "y", "g", xLabelsOverwrite = c("Low", "Mid", "High"))
+  expect_identical(axis_labels(p), c(`1` = "Low", `2` = "Mid", `3` = "High"))
+  expect_length(unique(ggplot2::layer_data(p, 1L)$colour), 2L)
+})
+
+test_that("the legend of the main effect does not cover the colours of the groups", {
+  set.seed(1)
+  d <- data.frame(cond = rep(c("a", "b"), each = 10), g = c("k", "l"), y = stats::rnorm(20))
+  point_colours <- function(effect) {
+    p <- generateEffectPlot(d, "cond", "y", "g", effectLegend = TRUE, shownEffect = effect, legendPos = c(0.9, 0.8))
+    grobs <- ggplot2::ggplotGrob(p)
+    keys <- character(0)
+    walk <- function(g) {
+      if (inherits(g, "points")) keys <<- c(keys, g$gp$col)
+      for (k in c(g$grobs, g$children)) walk(k)
+    }
+    for (box in grobs$grobs[grepl("guide-box", grobs$layout$name)]) walk(box)
+    keys
+  }
+  # One point per group in its colour, and one black point in the legend of the effect
+  for (effect in c("main", "interaction")) {
+    keys <- point_colours(effect)
+    expect_length(keys, 3L)
+    expect_length(unique(keys), 3L)
+  }
+})
+
+test_that("text with markup follows the size of the figure", {
+  skip_if_not_installed("ggtext")
+  d <- data.frame(cond = rep(c("a", "b"), each = 10), g = c("k", "l"), y = 1:20)
+  p <- .resize_figure(generateEffectPlot(d, "cond", "y", "g", useLatexMarkup = TRUE), 7)
+  size <- function(e) ggplot2::calc_element(e, ggplot2::theme_get() + p$theme)$size
+  # They stayed at 18 and 17 pt.
+  expect_equal(c(size("axis.title.y"), size("axis.text.x"), size("legend.text")), c(8.05, 7, 6.3))
+})
+
 test_that("generateEffectPlot applies custom axis and legend labels", {
   df <- data.frame(
     strat = rep(c("A", "B"), each = 10),

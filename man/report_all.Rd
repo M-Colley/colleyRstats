@@ -29,7 +29,8 @@ report_all(
 \item{labels}{optional named character vector mapping a dv name to its
 axis label, e.g. \code{c(tlx_mental = "Mental Demand")}}
 
-\item{xlabels}{optional labels for the x-axis, passed to every plot}
+\item{xlabels}{optional labels for the x-axis of every plot: one per level of
+\code{iv}, in the order of the levels, or named by level}
 
 \item{plotType}{either "box", "violin", or "boxviolin" (default)}
 

@@ -22,7 +22,8 @@
 #' @param design \code{"between"} for between-subjects data (default) or
 #'   \code{"within"} for repeated measures
 #' @param ylab label for the dependent variable; defaults to \code{dv}
-#' @param xlabels optional labels for the x-axis
+#' @param xlabels optional labels for the x-axis: one per level of \code{iv}, in the
+#'   order of the levels, or named by level, e.g. `c(a = "Baseline")`
 #' @param plotType either "box", "violin", or "boxviolin" (default)
 #' @param sink_to optional path of a \code{.tex} file; the methods sentence,
 #'   omnibus result, and post-hoc sentences are written there so a manuscript
@@ -82,8 +83,10 @@ analyze_and_report <- function(data, dv, iv, design = c("between", "within"), yl
     .require_subject(subject)
   }
   .check_columns(data, c(dv, iv, subject))
+  .check_numeric_outcome(data, dv)
 
   # One complete-case data set for every step below (see Details).
+  all_rows <- data
   if (design == "within") {
     data <- .prepare_within_data(data, iv, dv, subject)$data
   } else {
@@ -95,6 +98,7 @@ analyze_and_report <- function(data, dv, iv, design = c("between", "within"), yl
     }
   }
 
+  xlabels <- .name_xlabels(xlabels, iv, data, all_rows)
   .warn_if_ordinal(data[[dv]], dv)
 
   methods_note <- assumption_methods_text(
@@ -199,7 +203,8 @@ analyze_and_report <- function(data, dv, iv, design = c("between", "within"), yl
 #' @param design \code{"between"} (default) or \code{"within"}
 #' @param labels optional named character vector mapping a dv name to its
 #'   axis label, e.g. \code{c(tlx_mental = "Mental Demand")}
-#' @param xlabels optional labels for the x-axis, passed to every plot
+#' @param xlabels optional labels for the x-axis of every plot: one per level of
+#'   \code{iv}, in the order of the levels, or named by level
 #' @param plotType either "box", "violin", or "boxviolin" (default)
 #' @param sink_dir optional directory; each dv's sentences are written to
 #'   \code{<sink_dir>/<dv>.tex} so a manuscript can \code{\\input{}} them.

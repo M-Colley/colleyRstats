@@ -1332,9 +1332,8 @@ animate_mobo2 <- function(data, x = "Iteration", y, filename, ..., fps = 5, end_
 #'   labels the means; the test is chosen from the design, not from a
 #'   normality check. \code{"pretest"} reproduces colleyRstats 0.3.2: a
 #'   Shapiro-Wilk check chooses between the parametric and the rank-based
-#'   test (known problem: normal but heteroscedastic data are sent to rank
-#'   tests, and a non-significant Shapiro-Wilk test is not evidence of
-#'   normality).
+#'   test (known problem: a non-significant Shapiro-Wilk test is not evidence
+#'   of normality).
 #'
 #' @section Conditions without variation:
 #' The parametric tests are not defined when the difference between two conditions
@@ -1431,9 +1430,8 @@ ggwithinstatsWithPriorNormalityCheck <- function(data, x, y, ylab, xlabels = NUL
 #'   labels the means; the test is chosen from the design, not from a
 #'   normality check. \code{"pretest"} reproduces colleyRstats 0.3.2: a
 #'   Shapiro-Wilk check chooses between the parametric and the rank-based
-#'   test (known problem: normal but heteroscedastic data are sent to rank
-#'   tests, and a non-significant Shapiro-Wilk test is not evidence of
-#'   normality).
+#'   test (known problem: a non-significant Shapiro-Wilk test is not evidence
+#'   of normality).
 #'
 #' @section Groups without variation:
 #' Welch's ANOVA is not defined when all values of a group are equal, e.g. because
@@ -1517,9 +1515,8 @@ ggbetweenstatsWithPriorNormalityCheck <- function(data, x, y, ylab, xlabels = NU
 #'   labels the means; the test is chosen from the design, not from a
 #'   normality check. \code{"pretest"} reproduces colleyRstats 0.3.2: a
 #'   Shapiro-Wilk check chooses between the parametric and the rank-based
-#'   test (known problem: normal but heteroscedastic data are sent to rank
-#'   tests, and a non-significant Shapiro-Wilk test is not evidence of
-#'   normality).
+#'   test (known problem: a non-significant Shapiro-Wilk test is not evidence
+#'   of normality).
 #'
 #' @inheritSection ggbetweenstatsWithPriorNormalityCheck Groups without variation
 #'
@@ -1599,9 +1596,8 @@ ggbetweenstatsWithPriorNormalityCheckAsterisk <- function(data, x, y, ylab, xlab
 #'   labels the means; the test is chosen from the design, not from a
 #'   normality check. \code{"pretest"} reproduces colleyRstats 0.3.2: a
 #'   Shapiro-Wilk check chooses between the parametric and the rank-based
-#'   test (known problem: normal but heteroscedastic data are sent to rank
-#'   tests, and a non-significant Shapiro-Wilk test is not evidence of
-#'   normality).
+#'   test (known problem: a non-significant Shapiro-Wilk test is not evidence
+#'   of normality).
 #'
 #' @inheritSection ggwithinstatsWithPriorNormalityCheck Conditions without variation
 #'

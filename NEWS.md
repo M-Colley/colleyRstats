@@ -364,6 +364,12 @@ corrections under "Wrong or missing results" apply to every setting.
 
 ### Other fixes
 
+- The list of names that cannot become a LaTeX command includes all commands of the ACM
+  class 'acmart'. A condition called `MR` stopped the compilation there.
+- `rFromWilcox()` warns when an exact p-value gives an r above 1.
+- The help pages of the plot wrappers, `analyze_and_report()` and `report_all()` said that
+  `selection = "pretest"` sends normal data with unequal variances to rank tests. The
+  figures use Welch's test for such data.
 - The plot wrappers, `analyze_and_report()` and `report_all()` accept columns with names
   such as `max`, `min` or `estimate`, which 'ggstatsplot' uses itself. They stopped with
   "Names must be unique".

@@ -166,6 +166,8 @@ test_that("emit_name_macros skips names that are already LaTeX commands", {
   )
   expect_identical(lines, "\\newcommand{\\Video}{Video}")
   expect_warning(suppressMessages(emit_name_macros("endpoint")), "already LaTeX commands")
+  # \MR is a command of 'acmart'
+  expect_warning(suppressMessages(emit_name_macros("MR")), "already LaTeX commands")
   # the package's own macros are no exception
   expect_warning(suppressMessages(emit_name_macros("p")), "already LaTeX commands")
 })

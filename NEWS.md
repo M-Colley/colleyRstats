@@ -148,6 +148,7 @@ corrections under "Wrong or missing results" apply to every setting.
   Wald chi-square tests of mixed models are liberal with few clusters.
 - The texts say when a binary outcome with likelihood-ratio tests has fewer than 10
   successes or fewer than 10 failures, because these tests can find effects too often then.
+  They also say when a category of a clustered nominal outcome has fewer than 15 answers.
 - `fit_recommended()` checks the proportional-odds assumption of cumulative link
   models with `ordinal::nominal_test()` and `ordinal::scale_test()` on the
   fixed-effects model. The result is in `$methods` and `$proportional_odds`. The text

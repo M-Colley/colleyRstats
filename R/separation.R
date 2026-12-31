@@ -94,7 +94,23 @@
 # factors), 25% of the tests of the main effects were significant with 3 or 4 successes, 10%
 # with 5 to 8, and 6% with 9 or more. The score test would be better, but mixed models have
 # none.
-.few_events_text <- function(model, outcome) {
+#
+# For the model of a clustered nominal outcome, `categories` has the values of the outcome. In
+# 1301 simulated data sets without an effect (12 to 24 participants, 2 x 3 conditions, three
+# categories), 11% to 15% of the tests of the factor with three levels and of the interaction
+# were significant with 3 to 14 answers in the rarest category, and 7% to 9% with more. When
+# this category never occurred with one level of the factor, it was 29% (115 data sets).
+.few_events_text <- function(model, outcome, categories = NULL) {
+  often <- function(n, limit) {
+    paste0(
+      " occurs only ", if (n == 1) "once" else paste(n, "times"), ". With fewer than ", limit,
+      " such values, likelihood-ratio tests can find effects too often."
+    )
+  }
+  if (!is.null(categories)) {
+    n <- sort(table(droplevels(categories)))[1L]
+    return(if (n < 15) paste0("The value `", names(n), "` of `", outcome, "`", often(n[[1L]], 15)))
+  }
   if (!grepl("^(quasi|beta)?binomial", .mixed_model_info(model)$family)) {
     return(NULL)
   }
@@ -105,12 +121,7 @@
     y <- cbind(y, 1 - y) * if (is.null(stats::model.weights(mf))) 1 else stats::model.weights(mf)
   }
   n <- round(min(colSums(y)))
-  if (n < 10) {
-    paste0(
-      "The rarer value of `", outcome, "` occurs only ", if (n == 1) "once" else paste(n, "times"),
-      ". With fewer than 10 such values, likelihood-ratio tests can find effects too often."
-    )
-  }
+  if (n < 10) paste0("The rarer value of `", outcome, "`", often(n, 10))
 }
 
 

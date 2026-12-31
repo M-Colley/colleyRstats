@@ -521,6 +521,9 @@ test_that("mixed nominal models get likelihood-ratio tests", {
   expect_true(f$converged)
   expect_match(f$methods, "Poisson model of the counts (Chen & Kuo, 2001) with maximum likelihood.", fixed = TRUE)
   expect_match(f$methods, "There is no observation with `pick` = bike and `my g` = c, so a coefficient of the model is infinite", fixed = TRUE)
+  rare <- "The value `bike` of `pick` occurs only 14 times. With fewer than 15 such values, likelihood-ratio tests can find effects too often."
+  expect_no_match(f$methods, "can find effects too often", fixed = TRUE)
+  expect_match(run(d[seq_len(nrow(d))[-which(d$pick == "bike")[-(1:14)]], ])$methods, rare, fixed = TRUE)
 
   # "bike" only occurs with a large value of `size`. The likelihood is flat in the SD of its
   # random effects. If the optimizer stops above 20, there is no test.

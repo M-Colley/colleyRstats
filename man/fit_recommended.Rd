@@ -316,6 +316,11 @@ tests of such a model are likelihood-ratio tests, and \code{$methods} names the
 condition. An infinite ratio is \code{Inf} or 0 in \code{$contrasts} and has no
 confidence interval. With very few events, these tests are slightly liberal: in
 simulations with 12 observations per condition, the type I error was up to .08.
+In a model with interactions, a main effect is an average over all conditions. When
+all levels of the factor have the same single value in one condition, their
+difference is not defined there, so this main effect has no test (\code{NA}), and a
+warning says so. Use \code{interaction = FALSE} or leave this condition out. The
+interaction is tested with the other conditions and has fewer degrees of freedom.
 The same happens in a model of a nominal outcome with a \code{cluster} when a category
 never occurs in a condition.
 }

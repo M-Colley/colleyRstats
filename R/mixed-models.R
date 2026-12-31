@@ -1784,17 +1784,16 @@ print.colley_recommendation <- function(x, ...) {
 }
 
 
-# Internal: the summands of the right-hand side of a formula, as a list.
-.summands <- function(e) {
-  if (is.call(e) && identical(e[[1L]], as.name("+"))) do.call(c, lapply(as.list(e)[-1L], .summands)) else list(e)
-}
-
-
-# Internal: a formula without its random-effect terms.
-.drop_bars <- function(f) {
-  fixed <- Filter(Negate(.has_bars), .summands(f[[length(f)]]))
-  f[[length(f)]] <- if (length(fixed)) Reduce(function(a, b) call("+", a, b), fixed) else 1
-  f
+# Internal: the random-effect terms of the right-hand side of a formula, as a list. They
+# can be on both sides of a plus sign and before a minus sign, as in y ~ a * b + (1 | id) - a:b.
+.bar_terms <- function(e) {
+  if (!.has_bars(e)) {
+    list()
+  } else if (as.character(e[[1L]])[[1L]] %in% c("+", "-")) {
+    do.call(c, lapply(as.list(e)[-1L], .bar_terms))
+  } else {
+    list(e)
+  }
 }
 
 
@@ -2218,7 +2217,7 @@ print.colley_recommendation <- function(x, ...) {
   if (inherits(model, "clmm2")) {
     return(stats::delete.response(attr(model$location, "terms")))
   }
-  stats::terms(.drop_bars(stats::formula(model)))
+  stats::terms(model)
 }
 
 .model_frame <- function(model) {

@@ -312,6 +312,24 @@ test_that("the null models keep offsets, weights, random effects and rows", {
 })
 
 
+test_that("a term after a minus sign is left out of the null models", {
+  skip_if_not_installed("lme4")
+  skip_if_not_installed("emmeans")
+  set.seed(21)
+  d <- expand.grid(trial = 1:3, id = factor(1:16), g = c("a", "b", "c"))
+  d$h <- factor(ifelse(as.integer(d$id) %% 2, "p", "q"))
+  d$y <- stats::rpois(nrow(d), exp(1 + stats::rnorm(16, sd = 0.5)[d$id])) * (d$g != "c")
+  check <- function(fun) {
+    expected <- quiet(.omnibus_table(fun(y ~ g + h + (1 | id), d, stats::poisson())))
+    expect_identical(expected$method, c("LRT", "LRT"))
+    expect_equal(quiet(.omnibus_table(fun(y ~ g * h + (1 | id) - g:h, d, stats::poisson()))), expected, tolerance = 1e-4)
+  }
+  check(lme4::glmer)
+  skip_if_not_installed("glmmTMB")
+  check(glmmTMB::glmmTMB)
+})
+
+
 test_that("a 'glmmTMB' model with a flat likelihood still gets its tests", {
   skip_on_cran() # slow
   skip_if_not_installed("glmmTMB")

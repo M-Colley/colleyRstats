@@ -239,6 +239,12 @@ corrections under "Wrong or missing results" apply to every setting.
 - `score_reliability()` leaves out items to which everyone gave the same response, as
   `psych::alpha()` does, and names them in `note`. One such item was enough to lose
   omega, and alpha was too small (.90 instead of .92 with one of seven items).
+- The adjusted p-values of Dunn's test could contradict each other: with
+  `method = "bh"`, the comparison with p = .023 was significant (adjusted p = .046) and
+  the one with p = .017 was not (adjusted p = .050). 'FSA' and 'dunn.test' leave out the
+  last step of the Holm, Hochberg, Benjamini-Hochberg and Benjamini-Yekutieli methods.
+  `reportDunnTest()`, `reportDunnTestTable()` and `fit_recommended()` complete them now,
+  so the values are those of `p.adjust()`.
 - `replace_values()` did not find 100000 in an integer or text column, because R
   writes this number as `1e+05`.
 - `replace_values()` turned an ordered factor into an unordered one, so

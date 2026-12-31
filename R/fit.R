@@ -963,6 +963,32 @@
 }
 
 
+# Internal: the ANOVA table of an 'afex' model in which each within-subjects term has the
+# Greenhouse-Geisser correction, and the epsilon of each term. 'afex' leaves the correction
+# out without a message when a term has more degrees of freedom than there are for its error
+# matrix, e.g. 4 x 4 conditions with 8 participants (`left_out`). The formula of the epsilon
+# needs no inverse of this matrix.
+.gg_table <- function(model) {
+  tab <- model$anova_table
+  terms <- rownames(tab)
+  epsilon <- vapply(terms, function(term) {
+    P <- model$Anova$P[[term]]
+    if (ncol(P) < 2L) {
+      return(NA_real_)
+    }
+    U <- solve(crossprod(P), model$Anova$SSPE[[term]])
+    sum(diag(U))^2 / (ncol(P) * sum(U * t(U)))
+  }, numeric(1))
+  left_out <- !is.na(epsilon) & model$Anova$singular[terms] %in% TRUE
+  for (i in which(left_out)) {
+    tab[i, c("num Df", "den Df")] <- tab[i, c("num Df", "den Df")] * epsilon[[i]]
+    tab[i, "MSE"] <- tab[i, "MSE"] / epsilon[[i]]
+    tab[i, "Pr(>F)"] <- stats::pf(tab[i, "F"], tab[i, "num Df"], tab[i, "den Df"], lower.tail = FALSE)
+  }
+  list(table = tab, epsilon = epsilon, left_out = terms[left_out])
+}
+
+
 # Internal: add the generalized eta squared of a repeated-measures ANOVA to its
 # omnibus table, with a two-sided 95% CI (columns ges, ges_low, ges_high for
 # .omnibus_sentences()). `ges` are the values of afex. The interval is the one of
@@ -1572,10 +1598,10 @@
       }
       fml <- .fit_formula(outcome, predictors, random = .rm_error_term(cluster, rm_w))
       r <- .fit_eval(quote(afex::aov_car), fml, data, anova_table = list(correction = "GG", es = "ges"))
-      tab <- r$model$anova_table
+      gg <- .gg_table(r$model)
+      tab <- gg$table
       omni <- .anova_rows(tab)
-      adj <- tryCatch(suppressWarnings(summary(r$model)$pval.adjustments), error = function(e) NULL)
-      omni$epsilon <- if (is.null(adj)) NA_real_ else unname(adj[match(omni$term, rownames(adj)), "GG eps"])
+      omni$epsilon <- unname(gg$epsilon[omni$term])
       # Between-subjects terms of a mixed design are ordinary F tests (no epsilon).
       omni$method <- ifelse(is.na(omni$epsilon), "F", "GG")
       omni <- .add_ges(omni, tab[omni$term, "ges"])
@@ -1590,7 +1616,13 @@
         warnings = r$warnings, messages = r$messages, rm_within = rm_w, level_map = level_map,
         notes = paste0(
           "Degrees of freedom are Greenhouse-Geisser corrected (the epsilon is reported with each ",
-          "test) and the effect size is generalized eta squared (Olejnik & Algina, 2003)."
+          "test) and the effect size is generalized eta squared (Olejnik & Algina, 2003).",
+          if (length(gg$left_out) > 0L) {
+            paste0(
+              " 'afex' leaves out the correction of ", .and_list(gg$left_out), " because of the small number ",
+              "of participants. It was added with the same formula, which is conservative for so few participants."
+            )
+          }
         )
       )
     } else {

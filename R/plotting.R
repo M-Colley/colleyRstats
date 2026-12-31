@@ -297,6 +297,12 @@
       ))
     }
   }
+  if (type == "parametric" && nlevels(g) > 2L && nrow(wide) < nlevels(g)) {
+    return(paste0(
+      "'afex' leaves out the Greenhouse-Geisser correction for fewer participants (", nrow(wide),
+      ") than conditions (", nlevels(g), "). Use `fit_recommended()`, which adds it."
+    ))
+  }
   NULL
 }
 
@@ -1341,6 +1347,10 @@ animate_mobo2 <- function(data, x = "Iteration", y, filename, ..., fps = 5, end_
 #' warning gives the reason. When all participants have the same value in two of
 #' several conditions, only this comparison has no test, and
 #' [reportggstatsplotPostHoc()] says so.
+#'
+#' With fewer participants than conditions, 'afex' leaves out the
+#' Greenhouse-Geisser correction. The figure then shows the data only, too.
+#' [fit_recommended()] adds the correction.
 #'
 #' @return A \code{ggplot} object produced by \code{ggstatsplot::ggwithinstats} with additional significance annotations, which can be printed or modified.
 #' @export

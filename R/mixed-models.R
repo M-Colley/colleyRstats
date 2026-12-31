@@ -461,6 +461,8 @@ classify_outcome <- function(y, ordinal_max_levels = 11L) {
 # levels holds at least two participants (a mixed or split-plot design). Such
 # designs can be analysed as a repeated-measures ANOVA, with a separate error
 # term per within effect, instead of with a single random intercept.
+# `few`: the highest-order within term has more df than its error matrix, so that 'afex'
+# leaves out its Greenhouse-Geisser correction (see .gg_table()).
 # `needs_strata`: a within factor has more than two levels (sphericity) or
 # there are several within factors (a random intercept would pool their error
 # strata). `within`/`between`: the predictor names of each kind.
@@ -490,6 +492,7 @@ classify_outcome <- function(y, ordinal_max_levels = 11L) {
   }
   out$complete <- isTRUE(ok)
   out$needs_strata <- out$complete && (length(w) >= 2L || any(n_lev > 2L))
+  out$few <- out$complete && prod(n_lev - 1L) > nrow(tab) - if (length(b)) nrow(unique(ids[b])) else 1L
   out$within <- w
   out$between <- b
   out
@@ -1024,7 +1027,7 @@ recommend_test <- function(data, outcome, predictors = NULL, cluster = NULL,
     safe_names = .safe_names(d, intersect(c(outcome, predictors, cluster), names(d))),
     rm_anova = identical(rm_method, "anova") && isTRUE(rm_design$needs_strata),
     rm_complete = isTRUE(rm_design$complete), art_strata = identical(art_error, "strata"),
-    rm_within = rm_design$within, rm_between = rm_design$between
+    rm_within = rm_design$within, rm_between = rm_design$between, rm_few = isTRUE(rm_design$few)
   ))
 
   # Rank-based engines are fitted with random intercepts only; the recommendation must
@@ -1314,7 +1317,10 @@ recommend_test <- function(data, outcome, predictors = NULL, cluster = NULL,
     if (length(ctx$rm_between)) " of the within-subject factors" else "", ", so a ",
     if (length(ctx$rm_between)) "mixed-design" else "repeated-measures",
     " ANOVA with Greenhouse-Geisser corrected degrees of freedom is appropriate; ",
-    "a random-intercept mixed model would assume equal variances and covariances across conditions (compound symmetry)"
+    "a random-intercept mixed model would assume equal variances and covariances across conditions (compound symmetry)",
+    if (ctx$rm_few) {
+      "; with so few participants 'afex' leaves out the correction of some terms, and `fit_recommended()` adds it"
+    }
   )
   prespecified <- !identical(ctx$selection, "pretest")
   apriori <- "; the test is chosen from the measurement scale and the design, not from tests of normality or equal variances"

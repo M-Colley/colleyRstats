@@ -678,6 +678,9 @@ test_that("messages, errors and the .tex file have the names of the data", {
     fit_recommended(d[!(d$`UI type` == "a" & d$size == "s"), ], "time (s)", c("UI type", "size"), cluster = "P ID", verbose = FALSE),
     "no observations with `UI type` = a and `size` = s", fixed = TRUE
   )
+  # Arguments with column names, also without any
+  f <- fit_recommended(d, "time (s)", c("UI type", "size"), cluster = "P ID", random_slopes = character(0), verbose = FALSE, rm_method = "lmm")
+  expect_identical(f$random, "(1 | `P ID`)")
 })
 
 

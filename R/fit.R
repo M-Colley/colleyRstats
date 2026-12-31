@@ -2609,7 +2609,10 @@ fit_recommended <- function(data, outcome, predictors = NULL, cluster = NULL,
 
   map <- .safe_names(data, c(outcome, predictors, cluster))
   if (length(map) > 0L) {
-    new <- function(x) if (!is.null(x)) unname(ifelse(x %in% names(map), map[x], x))
+    new <- function(x) {
+      hit <- which(x %in% names(map))
+      replace(x, hit, map[x[hit]])
+    }
     data <- as.data.frame(data)
     names(data) <- new(names(data))
     fit <- .with_data_names(map = map, fit_recommended(

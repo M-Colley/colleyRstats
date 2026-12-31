@@ -71,6 +71,13 @@ test_that("several conditions with one outcome value are compared correctly", {
   expect_equal(f$contrasts$estimate, c(Inf, Inf, NA))
   expect_equal(f$contrasts$p.value[3], 1)
   expect_match(f$text[5], "was not significant \\(\\$\\\\chi\\^2\\(1\\) = 0.00\\$, ")
+
+  skip_if_not_installed("ordinal")
+  # The same rating in a and b
+  d$rating <- ifelse(d$g == "c", 1 + d$x %% 5, 1)
+  f <- fit_recommended(d, "rating", "g", outcome_type = "ordinal", verbose = FALSE)
+  expect_equal(f$contrasts$estimate, c(NA, -Inf, -Inf))
+  expect_match(f$text[3], "was not significant \\(\\$\\\\chi\\^2\\(1\\) = 0.00\\$, ")
 })
 
 

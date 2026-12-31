@@ -1514,7 +1514,12 @@
           call. = FALSE
         )
       }
-      test <- eval(str2lang(rec$fit_call), list(your_data = data))
+      # An answer that only participants without any change gave has no variance. The degrees
+      # of freedom come from the rank of the covariance matrix, so the test is right.
+      test <- withCallingHandlers(
+        eval(str2lang(rec$fit_call), list(your_data = data)),
+        warning = function(w) if (grepl("zero diagonal elements", conditionMessage(w), fixed = TRUE)) invokeRestart("muffleWarning")
+      )
       model <- structure(list(
         statistic = c("chi-squared" = as.numeric(coin::statistic(test))), parameter = c(df = test@statistic@df),
         p.value = as.numeric(coin::pvalue(test)), method = sub(" \\(strata: .*$", "", rec$recommendation),

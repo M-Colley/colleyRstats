@@ -1057,7 +1057,8 @@ test_that("a nominal outcome with one answer per condition is compared within pa
   same <- two$`P ID` == 16
   expected <- stats::mcnemar.test(table(split(two$choice[!same], two$ui[!same])), correct = FALSE)
   two$choice[same] <- "w"
-  expect_equal(run(two)$anova[c("statistic", "p")], data.frame(statistic = expected$statistic, p = expected$p.value), ignore_attr = TRUE)
+  expect_no_warning(fit <- run(two))
+  expect_equal(fit$anova[c("statistic", "p")], data.frame(statistic = expected$statistic, p = expected$p.value), ignore_attr = TRUE)
 
   # Six participants answer a, then b. Six others answer c, then d. The covariance matrix of
   # the test is singular.

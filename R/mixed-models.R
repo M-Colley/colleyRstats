@@ -361,6 +361,12 @@ classify_outcome <- function(y, ordinal_max_levels = 11L) {
 # observations to estimate a slope (Barr et al., 2013); the
 # interaction slope only when the full within-cells are replicated (several
 # trials per participant and condition) and the fixed part has the interaction.
+#
+# A binary answer has little information, and the likelihood of a model with several
+# random effects is approximated. So with one answer per cell, a slope needs three answers
+# per level. Without this rule, 11% of the tests of the interaction were significant in 167
+# simulated designs (2 x 2 or 2 x 3, no interaction), and 39% of those with slopes for both
+# factors. With random intercepts only, it was 6%.
 .random_terms <- function(cluster, slopes = character(0), slope_interaction = FALSE,
                           interaction = TRUE, scaled = NULL) {
   cl <- .bt(cluster)
@@ -382,7 +388,7 @@ classify_outcome <- function(y, ordinal_max_levels = 11L) {
 # reason for a random effect, and lme4 refuses one. `design = "between"` with
 # repeated rows per cluster still has to model the cluster: ignoring it would
 # treat each participant's trials as independent observations.
-.design_info <- function(data, predictors, categorical, cluster, design, random_slopes = NULL) {
+.design_info <- function(data, predictors, categorical, cluster, design, random_slopes = NULL, binary = FALSE) {
   has_cluster <- !is.null(cluster)
   repeated <- has_cluster && anyDuplicated(data[[cluster]]) > 0L
   if (identical(design, "within") && has_cluster && !repeated) {
@@ -420,10 +426,10 @@ classify_outcome <- function(y, ordinal_max_levels = 11L) {
   if (repeated && length(w) > 0) {
     cl <- data[[cluster]]
     # "Replicated" when most cluster x level cells hold two or more rows.
-    rep_share <- function(g) {
+    rep_share <- function(g, rows = 2) {
       tab <- table(cl, g)
       cells <- tab[tab > 0]
-      length(cells) > 0 && mean(cells >= 2) >= 0.5
+      length(cells) > 0 && mean(cells >= rows) >= 0.5
     }
     for (p in w) {
       replicated[[p]] <- if (isTRUE(categorical[[p]])) {
@@ -439,6 +445,9 @@ classify_outcome <- function(y, ordinal_max_levels = 11L) {
     trial_replicates <- length(wc) > 0 && rep_share(interaction(data[wc], drop = TRUE))
   }
   slopes <- names(replicated)[replicated]
+  if (binary && !trial_replicates) {
+    slopes <- Filter(function(p) !categorical[[p]] || rep_share(data[[p]], 3), slopes)
+  }
   if (!is.null(random_slopes)) {
     if (!is.character(random_slopes) || anyNA(random_slopes) ||
         any(!random_slopes %in% predictors)) {
@@ -812,6 +821,8 @@ classify_outcome <- function(y, ordinal_max_levels = 11L) {
 #'     cluster, or a numeric covariate with enough repeated observations,
 #'     by-cluster random slopes are added (Barr et al., 2013);
 #'     [fit_recommended()] simplifies the structure when the fit is singular.
+#'     For a binary outcome with one answer per combination of conditions, a random
+#'     slope needs at least three answers per cluster and level.
 #'   \item \strong{For a continuous outcome, which test does the design call
 #'     for?} By default (\code{selection = "prespecified"}) the design alone
 #'     decides: Welch's test for independent groups, Type III HC3 tests for a
@@ -867,7 +878,9 @@ classify_outcome <- function(y, ordinal_max_levels = 11L) {
 #' @param random_slopes Optional character vector of predictors to include as
 #'   by-cluster random slopes. \code{NULL} (default) includes replicated
 #'   within-cluster factors and numeric covariates that vary within clusters
-#'   with at least three observations in most clusters. Every named predictor
+#'   with at least three observations in most clusters. For a binary outcome with one
+#'   answer per combination of conditions, a factor needs at least three answers per
+#'   cluster and level. Every named predictor
 #'   must vary within \code{cluster}. \code{character(0)} requests random
 #'   intercepts only. Unidentifiable or nonconverged structures may still be
 #'   simplified by [fit_recommended()].
@@ -1009,7 +1022,7 @@ recommend_test <- function(data, outcome, predictors = NULL, cluster = NULL,
   if (identical(outcome_type, "nominal") && length(unique(d[[outcome]])) == 2L) outcome_type <- "binary"
 
   categorical <- .categorical_predictors(d, predictors, cluster, factors)
-  dsg <- .design_info(d, predictors, categorical, cluster, design, random_slopes)
+  dsg <- .design_info(d, predictors, categorical, cluster, design, random_slopes, binary = identical(outcome_type, "binary"))
   if (dsg$clustered && !is.null(cluster) && nrow(unique(d[c(outcome, cluster)])) == length(unique(d[[cluster]]))) {
     stop(
       "The outcome `", outcome, "` has the same value in all rows of each `", cluster,

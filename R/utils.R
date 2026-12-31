@@ -591,13 +591,14 @@ expand_latex_macros <- function(x, format = c("latex", "markdown")) {
   hi <- num(high)
   cl <- num(conf_level)
   if (is.na(cl)) cl <- 0.95
-  if (is.na(lo) || is.na(hi)) {
+  key <- tolower(if (is.null(name) || length(name) == 0L || is.na(name[1])) "" else as.character(name)[1])
+  rank_biserial <- grepl("rank biserial", key, fixed = TRUE)
+  if (is.na(lo) || is.na(hi) || (rank_biserial && anyNA(.rb_limits(est, lo, hi)))) {
     return("")
   }
-  key <- tolower(if (is.null(name) || length(name) == 0L || is.na(name[1])) "" else as.character(name)[1])
   pct <- paste0(format(round(100 * cl, 1), trim = TRUE), "\\%")
   squared_or_w <- grepl("eta2|omega2|epsilon2|kendall's w|cramer|cohen's w|pearson's c", key)
-  bounded <- squared_or_w || grepl("rank biserial", key, fixed = TRUE)
+  bounded <- squared_or_w || rank_biserial
   fmt <- if (bounded) .fmt_bounded else .fmt_num
 
   if (squared_or_w && is.finite(hi) && hi >= 1 - 1e-8) {

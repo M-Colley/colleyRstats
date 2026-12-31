@@ -1111,7 +1111,8 @@
         .es_clause("\\epsilon^{2}_{ordinal}", es$rank_epsilon_squared, es$CI_low, es$CI_high)
       } else {
         es <- as.data.frame(effectsize::rank_biserial(y ~ g, data = d, ci = 0.95, verbose = FALSE))
-        .es_clause("r_{rb}", es$r_rank_biserial, es$CI_low, es$CI_high)
+        lim <- .rb_limits(es$r_rank_biserial, es$CI_low, es$CI_high)
+        .es_clause("r_{rb}", es$r_rank_biserial, lim[[1L]], lim[[2L]])
       }
     },
     error = function(e) ""
@@ -2238,7 +2239,7 @@
     }, error = function(e) NULL)
     if (is.null(es)) next
     sgn <- if (isTRUE(tab$statistic[[i]] < 0)) -1 else 1
-    lims <- sort(sgn * c(es$low, es$high))
+    lims <- if (sgn < 0) -c(es$high, es$low) else c(es$low, es$high)
     tab$r_rb[[i]] <- sgn * es$r
     tab$r_rb_low[[i]] <- lims[[1]]
     tab$r_rb_high[[i]] <- lims[[2]]
@@ -2564,7 +2565,8 @@
 #' step-down adjustments such as Holm into intervals and Bonferroni-adjusts
 #' those intervals. ART-C contrasts are differences in aligned ranks, so their
 #' sentences give the t test and a rank-biserial correlation with a two-sided
-#' 95% CI on the raw outcome instead of the estimate. When the omnibus ART
+#' 95% CI on the raw outcome instead of the estimate. A correlation of 1 or -1
+#' has no interval. When the omnibus ART
 #' uses \code{Error()} strata, main-effect ART-C contrasts use those strata
 #' (each within effect against its own error term), and simple effects come
 #' from the random-intercept ART model: ART-C on the strata model cannot

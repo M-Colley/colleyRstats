@@ -1801,8 +1801,10 @@ reportggstatsplotPostHoc <- function(data, p, iv = "testiv", dv = "testdv", labe
 #' \code{\\newcommand{\\rankbiserial}[1]{$r_{rb} = #1$}}.
 #'
 #' The rank-biserial correlation is printed with its two-sided 95% confidence
-#' interval. Dunn's test assumes independent groups; pass `subject` to have the
-#' function stop when a subject occurs in more than one level of `iv`.
+#' interval. A correlation of 1 or -1 has no interval, because Fisher's
+#' transformation has no value there. Dunn's test assumes independent groups;
+#' pass `subject` to have the function stop when a subject occurs in more than
+#' one level of `iv`.
 #'
 #' @param d the dunn test object
 #' @param data the data frame
@@ -2483,11 +2485,12 @@ reportDunnTestTable <- function(d = NULL, data, iv = "testiv", dv = "testdv", or
     es <- effectsize::rank_biserial(Pair(x, y) ~ 1, data = pairs)
   }
   r <- es$r_rank_biserial
-  lo <- es$CI_low
-  hi <- es$CI_high
   if (is.na(r)) {
     stop("the rank-biserial correlation is undefined for these data")
   }
+  lims <- .rb_limits(r, es$CI_low, es$CI_high)
+  lo <- lims[[1L]]
+  hi <- lims[[2L]]
   # Report the magnitude; the direction is given by the sentence or the table.
   if (r < 0) {
     tmp <- lo
@@ -2496,6 +2499,13 @@ reportDunnTestTable <- function(d = NULL, data, iv = "testiv", dv = "testdv", or
     r <- -r
   }
   list(r = r, low = lo, high = hi, paired = paired)
+}
+
+# Internal: confidence limits of a rank-biserial correlation. effectsize uses Fisher's
+# transformation, which has no value for r = 1 or r = -1 (all pairs agree). It returns
+# [1, 1] there for any number of observations, so the limits are left out.
+.rb_limits <- function(r, low, high) {
+  if (abs(r) > 1 - 1e-8) c(NA_real_, NA_real_) else c(low, high)
 }
 
 # Internal: ", 95\\% CI: [low, high]" for a bounded effect size, or "" when no
@@ -2538,7 +2548,9 @@ reportDunnTestTable <- function(d = NULL, data, iv = "testiv", dv = "testdv", or
 #' sentence. With `adjust = "none"` the p-values are emitted as
 #' \code{\\p{}}/\code{\\pminor{}} rather than as \eqn{p_{adj}}. The effect size
 #' is the rank-biserial correlation computed from the raw data, reported with
-#' its two-sided 95% confidence interval. ART is most often used for
+#' its two-sided 95% confidence interval. A correlation of 1 or -1 (all pairs
+#' agree) has no interval, because Fisher's transformation has no value there.
+#' ART is most often used for
 #' within-subjects designs; pass `id` (the subject column) to obtain the
 #' matched-pairs rank-biserial effect size, which is then the default.
 #'

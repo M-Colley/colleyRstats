@@ -318,6 +318,26 @@ classify_outcome <- function(y, ordinal_max_levels = 11L) {
 }
 
 
+# Internal: the test of a nominal outcome when the participants have one answer per level
+# of the only predictor: the generalized Cochran-Mantel-Haenszel test with the participants
+# as strata (Agresti, 2013). Participants who always give the same answer have no
+# information in it. A category that only they chose would make its covariance matrix
+# singular.
+#
+# The mixed model is not reliable for this design, because the Laplace approximation of its
+# likelihood is far off. In simulations with 16 participants, three conditions and no
+# effect, 16% of its tests were significant, and 3% of these tests.
+.cmh_call <- function(outcome, predictor, cluster) {
+  y <- .bt(outcome)
+  id <- .bt(cluster)
+  paste0(
+    "dplyr::filter(your_data, dplyr::n_distinct(", y, ") > 1, .by = ", id, ") |> stats::xtabs(~ ",
+    paste(.bt(predictor), y, id, sep = " + "), ", data = _, drop.unused.levels = TRUE) |> ",
+    "stats::mantelhaen.test(correct = FALSE)"
+  )
+}
+
+
 # Internal: the predictors as terms of a formula, those in `scaled` as scale(x).
 # Models that are fitted by numerical optimization get standardized numeric
 # predictors in the fixed and in the random part. Otherwise the unit of a predictor
@@ -810,7 +830,9 @@ classify_outcome <- function(y, ordinal_max_levels = 11L) {
 #' counterparts: linear mixed models (LMM), generalized linear mixed models
 #' (GLMM, \code{lme4}/\code{glmmTMB}), cumulative link mixed models (CLMM,
 #' \code{ordinal}) and multinomial mixed models (fitted with \code{glmmTMB} as
-#' the equivalent Poisson model; Chen & Kuo, 2001).
+#' the equivalent Poisson model; Chen & Kuo, 2001). A nominal outcome with one answer
+#' per participant and condition gets the generalized Cochran-Mantel-Haenszel test,
+#' unless \code{random_slopes} is given.
 #' \code{selection = "pretest"} adds ordinary ANOVA (Type III sums of squares
 #' for factorial designs) and the rank-based methods (Kruskal--Wallis with
 #' Dunn's test, Wilcoxon, the Aligned Rank Transform, nparLD).
@@ -1038,6 +1060,9 @@ recommend_test <- function(data, outcome, predictors = NULL, cluster = NULL,
     random = dsg$random, normal = normal, homogeneous = homogeneous,
     dispersion = dispersion, n_groups = n_groups, selection = selection,
     n_categories = length(unique(d[[outcome]])),
+    # One answer per cluster and level of the only predictor, apart from a few cells.
+    one_answer = dsg$clustered && is.null(random_slopes) && length(predictors) == 1L &&
+      all(categorical, dsg$within) && !any(dsg$replicated),
     safe_names = .safe_names(d, intersect(c(outcome, predictors, cluster), names(d))),
     rm_anova = identical(rm_method, "anova") && isTRUE(rm_design$needs_strata),
     rm_complete = isTRUE(rm_design$complete), art_strata = identical(art_error, "strata"),
@@ -1058,7 +1083,7 @@ recommend_test <- function(data, outcome, predictors = NULL, cluster = NULL,
     re <- .re_structures(cluster, random$slopes, dsg$numeric, random$slope_interaction)
     random$term <- random$candidates <- paste(c(re$intercept, re$components), collapse = " + ")
   }
-  if (identical(rec$model_function, "nparLD::nparLD")) random <- NULL
+  if (rec$model_function %in% c("nparLD::nparLD", "stats::mantelhaen.test")) random <- NULL
 
   n_clusters <- if (dsg$clustered && !is.null(cluster)) length(unique(d[[cluster]])) else NA_integer_
 
@@ -1193,7 +1218,17 @@ recommend_test <- function(data, outcome, predictors = NULL, cluster = NULL,
       )
     },
     count = .recommend_count(ctx, f_mixed, f_fixed, make, if (clustered) points("lme4::glmer")),
-    nominal = if (clustered) {
+    nominal = if (isTRUE(ctx$one_answer)) {
+      make(
+        paste0("Generalized Cochran-Mantel-Haenszel test (strata: ", cl, ")"), "stats::mantelhaen.test", NA_character_,
+        .cmh_call(ctx$outcome, predictors, cl),
+        paste0(
+          "the outcome is unordered categorical with one answer per `", cl, "` and level of `", predictors,
+          "`, so the answers are compared within each `", cl, "`"
+        ),
+        alternatives = "a multinomial logistic mixed model (glmmTMB) with several answers per condition"
+      )
+    } else if (clustered) {
       new <- function(x) ifelse(x %in% names(ctx$safe_names), ctx$safe_names[x], x)
       make(
         "Multinomial logistic mixed model (baseline-category logit)", "glmmTMB::glmmTMB", NA_character_,
@@ -1668,7 +1703,7 @@ recommend_test <- function(data, outcome, predictors = NULL, cluster = NULL,
       "The likelihood was computed with adaptive Gauss-Hermite quadrature (", sub("nAGQ = ", "", points), " points)."
     ))
   }
-  if (identical(x$outcome_type, "nominal") && isTRUE(x$clustered)) {
+  if (identical(x$outcome_type, "nominal") && !is.null(x$random)) {
     s <- c(s, if (length(x$random$slopes) > 0L) {
       paste0("It has the random effects `", gsub("`", "", x$random$term, fixed = TRUE), "` for each category of the outcome.")
     } else {
@@ -1684,7 +1719,8 @@ recommend_test <- function(data, outcome, predictors = NULL, cluster = NULL,
 
 # Internal: the routes that run a test without fitting a model.
 .classical_tests <- c(
-  "stats::t.test", "stats::oneway.test", "stats::wilcox.test", "stats::kruskal.test", "nparLD::nparLD"
+  "stats::t.test", "stats::oneway.test", "stats::wilcox.test", "stats::kruskal.test", "stats::mantelhaen.test",
+  "nparLD::nparLD"
 )
 
 
@@ -1702,7 +1738,7 @@ recommend_test <- function(data, outcome, predictors = NULL, cluster = NULL,
   }
   # Descriptive first words lose their capital; names and acronyms keep it.
   article <- .indefinite_article(s)
-  if (grepl("^(Factorial|Intercept|Linear regression|Logistic|Mixed-design|Multinomial|Negative|One-way|Rank|Repeated)", s)) {
+  if (grepl("^(Factorial|Generalized Cochran|Intercept|Linear regression|Logistic|Mixed-design|Multinomial|Negative|One-way|Rank|Repeated)", s)) {
     substr(s, 1L, 1L) <- tolower(substr(s, 1L, 1L))
   }
   paste(article, s)

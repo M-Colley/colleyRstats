@@ -599,7 +599,18 @@
     df <- rank(X[keep, , drop = FALSE]) - rank(W[keep, , drop = FALSE])
     constant <- X[unlist(cells), , drop = FALSE]
     chisq <- if (df > 0L) {
-      tryCatch(max(0, 2 * (limit$loglik - .refit(model, W, keep)$loglik)), error = function(e) {
+      tryCatch({
+        null <- .refit(model, W, keep)
+        if (max(.nominal_sd(model), .nominal_sd(null$model)) > 20) {
+          stop(
+            "the SD of a random effect is estimated above 20, so the clusters have too few answers for a multinomial ",
+            "mixed model. With one answer per cluster and condition, `fit_recommended()` has another test for a single ",
+            "predictor that varies within clusters. Combine several such predictors, for example with ",
+            "`interaction(data$a, data$b)`."
+          )
+        }
+        max(0, 2 * (limit$loglik - null$loglik))
+      }, error = function(e) {
         .result_warning("A likelihood-ratio test could not be computed: ", conditionMessage(e))
         NA_real_
       })
@@ -616,6 +627,21 @@
     if (df == 0L) df <- q$rank
     data.frame(chisq = chisq, df = df, p = stats::pchisq(chisq, df, lower.tail = FALSE))
   }))
+}
+
+
+# Internal: the largest SD of the random effects in a .nominal_mixed(), 0 for other models.
+# The first random effect has a fixed SD of 1000. With one answer per cluster and combination
+# of conditions, the estimated SDs were often above 100, and the approximation of the
+# likelihood is worthless then: chisq(2) = 100 in data without an effect. In simulations
+# with two predictors, 27% of 194 tests with an SD above 20 were significant. With repeated
+# trials, no SD was above 20 in 148 data sets, and 1% of the tests with an SD from 5 to 20
+# were significant.
+.nominal_sd <- function(model) {
+  if (!inherits(model, "glmmTMB") || is.null(model$modelInfo$map$theta)) {
+    return(0)
+  }
+  max(0, unlist(lapply(glmmTMB::VarCorr(model)$cond[-1L], attr, "stddev")))
 }
 
 

@@ -82,13 +82,9 @@
     }
   }
 
-  # A nominal outcome stored as text: the first level is the reference category.
   if (identical(outcome_type, "nominal") && !is.factor(data[[outcome]])) {
     data[[outcome]] <- factor(data[[outcome]])
-    say(
-      "Coerced `", outcome, "` to a factor with ", nlevels(data[[outcome]]),
-      " categories; '", levels(data[[outcome]])[1], "' is the reference category."
-    )
+    say("Coerced `", outcome, "` to a factor with ", nlevels(data[[outcome]]), " categories.")
   }
 
   for (p in predictors) {
@@ -1057,7 +1053,7 @@
     df1 = if (length(df)) df[[1L]] else NA_real_,
     df2 = if (length(df) > 1L) df[[2L]] else NA_real_,
     statistic = unname(model$statistic[[1L]]),
-    stat_name = if (grepl("chi", stat, ignore.case = TRUE)) "chisq" else stat,
+    stat_name = if (grepl("chi|\\^2|squared", stat, ignore.case = TRUE)) "chisq" else stat,
     p = model$p.value, method = model$method, stringsAsFactors = FALSE
   )
 }
@@ -1065,7 +1061,9 @@
 
 .htest_sentence <- function(model, outcome, predictors, data, alpha = 0.05) {
   tab <- .htest_rows(model, predictors)
-  test <- if (identical(tab$stat_name, "F")) {
+  test <- if (grepl("Mantel", tab$method, fixed = TRUE)) {
+    "The generalized Cochran--Mantel--Haenszel test"
+  } else if (identical(tab$stat_name, "F")) {
     "Welch's test"
   } else if (identical(tab$stat_name, "chisq")) {
     "The Kruskal--Wallis test"
@@ -1093,6 +1091,9 @@
 # (Kruskal-Wallis; the CI is a percentile bootstrap, seeded here) and the
 # rank-biserial correlation (Wilcoxon).
 .htest_effect_size <- function(tab, outcome, predictors, data) {
+  if (grepl("Mantel", tab$method, fixed = TRUE)) {
+    return("")
+  }
   tryCatch(
     {
       if (identical(tab$stat_name, "F")) {
@@ -1472,6 +1473,34 @@
           engine = "lmer", reporter = "report_glmm", controls = controls
         )
       }
+    },
+    "stats::mantelhaen.test" = {
+      varied <- tapply(as.character(data[[outcome]]), data[[cluster]], function(v) length(unique(v)) > 1L)
+      if (!any(varied)) {
+        stop(
+          "Every `", cluster, "` has the same `", outcome, "` at all levels of `", predictors,
+          "`, so there is no difference to test.",
+          call. = FALSE
+        )
+      }
+      model <- tryCatch(eval(str2lang(rec$fit_call), list(your_data = data)), error = function(e) {
+        stop(
+          "The generalized Cochran-Mantel-Haenszel test could not be computed (", conditionMessage(e),
+          "), because some categories of `", outcome, "` or some levels of `", predictors,
+          "` never occur together with the others within a `", cluster, "`. Merge or leave out rare categories.",
+          call. = FALSE
+        )
+      })
+      model$data.name <- paste0(outcome, " by ", predictors, ", strata: ", cluster)
+      result(model, "htest", NA_character_, "stats::mantelhaen.test", rec$fit_call,
+        anova = .htest_rows(model, predictors),
+        notes = if (!all(varied)) {
+          paste0(
+            "The test uses the answers of ", sum(varied), " of ", length(varied), " levels of `", cluster,
+            "`. The others have the same answer in all conditions, which has no information on the effect."
+          )
+        }
+      )
     },
     "ARTool::art" = {
       .fit_need("ARTool", "an aligned rank transform model")
@@ -2101,8 +2130,14 @@
   if (identical(fit$fun, "stats::oneway.test")) {
     return(.welch_contrasts(rec, data, adjust, say))
   }
-  # A Wilcoxon rank-sum test has two groups, so it is the pairwise comparison.
+  # The other classical tests of two groups are the pairwise comparison.
   if (identical(fit$engine, "htest")) {
+    if (nlevels(droplevels(data[[rec$predictors]])) > 2L) {
+      say(
+        "No pairwise post-hoc comparisons are computed for the generalized Cochran-Mantel-Haenszel test. Follow a ",
+        "significant effect up with the same test for each pair of conditions, and adjust the p-values."
+      )
+    }
     return(NULL)
   }
   no_posthoc <- c(
@@ -2623,6 +2658,18 @@
 #' get Type III likelihood-ratio tests (\code{car::Anova()}). An outcome with two
 #' categories is binary.
 #'
+#' With one answer per participant and condition, the generalized
+#' Cochran-Mantel-Haenszel test (\code{stats::mantelhaen.test()}; Agresti, 2013) compares
+#' the answers of each participant. Participants who always give the same answer have no
+#' information about the effect. A mixed model is not reliable for such data. In
+#' simulations with 16 participants, three conditions and no effect, 16% of its tests were
+#' significant. \code{random_slopes = character(0)} requests this mixed model.
+#'
+#' With several predictors and one answer per cell, the mixed model often cannot be
+#' estimated: the SD of a random effect becomes larger than 20. Its likelihood-ratio tests
+#' are missing then, and a warning says so. Combine predictors that vary within
+#' participants into one, e.g. \code{interaction(data$a, data$b)}, to test them together.
+#'
 #' The mixed model has independent random effects for each category: an intercept per
 #' cluster and, when trials repeat, one per cluster and condition, e.g.
 #' \code{(1 | id) + (1 | id:cond)}. A numeric predictor gets an uncorrelated random slope.
@@ -2797,7 +2844,9 @@
 #' @seealso [recommend_test()] for the choice alone, [plot_fit()] for a figure
 #'   using this model's tests, [analyze_and_report()] for the figure-plus-sentence
 #'   path through \pkg{ggstatsplot}.
-#' @references Barr, D. J., Levy, R., Scheepers, C., & Tily, H. J. (2013).
+#' @references Agresti, A. (2013). \emph{Categorical data analysis} (3rd ed.). Wiley.
+#'
+#'   Barr, D. J., Levy, R., Scheepers, C., & Tily, H. J. (2013).
 #'   Random effects structure for confirmatory hypothesis testing: Keep it
 #'   maximal. \emph{Journal of Memory and Language, 68}(3), 255--278.
 #'

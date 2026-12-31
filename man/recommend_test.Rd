@@ -180,7 +180,9 @@ models, cumulative link models, multinomial models, and their mixed-model
 counterparts: linear mixed models (LMM), generalized linear mixed models
 (GLMM, \code{lme4}/\code{glmmTMB}), cumulative link mixed models (CLMM,
 \code{ordinal}) and multinomial mixed models (fitted with \code{glmmTMB} as
-the equivalent Poisson model; Chen & Kuo, 2001).
+the equivalent Poisson model; Chen & Kuo, 2001). A nominal outcome with one answer
+per participant and condition gets the generalized Cochran-Mantel-Haenszel test,
+unless \code{random_slopes} is given.
 \code{selection = "pretest"} adds ordinary ANOVA (Type III sums of squares
 for factorial designs) and the rank-based methods (Kruskal--Wallis with
 Dunn's test, Wilcoxon, the Aligned Rank Transform, nparLD).

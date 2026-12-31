@@ -135,9 +135,11 @@ cat(rec_glmm$methods_text)
 ## Fitting and reporting the recommended models
 
 Once a model is fitted, the reporters turn it into manuscript-ready LaTeX/APA
-sentences. Each model term first gets a Type III omnibus test (Satterthwaite
-F for linear mixed models, a Wald chi-square otherwise) -- the test that answers
-"does condition matter?" for a factor with any number of levels. The
+sentences. Each model term first gets a Type III omnibus test, which answers
+"does condition matter?" for a factor with any number of levels. It is an F-test
+for linear models and for `glm()` with an estimated dispersion, and a Wald
+chi-square test for the other models. When a condition has only one value of a
+binary, count or ordinal outcome, it is a likelihood-ratio test. The
 coefficients follow, each labelled as what a treatment-coded coefficient is: a
 contrast against the reference level ("B vs. A of cond"), and in a model with an
 interaction, a contrast at the reference level of the other factor. Each comes

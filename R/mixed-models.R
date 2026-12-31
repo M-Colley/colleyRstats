@@ -1139,6 +1139,10 @@ recommend_test <- function(data, outcome, predictors = NULL, cluster = NULL,
   f_mixed <- paste0(f_scaled, if (!is.null(re)) paste0(" + ", re) else "")
   f_fixed <- paste0(y, " ~ ", fixed_rhs)
   clustered <- isTRUE(ctx$clustered)
+  points <- function(fun) {
+    args <- .argument_string(.quadrature(str2lang(fun), re))
+    if (length(args) > 0L) paste0(", ", args) else ""
+  }
 
   make <- function(recommendation, model_function, reporter, fit_call,
                    rationale, family = NA_character_, alternatives = character(0)) {
@@ -1153,10 +1157,7 @@ recommend_test <- function(data, outcome, predictors = NULL, cluster = NULL,
     ordinal = if (clustered) {
       make(
         "Cumulative Link Mixed Model (CLMM)", "ordinal::clmm", "reportCLMM",
-        paste0(
-          paste(c(paste0("ordinal::clmm(", f_mixed), .argument_string(.quadrature(quote(ordinal::clmm), re))), collapse = ", "),
-          ", data = your_data)  # outcome must be an ordered factor"
-        ),
+        paste0("ordinal::clmm(", f_mixed, points("ordinal::clmm"), ", data = your_data)  # outcome must be an ordered factor"),
         "the outcome is ordinal and the observations are clustered, so an ordinal (proportional-odds) model with random effects is appropriate",
         family = "cumulative link (logit)",
         alternatives = "nparLD (rank-based repeated measures) if proportional odds is untenable"
@@ -1177,7 +1178,7 @@ recommend_test <- function(data, outcome, predictors = NULL, cluster = NULL,
     binary = if (clustered) {
       make(
         "Generalized Linear Mixed Model (GLMM), binomial", "lme4::glmer", "reportGLMM",
-        paste0("lme4::glmer(", f_mixed, ", data = your_data, family = binomial)"),
+        paste0("lme4::glmer(", f_mixed, ", data = your_data, family = binomial", points("lme4::glmer"), ")"),
         "the outcome is binary and the observations are clustered, so a mixed-effects logistic regression is appropriate",
         family = "binomial (logit)",
         alternatives = "glmmTMB::glmmTMB(..., family = binomial) for more flexible random structures"
@@ -1191,7 +1192,7 @@ recommend_test <- function(data, outcome, predictors = NULL, cluster = NULL,
         alternatives = "chi-squared / Fisher's exact test for a simple two-way contingency"
       )
     },
-    count = .recommend_count(ctx, f_mixed, f_fixed, make),
+    count = .recommend_count(ctx, f_mixed, f_fixed, make, if (clustered) points("lme4::glmer")),
     nominal = if (clustered) {
       new <- function(x) ifelse(x %in% names(ctx$safe_names), ctx$safe_names[x], x)
       make(
@@ -1219,7 +1220,7 @@ recommend_test <- function(data, outcome, predictors = NULL, cluster = NULL,
 
 
 # Internal: the count branch -- Poisson unless the Poisson fit is over-dispersed.
-.recommend_count <- function(ctx, f_mixed, f_fixed, make) {
+.recommend_count <- function(ctx, f_mixed, f_fixed, make, points) {
   dp <- ctx$dispersion
   od <- isTRUE(dp$overdispersed)
   disp_txt <- if (is.null(dp)) {
@@ -1244,7 +1245,7 @@ recommend_test <- function(data, outcome, predictors = NULL, cluster = NULL,
     }
     return(make(
       "Generalized Linear Mixed Model (GLMM), Poisson", "lme4::glmer", "reportGLMM",
-      paste0("lme4::glmer(", f_mixed, ", data = your_data, family = poisson)"),
+      paste0("lme4::glmer(", f_mixed, ", data = your_data, family = poisson", points, ")"),
       paste0("the outcome is a count and the observations are clustered, so a mixed-effects Poisson model is appropriate", disp_txt),
       family = "poisson (log)",
       alternatives = "glmmTMB::glmmTMB(..., family = nbinom2) if the counts turn out over-dispersed"
@@ -1661,6 +1662,12 @@ recommend_test <- function(data, outcome, predictors = NULL, cluster = NULL,
     },
     if (!fitted && !is.na(x$reporter)) paste0("; report it with `", x$reporter, "()`.") else "."
   ))
+  points <- if (fitted) regmatches(x$fit_call, regexpr("nAGQ = [0-9]+", x$fit_call))
+  if (length(points) > 0L) {
+    s <- c(s, paste0(
+      "The likelihood was computed with adaptive Gauss-Hermite quadrature (", sub("nAGQ = ", "", points), " points)."
+    ))
+  }
   if (identical(x$outcome_type, "nominal") && isTRUE(x$clustered)) {
     s <- c(s, if (length(x$random$slopes) > 0L) {
       paste0("It has the random effects `", gsub("`", "", x$random$term, fixed = TRUE), "` for each category of the outcome.")
@@ -2721,6 +2728,11 @@ print.colley_recommendation <- function(x, ...) {
 #' of a model for a binary, count or ordinal outcome has only the lowest or only the
 #' highest value. All tests are then likelihood-ratio tests, and the text says why;
 #' see "Conditions in which all values are equal" in [fit_recommended()].
+#'
+#' \strong{Quadrature.} Fit a \code{glmer()} with one random intercept and few
+#' observations per participant with \code{nAGQ = 20}. The default of \pkg{lme4}, the
+#' Laplace approximation of the likelihood, is far off for few binary observations.
+#' Likelihood-ratio tests use quadrature for such a model in any case.
 #'
 #' \strong{Degrees of freedom.} Coefficient \eqn{t}-tests of linear mixed
 #' models use Satterthwaite's degrees of freedom (\pkg{lmerTest}; the

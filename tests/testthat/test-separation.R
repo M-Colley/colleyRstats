@@ -158,8 +158,8 @@ test_that("all models of counts, ratings and binary outcomes handle such conditi
   re <- "+ (1 | id)"
   check(one, "tasks", "count", "glmnb", function(x) MASS::glm.nb(form("tasks", x), one))
   check(one, "rating", "ordinal", "clm", function(x) ordinal::clm(form("stage", x), data = one))
-  check(d, "hit", "binary", "glmer", function(x) lme4::glmer(form("hit", x, re), d, binomial), "id")
-  check(d, "errors", "count", "glmer", function(x) lme4::glmer(form("errors", x, re), d, poisson), "id")
+  check(d, "hit", "binary", "glmer", function(x) lme4::glmer(form("hit", x, re), d, binomial, nAGQ = 20), "id")
+  check(d, "errors", "count", "glmer", function(x) lme4::glmer(form("errors", x, re), d, poisson, nAGQ = 20), "id")
   check(d, "tasks", "count", "glmmtmb", function(x) glmmTMB::glmmTMB(form("tasks", x, re), d, nbinom2), "id")
   f <- check(d, "rating", "ordinal", "clmm", function(x) ordinal::clmm(form("stage", x, re), data = d, nAGQ = 20), "id")
   expect_equal(f$contrasts$estimate[2:3], c(-Inf, -Inf))
@@ -308,13 +308,13 @@ test_that("the null models keep offsets, weights, random effects and rows", {
   complete <- d[!is.na(d$gap), ]
   binomial <- stats::binomial()
   poisson <- stats::poisson()
-  check <- function(full, null) {
-    full <- quiet(full)
-    b <- colnames(.fixed_matrix(full))
+  check <- function(model, null, full = model) {
+    model <- quiet(model)
+    b <- colnames(.fixed_matrix(model))
     L <- diag(length(b))[grepl("^g", b), , drop = FALSE]
     colnames(L) <- b
-    expect_equal(.lrt(full, list(L))$chisq, lr(quiet(null), full), tolerance = 1e-6)
-    expect_length(.separation(full), 1L)
+    expect_equal(.lrt(model, list(L))$chisq, lr(quiet(null), quiet(full)), tolerance = 1e-6)
+    expect_length(.separation(model), 1L)
   }
   check(stats::glm(count ~ g + offset(log(time)), poisson, d), stats::glm(count ~ offset(log(time)), poisson, d))
   check(stats::glm(count ~ g, poisson, d, offset = log(time)), stats::glm(count ~ 1, poisson, d, offset = log(time)))
@@ -323,15 +323,52 @@ test_that("the null models keep offsets, weights, random effects and rows", {
   check(stats::glm(y ~ g, binomial, d, subset = time > 2), stats::glm(y ~ 1, binomial, d, subset = time > 2))
   check(stats::glm(y ~ gap, binomial, d), stats::glm(y ~ 1, binomial, complete))
   check(stats::glm(y ~ 0 + x + g, binomial, d), stats::glm(y ~ 0 + x, binomial, d))
-  check(
-    lme4::glmer(count ~ gap + offset(log(time)) + (1 | id), d, poisson),
-    lme4::glmer(count ~ offset(log(time)) + (1 | id), complete, poisson)
-  )
+  null <- lme4::glmer(count ~ offset(log(time)) + (1 | id), complete, poisson, nAGQ = 20)
+  full <- lme4::glmer(count ~ gap + offset(log(time)) + (1 | id), d, poisson, nAGQ = 20)
+  check(full, null)
+  check(lme4::glmer(count ~ gap + offset(log(time)) + (1 | id), d, poisson), null, full)
   skip_if_not_installed("glmmTMB")
+  check(glmmTMB::glmmTMB(count ~ gap + (1 | id), d, poisson, offset = log(time)), null, full)
   check(
-    glmmTMB::glmmTMB(count ~ g + (1 | id), d, poisson, offset = log(time)),
-    glmmTMB::glmmTMB(count ~ (1 | id), d, poisson, offset = log(time))
+    glmmTMB::glmmTMB(count ~ g + (1 | id) + (1 | x), d, poisson, offset = log(time)),
+    glmmTMB::glmmTMB(count ~ (1 | id) + (1 | x), d, poisson, offset = log(time))
   )
+})
+
+
+test_that("binary and count models with one random intercept use quadrature", {
+  skip_on_cran() # slow
+  for (p in c("lme4", "emmeans")) skip_if_not_installed(p)
+  # The log-likelihood of a model with one row per participant and group
+  exact <- function(m, density) {
+    b <- lme4::fixef(m)
+    sd <- lme4::getME(m, "theta")
+    d <- lme4::getME(m, "X") %*% b
+    y <- lme4::getME(m, "y")
+    sum(vapply(split(seq_along(y), lme4::getME(m, "flist")[[1L]]), function(i) {
+      log(stats::integrate(Vectorize(function(u) stats::dnorm(u) * prod(density(y[i], d[i] + sd * u))), -9, 9,
+        subdivisions = 1000, rel.tol = 1e-8
+      )$value)
+    }, numeric(1)))
+  }
+  # Successes in three trials of 12 participants per group
+  s <- c(2, 0, 3, 3, 0, 1, 0, 2, 0, 0, 3, 0, 1, 0, 1, 0, 3, 0, 0, 3, 3, 0, 3, 0)
+  d <- data.frame(id = factor(rep(1:36, each = 3)), g = rep(c("a", "b", "c"), each = 36))
+  d$y <- as.integer(rep(1:3, 36) <= rep(c(s, rep(0, 12)), each = 3))
+  fit <- function(data) fit_recommended(data, "y", "g", "id", verbose = FALSE)
+  f <- quiet(fit(d[d$g != "c", ]))
+  expect_match(f$recommendation$fit_call, "family = binomial, nAGQ = 50", fixed = TRUE)
+  expect_equal(as.numeric(stats::logLik(f$model)), exact(f$model, function(y, eta) stats::plogis(ifelse(y > 0, eta, -eta))), tolerance = 1e-4)
+  # Without successes in c, the test is 12.51 with the likelihood from a fine grid. The
+  # default of glmer() gives 2.09. A model of the user is refitted.
+  f <- quiet(fit(d))
+  expect_equal(f$anova$statistic, 12.51, tolerance = 5e-3)
+  m <- quiet(lme4::glmer(y ~ g + (1 | id), d, stats::binomial()))
+  expect_equal(.omnibus_table(m)$statistic, f$anova$statistic, tolerance = 1e-3)
+
+  d$n <- rep(c(0, 2, 1), 36)
+  rec <- quiet(recommend_test(d, "n", "g", "id", outcome_type = "count"))
+  expect_match(rec$fit_call, "family = poisson, nAGQ = 20", fixed = TRUE)
 })
 
 

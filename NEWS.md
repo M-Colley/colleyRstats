@@ -185,6 +185,13 @@ corrections under "Wrong or missing results" apply to every setting.
   `reportCLMM()` compares the standard errors of a model without quadrature with those
   from quadrature, and stops when they differ by more than 25%. **Re-run ordinal mixed
   models with one random intercept.**
+- Tests of binary and count mixed models with one random intercept used the default of
+  `lme4::glmer()`, the Laplace approximation of the likelihood. It is far off when a
+  participant has few binary answers. In an example with three trials per participant, the
+  test of the groups was chi-squared(2) = 2.09, p = .351. With the exact likelihood, it is
+  12.51, p = .002. `fit_recommended()` fits these models with adaptive quadrature now
+  (`nAGQ = 20`, or 50 if participants differ very much), and the methods text says so.
+  `reportGLMM()` uses quadrature for the likelihood-ratio tests of such a model.
 - The figures of three or more independent groups showed pairwise p-values that were
   adjusted twice, so they missed differences. The Games-Howell test adjusts its p-values
   for all pairs, and 'ggstatsplot' adds the Holm adjustment by default. In simulated data

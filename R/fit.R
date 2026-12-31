@@ -166,15 +166,13 @@
       invokeRestart("muffleMessage")
     }
   )
-  if (inherits(model, "clmm")) {
-    args <- list(...)
-    if (identical(args$nAGQ, 20) && .clmm_points(model) > 20) {
-      args$nAGQ <- .clmm_points(model)
-      precise <- tryCatch(do.call(.fit_eval, c(list(fun, formula, data), args)), error = function(e) NULL)
-      if (!is.null(precise)) return(precise)
-    }
-    model <- .without_flat_directions(model)
+  args <- list(...)
+  if (!is.null(args$nAGQ) && .is_coarse(model)) {
+    args$nAGQ <- .points(model)
+    precise <- tryCatch(do.call(.fit_eval, c(list(fun, formula, data), args)), error = function(e) NULL)
+    if (!is.null(precise)) return(precise)
   }
+  if (inherits(model, "clmm")) model <- .without_flat_directions(model)
   list(model = model, warnings = .model_warnings(model, warns), messages = msgs)
 }
 
@@ -208,12 +206,13 @@
 }
 
 
-# Internal: a clmm() with one random intercept is fitted with quadrature, because its
-# standard errors can be wrong with the default, see .is_laplace(). .fit_eval() repeats
-# the fit with more points if the participants differ very much. clmm() has no quadrature
-# for other random effects.
+# Internal: a clmm() or glmer() with one random intercept is fitted with quadrature,
+# because the tests can be wrong with the default, see .is_coarse(). .fit_eval() repeats
+# the fit with more points if the participants differ very much. These functions have no
+# quadrature for other random effects.
 .quadrature <- function(fun, random) {
-  if (identical(fun, quote(ordinal::clmm)) && grepl("^\\(1 \\| [^|]+\\)$", random)) list(nAGQ = 20)
+  has_it <- identical(fun, quote(ordinal::clmm)) || identical(fun, quote(lme4::glmer))
+  if (has_it && grepl("^\\(1 \\| [^|]+\\)$", random)) list(nAGQ = 20)
 }
 
 
@@ -319,13 +318,13 @@
     )
     if (is.null(res$error) && conv_bad(res$warnings) && !is.null(retry_control)) {
       retry <- tryCatch(
-        do.call(.fit_eval, c(list(fun, fml, data), extra, list(control = retry_control))),
+        do.call(.fit_eval, c(list(fun, fml, data), extra, points, list(control = retry_control))),
         error = function(e) NULL
       )
       if (!is.null(retry) && !conv_bad(retry$warnings)) res <- c(retry, list(control = retry_control))
     }
     res$random <- re
-    res$args <- list(nAGQ = if (!is.null(points)) as.numeric(res$model$nAGQ), control = res$control)
+    res$args <- list(nAGQ = if (!is.null(points)) .n_points(res$model), control = res$control)
     if (is.null(res$error)) {
       res$converged <- !conv_bad(res$warnings)
       res$singular <- isTRUE(tryCatch(.is_singular_fit(res$model), error = function(e) FALSE))
@@ -477,7 +476,7 @@
     res$slopes <- kept
     res$fun <- fun_chr
     res$call_str <- .call_string(fun_chr, fml, c(extra_str, .argument_string(
-      list(nAGQ = if (!is.null(points)) as.numeric(res$model$nAGQ), control = res$control)
+      list(nAGQ = if (!is.null(points)) .n_points(res$model), control = res$control)
     )))
     steps[[length(steps) + 1L]] <<- data.frame(
       step = step, formula = paste(deparse(fml, width.cutoff = 500L), collapse = " "),
@@ -2600,6 +2599,15 @@
 #' interaction is tested with the other conditions and has fewer degrees of freedom.
 #' The same happens in a model of a nominal outcome with a \code{cluster} when a category
 #' never occurs in a condition.
+#'
+#' @section Quadrature:
+#' The likelihood of a mixed model for a binary, count or ordinal outcome is an integral
+#' over the random effects. The default of the fitting functions is the Laplace
+#' approximation, which is far off when a participant has few binary answers. A model with
+#' one random intercept in \code{lme4::glmer()} or \code{ordinal::clmm()} is fitted with
+#' adaptive Gauss-Hermite quadrature: \code{nAGQ = 20}, or 50 when the SD of the random
+#' intercepts is above 5. These functions have no quadrature for several random effects,
+#' and \code{glmmTMB::glmmTMB()} has none at all.
 #'
 #' @section Participants who differ extremely:
 #' Participants who give almost the same answer in all conditions lead to random

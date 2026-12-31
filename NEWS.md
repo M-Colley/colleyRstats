@@ -510,9 +510,9 @@ corrections under "Wrong or missing results" apply to every setting.
 
 ## PACKAGING
 
-- 'insight' is a new import. 'lavaan', 'mgcv' and 'TOSTER' are new suggested
-  packages. 'ARTool' (>= 0.11.2) is required. 'Cairo', 'MBESS' and 'mclogit' are no
-  longer suggested.
+- 'insight' is a new import. 'coin', 'lavaan', 'Matrix', 'mgcv' and 'TOSTER' are new
+  suggested packages. 'ARTool' (>= 0.11.2) is required. 'Cairo', 'MBESS' and 'mclogit'
+  are no longer suggested.
 - The README, the vignettes and the study templates describe the new defaults.
 - `citation("colleyRstats")` names the installed version and uses the DOI that
   covers all versions.

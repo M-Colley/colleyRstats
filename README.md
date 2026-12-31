@@ -346,7 +346,7 @@ This function summarizes the results of FSA::dunnTest objects in text or table f
 
 ```r
 d <- dunnTest(dependent_var ~ factor1, data = main_df, method = "holm")
-report_dunn_test(main_df, d, iv = "factor1", dv = "dependent_var")
+report_dunn_test(d, main_df, iv = "factor1", dv = "dependent_var")
 ```
 
 ### `report_art`

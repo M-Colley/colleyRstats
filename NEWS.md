@@ -543,7 +543,8 @@ corrections under "Wrong or missing results" apply to every setting.
   covers all versions.
 - CI runs for every pull request and compiles the generated LaTeX.
 - `data-raw/type1_error.R` in the repository repeats the simulations of the type I error
-  rates.
+  rates. `data-raw/replay_calls.R` compares the printed calls with the reported results for
+  random designs.
 
 # colleyRstats 0.3.2
 

@@ -257,33 +257,40 @@
 # The likelihood of such a model is approximated. With few trials per condition and
 # correlated slopes, the approximation can lead to a huge standard deviation and to
 # standard errors that are far too small. Significant tests in simulated yes/no data
-# without an effect (461 data sets with 2 or 3 trials and large differences between
-# participants), by the standard deviation of the sum:
+# without an effect (461 data sets with 2 or 3 trials and an effect that differs much
+# between participants), by the standard deviation of the sum:
 #                           up to 5   5 to 8   8 to 10   above 10
 #   correlated slopes          5%       22%       30%        35%
 #   uncorrelated components    5%        6%        3%         7%
 # Correlated slopes with a standard deviation above 5 therefore count as singular.
 .re_singular_tol <- 0.01
 .re_extreme_sd <- 5
-.re_sds <- function(m, terms, data) {
+.re_sds <- function(m) {
   v <- .re_covariances(m)
-  if (length(v) > 1L || length(v[[1L]]) == 1L) {
-    variances <- vapply(v, `[[`, numeric(1), 1L)
-    return(c(smallest = sqrt(min(variances)), sum = sqrt(sum(variances))))
-  }
-  # The design matrix of the fit: clmm() ignores contrasts that are stored in the
-  # data, the other functions use them.
-  f <- stats::as.formula(paste("~", .re_lhs(terms)))
-  frame <- if (inherits(m, "clmm")) {
-    droplevels(data)
+  if (inherits(m, "clmm")) {
+    if (is.null(m$Zt)) return(c(smallest = 1, sum = 1) * sqrt(v[[1L]][[1L]])) # only (1 | cluster)
+    z <- Matrix::t(m$Zt)
+    clusters <- m$dims$nlev.re
   } else {
-    suppressWarnings(stats::model.frame(f, data, drop.unused.levels = TRUE))
+    z <- lme4::getME(m, "Z")
+    f <- lme4::getME(m, "flist")
+    clusters <- vapply(f, nlevels, integer(1))[attr(f, "assign")]
   }
-  x <- stats::model.matrix(f, frame)
-  e <- eigen(v[[1L]], symmetric = TRUE)
-  root <- e$vectors %*% diag(sqrt(pmax(e$values, 0)))
-  sds <- svd(x[, rownames(v[[1L]]), drop = FALSE] %*% root, 0L, 0L)$d / sqrt(nrow(x))
-  c(smallest = min(sds), sum = sqrt(sum(sds^2)))
+  # One column per term, cluster and coefficient. clmm() sorts them by coefficient, then cluster.
+  size <- vapply(v, nrow, integer(1))
+  before <- cumsum(size * clusters) - size * clusters
+  sds <- lapply(seq_along(v), function(i) {
+    p <- size[[i]]
+    columns <- before[[i]] + if (inherits(m, "clmm")) {
+      matrix(seq_len(p * clusters[[i]]), nrow = p, byrow = TRUE)
+    } else {
+      matrix(seq_len(p * clusters[[i]]), nrow = p)
+    }
+    x <- vapply(seq_len(p), function(k) Matrix::rowSums(z[, columns[k, ], drop = FALSE]), numeric(nrow(z)))
+    e <- eigen(v[[i]], symmetric = TRUE)
+    svd(x %*% (e$vectors %*% diag(sqrt(pmax(e$values, 0)), p)), 0L, 0L)$d / sqrt(nrow(z))
+  })
+  c(smallest = min(unlist(sds)), sum = sqrt(sum(unlist(sds)^2)))
 }
 
 
@@ -448,7 +455,7 @@
     res$control <- control
     res$converged <- !any(grepl(.conv_pattern, res$warnings, ignore.case = TRUE)) &&
       .has_standard_errors(res$model)
-    sds <- .re_sds(res$model, re$full, data)
+    sds <- .re_sds(res$model)
     res$smallest <- sds[["smallest"]]
     res$singular <- res$smallest < .re_singular_tol
     res$extreme <- !inherits(res$model, "lmerMod") && sds[["sum"]] > .re_extreme_sd
@@ -2645,7 +2652,7 @@
 #' tests of such a model are likelihood-ratio tests, and \code{$methods} names the
 #' condition. An infinite ratio is \code{Inf} or 0 in \code{$contrasts} and has no
 #' confidence interval. With fewer than 10 successes or fewer than 10 failures, these
-#' tests find effects too often, and \code{$methods} says so. In simulated data of two
+#' tests can find effects too often, and \code{$methods} says so. In simulated data of two
 #' factors without an effect, 25% of the tests of the main effects were significant with 3
 #' or 4 successes, and 10% with 5 to 8.
 #'
@@ -2676,9 +2683,10 @@
 #'
 #' With few trials per condition, a model with correlated random slopes can have a huge SD
 #' and p-values that are far too small. Above 5, uncorrelated components replace the
-#' slopes, e.g. \code{(1 | id) + (1 | id:cond)}. In simulated yes/no data with 2 or 3 trials,
-#' large differences between participants and no effect, 16% of the tests with correlated
-#' slopes were significant, and 5% of those with uncorrelated components.
+#' slopes, e.g. \code{(1 | id) + (1 | id:cond)}. In simulated yes/no data with 2 or 3 trials
+#' and an effect that differs much between participants, but is zero on average, 16% of the
+#' tests with correlated slopes were significant, and 5% of those with uncorrelated
+#' components.
 #'
 #' @section Nominal outcomes:
 #' A multinomial model compares each category with a reference category, and the

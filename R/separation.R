@@ -108,7 +108,7 @@
   if (n < 10) {
     paste0(
       "The rarer value of `", outcome, "` occurs only ", if (n == 1) "once" else paste(n, "times"),
-      ". With fewer than 10 such values, likelihood-ratio tests find effects too often."
+      ". With fewer than 10 such values, likelihood-ratio tests can find effects too often."
     )
   }
 }
@@ -343,9 +343,9 @@
     return(NULL)
   }
   mixed <- isS4(model) || inherits(model, c("glmmTMB", "clmm"))
-  if (mixed && any(lengths(.re_covariances(model)) > 1L)) {
+  if (mixed && any(vapply(.re_covariances(model), function(v) any(v[upper.tri(v)] != 0), logical(1)))) {
     # The SD of the sum. That of the intercepts depends on where the slopes are zero.
-    sd <- tryCatch(sqrt(insight::get_variance_random(model, tolerance = 0)), error = function(e) 0)
+    sd <- tryCatch(.re_sds(model)[["sum"]], error = function(e) NA)
     return(if (isTRUE(sd > .re_extreme_sd)) {
       paste0(
         "The random effects of this model have SD = ", .fmt_num(sd, 0), " on the scale of the linear predictor. With ",

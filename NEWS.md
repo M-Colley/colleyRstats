@@ -72,11 +72,11 @@ corrections under "Wrong or missing results" apply to every setting.
   ordinal model by uncorrelated components when the random effects have a standard
   deviation above 5. Such a model can have p-values that are far too small. In an
   example with 15 and 13 successes in 40 trials, the odds ratio was 9260, p = .002. It is
-  1.76 now, p = .92. In simulated data with 2 or 3 trials per condition, large differences
-  between participants and no effect, 16% of the tests with correlated slopes were
-  significant, and 5% of those with uncorrelated components. `reportGLMM()` and
-  `reportCLMM()` warn about such a model. **Re-run binary mixed models with random
-  slopes.**
+  1.76 now, p = .92. In simulated data with 2 or 3 trials per condition and an effect that
+  differs much between participants, but is zero on average, 16% of the tests with
+  correlated slopes were significant, and 5% of those with uncorrelated components.
+  `reportGLMM()` and `reportCLMM()` warn about such a model. **Re-run binary mixed models
+  with random slopes.**
 - Mixed, ordinal and multinomial models of `fit_recommended()` get numeric
   predictors as `scale(x)`. The unit of a predictor used to decide whether such a
   model converged, which random slopes it kept and how large p was. In an example
@@ -140,7 +140,7 @@ corrections under "Wrong or missing results" apply to every setting.
   likelihood-ratio tests for all models of binary, count, ordinal and nominal outcomes.
   Wald chi-square tests of mixed models are liberal with few clusters.
 - The texts say when a binary outcome with likelihood-ratio tests has fewer than 10
-  successes or fewer than 10 failures, because these tests find effects too often then.
+  successes or fewer than 10 failures, because these tests can find effects too often then.
 - `fit_recommended()` checks the proportional-odds assumption of cumulative link
   models with `ordinal::nominal_test()` and `ordinal::scale_test()` on the
   fixed-effects model. The result is in `$methods` and `$proportional_odds`. The text

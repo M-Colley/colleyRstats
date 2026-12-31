@@ -2009,6 +2009,22 @@ test_that("correlated slopes with an extreme SD are replaced by uncorrelated com
   expect_warning(suppressMessages(reportGLMM(m, dv = "hit")), "correlated random slopes, the p-values can be far too small", fixed = TRUE)
 })
 
+test_that("the coding of a factor does not change the SD of the random effects", {
+  skip_if_not_installed("lme4")
+  hits <- as.integer(strsplit("00232033220023233300332300003333", "")[[1]])
+  d <- expand.grid(trial = 1:3, ui = c("a", "b"), id = factor(1:16))
+  d$hit <- as.integer(d$trial <= rep(hits, each = 3))
+  fit <- function(random, ...) {
+    f <- stats::as.formula(paste("hit ~ ui +", random))
+    suppressWarnings(suppressMessages(lme4::glmer(f, d, stats::binomial, ...)))
+  }
+  sum_coding <- fit("(1 + ui | id)", contrasts = list(ui = "contr.sum"))
+  expect_equal(.re_sds(sum_coding)[["sum"]], 17, tolerance = 0.01)
+  expect_equal(.re_sds(fit("(1 + ui | id)"))[["sum"]], 17, tolerance = 0.01)
+  expect_equal(.re_sds(fit("(0 + ui | id)"))[["sum"]], 17, tolerance = 0.01)
+  expect_warning(suppressMessages(reportGLMM(sum_coding, dv = "hit")), "have SD = 17 on the scale of the linear predictor", fixed = TRUE)
+})
+
 test_that("ordinal and negative-binomial models keep the variation between conditions", {
   skip_on_cran() # slow
   skip_if_not_installed("lme4")

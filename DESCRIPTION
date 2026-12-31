@@ -54,6 +54,7 @@ Suggests:
     lme4,
     lmerTest,
     MASS,
+    Matrix,
     mgcv,
     moocore,
     nnet,

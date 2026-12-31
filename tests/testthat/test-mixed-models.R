@@ -211,8 +211,9 @@ test_that("a clustered nominal outcome is recommended a multinomial mixed model"
   nm <- data.frame(id = factor(rep(1:20, each = 6)), cond = factor(rep(c("A", "B"), 60)))
   nm$choice <- factor(sample(c("p", "q", "r"), 120, TRUE))
   r <- recommend_test(nm, "choice", "cond", cluster = "id")
-  expect_identical(r$model_function, "mclogit::mblogit")
-  expect_match(r$fit_call, "random = ~ 1 | id", fixed = TRUE)
+  expect_identical(r$model_function, "mgcv::gam")
+  expect_match(r$fit_call, "1 + 2 ~ s(factor(id), bs = \"re\") - 1), family = mgcv::multinom(K = 2)", fixed = TRUE)
+  expect_match(r$methods_text, "It has a random intercept of `id` for each category of the outcome.", fixed = TRUE)
   expect_identical(recommend_test(nm, "choice", "cond")$model_function, "nnet::multinom")
 })
 

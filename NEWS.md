@@ -171,11 +171,13 @@ existing scripts. To reproduce the tests and numbers of 0.3.2 with
 - `fit_recommended()` tests the predictors of a nominal outcome. It used to return
   the fitted model without any test or sentence. Independent observations get
   likelihood-ratio tests, and the mixed model gets Wald tests.
-- The mixed model for a nominal outcome did not reach its optimum, because the
-  analytic gradient of 'mclogit' 0.9.15 is wrong for three or more categories. In
-  29 simulated data sets, the standard errors were off by up to 9%. The numeric
-  gradient is used now. The warning about "false convergence", which appeared for
-  every model, is gone.
+- The mixed model for a nominal outcome is fitted with 'mgcv' instead of 'mclogit'.
+  'mclogit' 0.9.15 did not reach the optimum for three or more categories and warned
+  about "false convergence" for every model. With its numeric gradient, it reported
+  no variation between participants in up to 28% of simulated data sets that had
+  such variation. The new model has a random intercept per participant for each
+  category, and its tests do not depend on the reference category. `$model` is a
+  'gam' object.
 - Unusual column names no longer change the results of `fit_recommended()`. With a
   numeric predictor such as `log(x)` or `cost $`, the main effect of the condition
   was tested where this predictor is zero (p = .481 instead of p < .001 in an

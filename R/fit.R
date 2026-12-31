@@ -82,8 +82,7 @@
     }
   }
 
-  # A nominal outcome stored as text: mblogit() and multinom() need a factor
-  # (mblogit refuses a character response outright).
+  # A nominal outcome stored as text: the first level is the reference category.
   if (identical(outcome_type, "nominal") && !is.factor(data[[outcome]])) {
     data[[outcome]] <- factor(data[[outcome]])
     say(
@@ -152,7 +151,7 @@
 .fit_eval <- function(fun, formula, data, ...) {
   env <- new.env(parent = globalenv())
   assign("data", data, envir = env)
-  environment(formula) <- env
+  if (inherits(formula, "formula")) environment(formula) <- env
   cl <- as.call(c(list(fun), list(formula = formula, data = quote(data)), list(...)))
   warns <- character(0)
   msgs <- character(0)
@@ -179,6 +178,7 @@
 .fit_converged <- function(model, warnings = character(0)) {
   if (any(grepl(paste0(.conv_pattern, "|iteration limit reached|maximum.*iterations"),
                 warnings, ignore.case = TRUE))) return(FALSE)
+  if (inherits(model, "gam")) return(identical(model$outer.info$conv, "full convergence"))
   if (!isS4(model) && is.list(model)) {
     if (is.logical(model$converged) && length(model$converged) == 1L) {
       return(isTRUE(model$converged))
@@ -1512,30 +1512,35 @@
         warnings = r$warnings, messages = r$messages, scaled = scaled
       )
     },
-    "mclogit::mblogit" = {
+    "mgcv::gam" = {
       # A clustered nominal outcome: each participant's repeated choices are not
-      # independent, so the cluster needs a random intercept. nnet::multinom()
-      # would treat them as independent (pseudo-replication).
-      .fit_need("mclogit", "a multinomial logistic mixed model for a clustered nominal outcome", "0.9.15")
+      # independent, so the cluster needs random intercepts. nnet::multinom() would
+      # treat them as independent (pseudo-replication). mclogit::mblogit() 0.9.15 is
+      # not reliable: it often estimates that clusters do not vary although they do.
+      .fit_need("mgcv", "a multinomial logistic mixed model for a clustered nominal outcome")
       if (is.null(cluster)) {
         stop("A clustered nominal outcome needs the `cluster` column.", call. = FALSE)
       }
-      rnd <- stats::as.formula(paste("~ 1 |", cluster))
-      # The analytic gradient of mclogit 0.9.15 is wrong with three or more categories
-      # (fixed in its development version): the default fit stops before the optimum
-      # and warns about "false convergence" in nearly every data set.
-      # mclogit reports its inner iterations on both stdout and stderr even
-      # with trace = FALSE; its warnings are still captured by .fit_eval().
-      r <- NULL
-      invisible(utils::capture.output(utils::capture.output(
-        r <- .fit_eval(quote(mclogit::mblogit), no_re_scaled, data,
-          random = rnd, trace = FALSE, use.gradient = "numeric"
+      # .omnibus_nominal() tests the coefficients of sum-to-zero contrasts.
+      for (v in cat_preds) stats::contrasts(data[[v]]) <- "contr.sum"
+      k <- length(unique(data[[outcome]])) - 1L
+      spec <- .nominal_mixed(outcome, deparse1(no_re_scaled[[3L]]), cluster, k)
+      r <- tryCatch(
+        .fit_eval(quote(mgcv::gam), spec$formulas, data,
+          family = bquote(mgcv::multinom(K = .(k))), method = "REML"
         ),
-        type = "message"
-      )))
+        error = function(e) {
+          n <- sort(table(data[[outcome]]))
+          stop(
+            "The multinomial mixed model could not be fitted: ", conditionMessage(e),
+            ". The rarest category of `", outcome, "` is '", names(n)[[1L]], "' (n = ", n[[1L]],
+            "). Merge rare categories or leave them out.",
+            call. = FALSE
+          )
+        }
+      )
       result(
-        r$model, "mblogit", NA_character_, "mclogit::mblogit",
-        .call_string("mclogit::mblogit", no_re_scaled, paste0("random = ~ 1 | ", .bt(cluster), ", use.gradient = \"numeric\"")),
+        r$model, "gam", NA_character_, "mgcv::gam", spec$call,
         random = paste0("(1 | ", .bt(cluster), ")"),
         warnings = r$warnings, messages = r$messages, scaled = scaled
       )
@@ -1553,10 +1558,28 @@
 # its coefficients in all comparisons with the reference category.
 #   * nnet::multinom(): likelihood-ratio tests. car::Anova() needs sum-to-zero
 #     contrasts, so the model is refitted. scale() centres the covariates.
-#   * mclogit::mblogit(): Wald tests, because it maximizes a quasi-likelihood.
+#   * mgcv::gam(): Wald tests. Its likelihood is penalized, and in simulations
+#     likelihood-ratio tests rejected a true null hypothesis in 0 to 3% of the data.
 .omnibus_nominal <- function(fit, rec, data) {
-  if (identical(fit$engine, "mblogit")) {
-    return(.omnibus_table(fit$model, response = rec$outcome))
+  if (identical(fit$engine, "gam")) {
+    b <- stats::coef(fit$model)
+    v <- stats::vcov(fit$model)
+    parametric <- fit$model$nsdf > 0L
+    first <- attr(fit$model$nsdf, "pstart")[parametric]
+    terms <- .unscaled_terms(attr(fit$model$pterms[[1L]], "term.labels"))
+    return(do.call(rbind, lapply(seq_along(terms), function(j) {
+      i <- as.vector(outer(which(fit$model$assign[[1L]] == j) - 1L, first, `+`))
+      chisq <- tryCatch(drop(b[i] %*% solve(v[i, i], b[i])), error = function(e) {
+        stop("the coefficients of `", terms[[j]], "` have no standard errors. ",
+          "A category of the outcome may be too rare.",
+          call. = FALSE
+        )
+      })
+      data.frame(
+        term = terms[[j]], df1 = length(i), df2 = Inf, statistic = chisq, stat_name = "chisq",
+        p = stats::pchisq(chisq, length(i), lower.tail = FALSE), method = "Wald"
+      )
+    })))
   }
   if (!requireNamespace("car", quietly = TRUE)) {
     stop("the 'car' package is needed for omnibus tests of this model class", call. = FALSE)
@@ -1568,6 +1591,19 @@
   data.frame(
     term = .unscaled_terms(rownames(tab)), df1 = tab$Df, df2 = Inf, statistic = tab$`LR Chisq`,
     stat_name = "chisq", p = tab$`Pr(>Chisq)`, method = "LRT", stringsAsFactors = FALSE
+  )
+}
+
+
+# Internal: the SD of the random intercepts of each category. mgcv stores the variance
+# of a random effect as the smoothing parameter of a rescaled penalty (?mgcv::gam.vcomp).
+# The last smooth is shared by all logits and belongs to the reference category.
+.nominal_random_sentence <- function(model, categories, cluster) {
+  sds <- vapply(model$smooth, function(s) sqrt(s$S.scale / model$sp[[s$first.sp]]), numeric(1))
+  if (length(sds) == 1L) categories <- categories[[2L]] else sds <- sds[c(length(sds), seq_len(length(sds) - 1L))]
+  paste0(
+    "The random intercepts of \\textit{", latex_escape(cluster), "} had SD = ",
+    .and_list(paste0(.fmt_num(sds), " (", latex_escape(categories), ")")), "."
   )
 }
 
@@ -1789,7 +1825,7 @@
     return(NULL)
   }
   no_posthoc <- c(
-    nparld = "nparLD", multinom = "multinomial", mblogit = "multinomial mixed"
+    nparld = "nparLD", multinom = "multinomial", gam = "multinomial mixed"
   )
   if (fit$engine %in% names(no_posthoc)) {
     say(
@@ -2162,7 +2198,7 @@
 #' (\pkg{afex}, or \pkg{car}), heteroscedasticity-robust (HC3) factorial ANOVA
 #' (\pkg{car}), the aligned rank transform (\pkg{ARTool}), rank-based repeated
 #' measures (\pkg{nparLD}), multinomial regression (\pkg{nnet}) and its mixed
-#' counterpart (\pkg{mclogit}), and the classical one-way ANOVA / Welch /
+#' counterpart (\pkg{mgcv}), and the classical one-way ANOVA / Welch /
 #' Kruskal-Wallis / Wilcoxon tests. Model packages live in \code{Suggests}: a
 #' branch you use needs its package installed, and says which one if it is
 #' not.
@@ -2219,9 +2255,10 @@
 #' @section Nominal outcomes:
 #' A multinomial model compares each category with a reference category, and the
 #' test of a predictor covers all of these comparisons. Independent observations
-#' get Type III likelihood-ratio tests (\code{car::Anova()}). The mixed model has a
-#' random intercept only and gets Type III Wald tests
-#' (\code{emmeans::joint_tests()}). Pairwise contrasts are not computed.
+#' get Type III likelihood-ratio tests (\code{car::Anova()}). The mixed model
+#' (\code{mgcv::gam()}, REML) has an independent random intercept per cluster for each
+#' category and no random slopes. It gets Type III Wald tests, which do not depend on
+#' the choice of the reference category. Pairwise contrasts are not computed.
 #'
 #' @param data The data frame. Column names can contain any character. The model is
 #'   fitted on syntactic versions of names such as \code{Time (s)} or
@@ -2493,10 +2530,9 @@ fit_recommended <- function(data, outcome, predictors = NULL, cluster = NULL,
     )
   }
 
-  # Every engine fits the complete cases that recommend_test() judged. ARTool,
-  # nparLD and mblogit refuse a missing value outright ("cannot be performed
-  # when fixed effects have missing data"), and the others would each drop
-  # their own rows silently.
+  # Every engine fits the complete cases that recommend_test() judged. ARTool and
+  # nparLD refuse a missing value outright ("cannot be performed when fixed effects
+  # have missing data"), and the others would each drop their own rows silently.
   data <- as.data.frame(data)
   analysed <- c(outcome, predictors, cluster)
   complete <- stats::complete.cases(data[analysed])
@@ -2583,7 +2619,7 @@ fit_recommended <- function(data, outcome, predictors = NULL, cluster = NULL,
   # Type III omnibus tests: from the fitted ANOVA table where the engine has
   # one, otherwise computed from the model.
   omni <- fit$anova
-  nominal <- fit$engine %in% c("multinom", "mblogit")
+  nominal <- fit$engine %in% c("multinom", "gam")
   if (is.null(omni) && (nominal || fit$reporter %in% c("report_glmm", "report_clmm"))) {
     omni <- withCallingHandlers(
       tryCatch(if (nominal) .omnibus_nominal(fit, rec, data) else .omnibus_table(fit$model), error = function(e) {
@@ -2706,9 +2742,11 @@ fit_recommended <- function(data, outcome, predictors = NULL, cluster = NULL,
       text <- c(text, .contrast_sentences(con, outcome, alpha, ratio_label = ratio_label))
     }
   } else if (nominal && !is.null(omni)) {
-    kind <- if (identical(fit$engine, "mblogit")) "multinomial logistic mixed model" else "multinomial logistic regression"
+    clustered <- identical(fit$engine, "gam")
+    kind <- if (clustered) "multinomial logistic mixed model" else "multinomial logistic regression"
     text <- c(
       .report_intro(list(kind = kind), latex_escape(outcome), omni, ci_method = NULL, coefficients = FALSE),
+      if (clustered) .nominal_random_sentence(fit$model, levels(droplevels(data[[outcome]])), cluster),
       .omnibus_sentences(omni, latex_escape(outcome), alpha)
     )
   } else if (identical(fit$engine, "htest")) {
@@ -2861,7 +2899,12 @@ fit_recommended <- function(data, outcome, predictors = NULL, cluster = NULL,
   methods <- paste(c(rec$methods_text, notes), collapse = " ")
   methods_tex <- .methods_tex(methods)
 
-  fitted_formula <- tryCatch(stats::formula(fit$model), error = function(e) NULL)
+  fitted_formula <- if (identical(fit$engine, "gam")) {
+    # mgcv has one formula per logit
+    .fit_formula(outcome, predictors, cluster, interaction, scaled = fit$scaled)
+  } else {
+    tryCatch(stats::formula(fit$model), error = function(e) NULL)
+  }
 
   out <- list(
     recommendation = rec,

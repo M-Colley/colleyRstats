@@ -249,6 +249,29 @@ classify_outcome <- function(y, ordinal_max_levels = 11L) {
 }
 
 
+# Internal: a multinomial mixed model for mgcv::gam(), for an outcome with k + 1
+# categories: the k + 1 formulas and the call. `rhs` holds the predictors. As in a
+# random-utility model, each category has its own random intercept per cluster. The
+# one of the reference category is part of all logits ("1 + 2 ~ ..."), so the tests do
+# not depend on the choice of the reference category.
+.nominal_mixed <- function(outcome, rhs, cluster, k) {
+  re <- paste0("s(factor(", .bt(cluster), "), bs = \"re\")")
+  formulas <- c(
+    paste0("as.integer(factor(", .bt(outcome), ")) - 1 ~ ", rhs, " + ", re),
+    rep(paste("~", rhs, "+", re), k - 1L),
+    # with two categories, there is one logit and one random intercept
+    if (k > 1L) paste(paste(seq_len(k), collapse = " + "), "~", re, "- 1")
+  )
+  list(
+    formulas = lapply(formulas, stats::as.formula, env = globalenv()),
+    call = paste0(
+      "mgcv::gam(list(", paste(formulas, collapse = ", "), "), family = mgcv::multinom(K = ", k,
+      "), method = \"REML\", data = your_data)"
+    )
+  )
+}
+
+
 # Internal: the predictors as terms of a formula, those in `scaled` as scale(x).
 # Models that are fitted by numerical optimization get standardized numeric
 # predictors in the fixed and in the random part. Otherwise the unit of a predictor
@@ -693,7 +716,8 @@ classify_outcome <- function(y, ordinal_max_levels = 11L) {
 #' models, cumulative link models, multinomial models, and their mixed-model
 #' counterparts: linear mixed models (LMM), generalized linear mixed models
 #' (GLMM, \code{lme4}/\code{glmmTMB}), cumulative link mixed models (CLMM,
-#' \code{ordinal}) and multinomial mixed models (\code{mclogit::mblogit}).
+#' \code{ordinal}) and multinomial mixed models (\code{mgcv::gam} with the
+#' \code{multinom} family).
 #' \code{selection = "pretest"} adds ordinary ANOVA (Type III sums of squares
 #' for factorial designs) and the rank-based methods (Kruskal--Wallis with
 #' Dunn's test, Wilcoxon, the Aligned Rank Transform, nparLD).
@@ -906,6 +930,7 @@ recommend_test <- function(data, outcome, predictors = NULL, cluster = NULL,
     within = dsg$within, trial_replicates = dsg$trial_replicates,
     random = dsg$random, normal = normal, homogeneous = homogeneous,
     dispersion = dispersion, n_groups = n_groups, selection = selection,
+    n_categories = length(unique(d[[outcome]])),
     rm_anova = identical(rm_method, "anova") && isTRUE(rm_design$needs_strata),
     rm_complete = isTRUE(rm_design$complete), art_strata = identical(art_error, "strata"),
     rm_within = rm_design$within, rm_between = rm_design$between
@@ -996,7 +1021,8 @@ recommend_test <- function(data, outcome, predictors = NULL, cluster = NULL,
   fixed_rhs <- rhs(.bt(predictors))
   cl <- if (is.null(ctx$cluster)) "cluster_id" else ctx$cluster
   re <- if (isTRUE(ctx$clustered)) ctx$random$term else NULL
-  f_scaled <- paste0(y, " ~ ", rhs(.scaled_terms(predictors, ctx$numeric)))
+  scaled_rhs <- rhs(.scaled_terms(predictors, ctx$numeric))
+  f_scaled <- paste0(y, " ~ ", scaled_rhs)
   f_mixed <- paste0(f_scaled, if (!is.null(re)) paste0(" + ", re) else "")
   f_fixed <- paste0(y, " ~ ", fixed_rhs)
   clustered <- isTRUE(ctx$clustered)
@@ -1052,9 +1078,9 @@ recommend_test <- function(data, outcome, predictors = NULL, cluster = NULL,
     count = .recommend_count(ctx, f_mixed, f_fixed, make),
     nominal = if (clustered) {
       make(
-        "Multinomial logistic mixed model (baseline-category logit)", "mclogit::mblogit", NA_character_,
-        paste0("mclogit::mblogit(", f_scaled, ", random = ~ 1 | ", .bt(cl), ", data = your_data, use.gradient = \"numeric\")"),
-        "the outcome is unordered categorical with more than two levels and the observations are clustered, so a multinomial model with a random intercept is needed; an ordinary multinomial regression would treat each cluster's repeated choices as independent",
+        "Multinomial logistic mixed model (baseline-category logit)", "mgcv::gam", NA_character_,
+        .nominal_mixed(ctx$outcome, scaled_rhs, cl, ctx$n_categories - 1L)$call,
+        "the outcome is unordered categorical and the observations are clustered, so a multinomial model with random intercepts is needed; an ordinary multinomial regression would treat each cluster's repeated choices as independent",
         family = "multinomial (baseline-category logit)",
         alternatives = "collapse to a binary outcome and use a binomial GLMM if the research question allows"
       )
@@ -1506,6 +1532,9 @@ recommend_test <- function(data, outcome, predictors = NULL, cluster = NULL,
     },
     if (!fitted && !is.na(x$reporter)) paste0("; report it with `", x$reporter, "()`.") else "."
   ))
+  if (identical(x$model_function, "mgcv::gam")) {
+    s <- c(s, paste0("It has a random intercept of `", x$cluster, "` for each category of the outcome."))
+  }
   paste(s, collapse = " ")
 }
 

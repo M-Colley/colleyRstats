@@ -805,6 +805,14 @@ test_that("the printed calls work with numeric condition codes and missing value
     expect_match(fit$recommendation$fit_call, "cond = factor(cond), id = factor(id)", fixed = TRUE)
     expect_equal(as.numeric(stats::logLik(replayed(fit, differ))), as.numeric(stats::logLik(fit$model)), tolerance = 1e-6)
   }
+  # art() needs factors for the conditions and the participants.
+  if (requireNamespace("ARTool", quietly = TRUE)) {
+    text <- expand.grid(id = 1:12, a = c("p", "q"), b = c("u", "v", "w"), stringsAsFactors = FALSE)
+    text$y <- exp(2 * stats::rnorm(72))
+    fit <- fit_recommended(text, "y", c("a", "b"), cluster = "id", selection = "pretest", contrasts = FALSE, verbose = FALSE)
+    expect_identical(fit$engine, "art")
+    expect_equal(stats::anova(replayed(fit, text))$`Pr(>F)`, fit$anova$p)
+  }
   d$rating <- c("low", "middle", "high", "top")[d$rating]
   expect_match(recommend_test(d, "rating", "the cond", outcome_type = "ordinal")$fit_call, "# outcome must be an ordered factor", fixed = TRUE)
 

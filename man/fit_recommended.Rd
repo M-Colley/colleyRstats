@@ -319,7 +319,7 @@ is then not significant, however large the effect is (Hauck & Donner, 1977). All
 tests of such a model are likelihood-ratio tests, and \code{$methods} names the
 condition. An infinite ratio is \code{Inf} or 0 in \code{$contrasts} and has no
 confidence interval. With fewer than 10 successes or fewer than 10 failures, these
-tests find effects too often, and \code{$methods} says so. In simulated data of two
+tests can find effects too often, and \code{$methods} says so. In simulated data of two
 factors without an effect, 25\% of the tests of the main effects were significant with 3
 or 4 successes, and 10\% with 5 to 8.
 
@@ -354,9 +354,10 @@ says so.
 
 With few trials per condition, a model with correlated random slopes can have a huge SD
 and p-values that are far too small. Above 5, uncorrelated components replace the
-slopes, e.g. \code{(1 | id) + (1 | id:cond)}. In simulated yes/no data with 2 or 3 trials,
-large differences between participants and no effect, 16\% of the tests with correlated
-slopes were significant, and 5\% of those with uncorrelated components.
+slopes, e.g. \code{(1 | id) + (1 | id:cond)}. In simulated yes/no data with 2 or 3 trials
+and an effect that differs much between participants, but is zero on average, 16\% of the
+tests with correlated slopes were significant, and 5\% of those with uncorrelated
+components.
 }
 
 \section{Nominal outcomes}{

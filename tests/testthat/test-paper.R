@@ -368,7 +368,7 @@ test_that("assumption_methods_text names the variance test that was run", {
 
   local_mocked_bindings(check_homogeneity_by_group = fake_lev("Brown--Forsythe test"), .package = "colleyRstats")
   txt <- suppressMessages(assumption_methods_text(d, x = "g", y = "v", include_homogeneity = TRUE))
-  expect_match(txt, "Brown--Forsythe test indicated unequal variances ($F(2, 27.5) = 9.55$, $p < 0.001$)", fixed = TRUE)
+  expect_match(txt, "Brown--Forsythe test indicated unequal variances ($F(2, 27.50) = 9.55$, $p < 0.001$)", fixed = TRUE)
   # parametric branch: the Welch clause applies
   expect_match(txt, "Welch-corrected", fixed = TRUE)
 

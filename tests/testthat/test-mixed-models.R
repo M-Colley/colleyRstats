@@ -801,9 +801,16 @@ test_that("the repeated-trials rationale respects an intercept-only override", {
   expect_false(rec$assumptions$normal)
   expect_identical(rec$model_function, "lme4::lmer")
   expect_identical(rec$random$term, "(1 | id)")
-  expect_match(rec$rationale, "several observations per condition", fixed = TRUE)
+  reason <- "combinations of `id` and condition have more than one observation"
+  expect_match(rec$rationale, reason, fixed = TRUE)
   expect_no_match(rec$rationale, "random slopes", fixed = TRUE)
   expect_no_match(rec$methods_text, "random slopes", fixed = TRUE)
+
+  # The rank-based methods need exactly one value, so three repeated rows matter as well.
+  rec <- recommend_test(d[c(which(d$trial == 1), 2:4), ], "y", "cond", cluster = "id", selection = "pretest")
+  expect_false(rec$assumptions$normal)
+  expect_identical(rec$model_function, "lme4::lmer")
+  expect_match(rec$rationale, reason, fixed = TRUE)
 })
 
 

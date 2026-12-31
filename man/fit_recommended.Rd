@@ -325,7 +325,9 @@ condition. An infinite ratio is \code{Inf} or 0 in \code{$contrasts} and has no
 confidence interval. With fewer than 10 successes or fewer than 10 failures, these
 tests can find effects too often, and \code{$methods} says so. In simulated data of two
 factors without an effect, 25\% of the tests of the main effects were significant with 3
-or 4 successes, and 10\% with 5 to 8.
+or 4 successes, and 10\% with 5 to 8. For a nominal outcome with a \code{cluster}, it was
+11\% to 15\% with 3 to 14 answers in the rarest category, and 29\% when this category never
+occurred in a condition. Combine rare categories if this makes sense for your question.
 
 In a model with interactions, a main effect is an average over all conditions. When
 all levels of the factor have the same single value in one condition, their

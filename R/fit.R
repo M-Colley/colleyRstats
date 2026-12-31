@@ -744,7 +744,7 @@
 # ARTool, emmeans and the ANOVA tables use themselves. A factor with such a name would
 # be mistaken for the statistic, the weights or the residuals.
 .reserved_names <- c(
-  ".y", "Error", ".wgt.", "Residuals", ".n",
+  ".y", "Error", ".wgt.", "Residuals", ".n", ".share",
   "contrast", "emmean", "estimate", "odds.ratio", "ratio", "difference", "SE", "df", "null",
   "t.ratio", "z.ratio", "p.value", "lower.CL", "upper.CL", "asymp.LCL", "asymp.UCL"
 )
@@ -1107,7 +1107,8 @@
   paste0(
     test, " of ", latex_escape(outcome), " across ", latex_escape(predictors[[1L]]),
     if (is.na(tab$p)) " could not be assessed" else if (tab$p < alpha) " was significant" else " was not significant",
-    " (", stat, ", ", if (is.na(tab$p)) "$p$ = NA" else .fmt_p_macro(tab$p),
+    " (", stat, ", ", if (grepl("Mantel|Permutation", tab$method)) "permutation ",
+    if (is.na(tab$p)) "$p$ = NA" else .fmt_p_macro(tab$p),
     .htest_effect_size(tab, outcome, predictors, data), ")."
   )
 }
@@ -1504,13 +1505,15 @@
     "coin::cmh_test" = ,
     "coin::independence_test" = {
       .fit_need("coin", "the test of a nominal outcome within participants")
-      several <- function(v) tapply(as.character(data[[v]]), data[[cluster]], function(x) length(unique(x)) > 1L)
-      compared <- several(predictors)
-      changed <- compared & several(outcome)
+      # The shares of the answers of each participant and condition, NaN without an answer.
+      shares <- proportions(table(data[[cluster]], data[[predictors]], data[[outcome]]), 1:2)
+      compared <- apply(shares, 1L, function(x) sum(!is.nan(x[, 1L])) > 1L)
+      changed <- apply(shares, 1L, function(x) any(apply(x, 2L, function(s) diff(range(s, na.rm = TRUE)) > 1e-8)))
+      one_answer <- identical(rec$model_function, "coin::cmh_test")
       if (!any(changed)) {
         stop(
-          "No `", cluster, "` has different values of `", outcome, "` at different levels of `", predictors,
-          "`, so there is no difference to test.",
+          "No `", cluster, "` has different ", if (!one_answer) "shares of the ", "values of `", outcome,
+          "` at different levels of `", predictors, "`, so there is no difference to test.",
           call. = FALSE
         )
       }
@@ -1527,7 +1530,9 @@
       ), class = "htest")
       unused <- c(
         if (!all(compared)) paste(sum(!compared), "with a single level of", paste0("`", predictors, "`")),
-        if (any(compared & !changed)) paste(sum(compared & !changed), "with the same answer in all rows")
+        if (any(compared & !changed)) {
+          paste(sum(compared & !changed), "with the same", if (one_answer) "answer in all rows" else "shares of the answers at all levels")
+        }
       )
       if (mean(compared) < 0.5) {
         .result_warning(
@@ -1537,12 +1542,15 @@
       }
       result(model, "htest", NA_character_, rec$model_function, rec$fit_call,
         anova = .htest_rows(model, predictors),
-        notes = if (length(unused) > 0L) {
-          paste0(
-            "The test uses the answers of ", sum(changed), " of ", length(changed), " levels of `", cluster,
-            "`. The others have no information on the effect: ", .and_list(unused), "."
-          )
-        }
+        notes = c(
+          paste0("The p-value comes from 99,999 random permutations within each `", cluster, "`."),
+          if (length(unused) > 0L) {
+            paste0(
+              "The test uses the answers of ", sum(changed), " of ", length(changed), " levels of `", cluster,
+              "`. The others have no information on the effect: ", .and_list(unused), "."
+            )
+          }
+        )
       )
     },
     "ARTool::art" = {
@@ -2712,14 +2720,18 @@
 #' get Type III likelihood-ratio tests (\code{car::Anova()}). An outcome with two
 #' categories is binary.
 #'
-#' When the only predictor is a condition that varies within participants, the answers of
-#' each participant are compared. With one answer per condition, this is the generalized
-#' Cochran-Mantel-Haenszel test (\code{coin::cmh_test()}; Agresti, 2013). With several
-#' answers, the same permutation test compares the shares of the answers
-#' (\code{coin::independence_test()}; Hothorn et al., 2006). Participants who always give the
-#' same answer or who have only one condition have no information about the effect. In
-#' simulations with 16 participants, three conditions and no effect, 4% to 5% of these tests
-#' were significant. With one answer per condition, it was 16% for a mixed model.
+#' When the only predictor is a condition that varies within participants, a permutation test
+#' compares the answers of each participant. With one answer per condition, this is the
+#' generalized Cochran-Mantel-Haenszel test (\code{coin::cmh_test()}; Agresti, 2013). With
+#' several answers, the same test compares the shares of the answers
+#' (\code{coin::independence_test()}; Hothorn et al., 2006). The p-value comes from 99,999
+#' random permutations with a fixed seed. Participants who always give the
+#' same answer or who have only one condition have no information about the effect.
+#'
+#' In simulations with 16 participants, three conditions and no effect, 5% of these tests
+#' were significant. With one answer per condition, it was 16% for a mixed model. The
+#' conditions should have similar numbers of answers: with 1, 10 and 10 answers, 7% to 9% of
+#' the tests were significant.
 #' \code{random_slopes} requests the mixed model, with random intercepts per participant
 #' (\code{character(0)}) and also per participant and condition (the name of the predictor).
 #'

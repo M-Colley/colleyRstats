@@ -367,14 +367,18 @@ test of a predictor covers all of these comparisons. Independent observations
 get Type III likelihood-ratio tests (\code{car::Anova()}). An outcome with two
 categories is binary.
 
-When the only predictor is a condition that varies within participants, the answers of
-each participant are compared. With one answer per condition, this is the generalized
-Cochran-Mantel-Haenszel test (\code{coin::cmh_test()}; Agresti, 2013). With several
-answers, the same permutation test compares the shares of the answers
-(\code{coin::independence_test()}; Hothorn et al., 2006). Participants who always give the
-same answer or who have only one condition have no information about the effect. In
-simulations with 16 participants, three conditions and no effect, 4\% to 5\% of these tests
-were significant. With one answer per condition, it was 16\% for a mixed model.
+When the only predictor is a condition that varies within participants, a permutation test
+compares the answers of each participant. With one answer per condition, this is the
+generalized Cochran-Mantel-Haenszel test (\code{coin::cmh_test()}; Agresti, 2013). With
+several answers, the same test compares the shares of the answers
+(\code{coin::independence_test()}; Hothorn et al., 2006). The p-value comes from 99,999
+random permutations with a fixed seed. Participants who always give the
+same answer or who have only one condition have no information about the effect.
+
+In simulations with 16 participants, three conditions and no effect, 5\% of these tests
+were significant. With one answer per condition, it was 16\% for a mixed model. The
+conditions should have similar numbers of answers: with 1, 10 and 10 answers, 7\% to 9\% of
+the tests were significant.
 \code{random_slopes} requests the mixed model, with random intercepts per participant
 (\code{character(0)}) and also per participant and condition (the name of the predictor).
 

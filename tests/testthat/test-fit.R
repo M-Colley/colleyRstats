@@ -1031,13 +1031,19 @@ test_that("a nominal outcome with one answer per condition is compared within pa
   run <- function(data, ..., verbose = FALSE) fit_recommended(data, "choice", "ui", cluster = "P ID", verbose = verbose, ...)
   expect_message(fit <- run(d, verbose = TRUE), "No pairwise post-hoc comparisons", fixed = TRUE)
   expect_identical(fit$recommendation$model_function, "coin::cmh_test")
-  expect_equal(unlist(fit$anova[c("statistic", "df1", "p")]), c(statistic = 6.71, df1 = 4, p = 0.152), tolerance = 1e-3)
-  expect_match(fit$text, "The generalized Cochran--Mantel--Haenszel test of choice across ui was not significant", fixed = TRUE)
+  expect_equal(unlist(fit$anova[c("statistic", "df1")]), c(statistic = 6.71, df1 = 4), tolerance = 1e-3)
+  expect_equal(fit$anova$p, 0.155, tolerance = 0.03)
+  expect_identical(run(d)$anova$p, fit$anova$p)
+  expect_match(fit$text, "The generalized Cochran--Mantel--Haenszel test of choice across ui was not significant ($\\chi^2(4) = 6.71$, permutation \\p{.15", fixed = TRUE)
   expect_match(fit$methods, "The test uses the answers of 8 of 16 levels of `P ID`. The others have no information on the effect: 8 with the same answer in all rows.", fixed = TRUE)
-  expect_match(ggplot2::get_labs(plot_fit(fit))$subtitle, "chi-squared(4) = 6.71, p = .152", fixed = TRUE)
+  expect_match(ggplot2::get_labs(plot_fit(fit))$subtitle, "chi-squared(4) = 6.71, p = .15", fixed = TRUE)
   # The reported call works with the raw data.
   p_of_call <- function(fit, your_data) as.numeric(coin::pvalue(eval(str2lang(fit$recommendation$fit_call))))
   expect_equal(p_of_call(fit, transform(d, ui = ordered(ui), check.names = FALSE)), fit$anova$p)
+  expect_equal(p_of_call(fit, dplyr::group_by(d, ui)), fit$anova$p)
+  # An ordered outcome that is declared as nominal has no scores.
+  ordered_choice <- transform(d, choice = ordered(choice), check.names = FALSE)
+  expect_identical(run(ordered_choice, outcome_type = "nominal")$anova, fit$anova)
   missing <- transform(d, choice = replace(choice, c(1, 17, 40), NA), check.names = FALSE)
   fit <- run(missing)
   expect_equal(p_of_call(fit, missing), fit$anova$p)
@@ -1053,13 +1059,20 @@ test_that("a nominal outcome with one answer per condition is compared within pa
     (2 * (m[1, 2] * m[2, 3] + m[1, 2] * m[1, 3] + m[1, 3] * m[2, 3]))
   expect_equal(run(two)$anova$statistic, chisq)
 
-  # Only a participant who never changes the answer chose the third category: McNemar's test
+  # Only a participant who never changes the answer chose the third category: McNemar's test,
+  # with the exact p-value of the sign test
   two$choice <- ifelse(two$choice == "w", "u", two$choice)
   same <- two$`P ID` == 16
-  expected <- stats::mcnemar.test(table(split(two$choice[!same], two$ui[!same])), correct = FALSE)
+  n <- table(split(two$choice[!same], two$ui[!same]))
   two$choice[same] <- "w"
   expect_no_warning(fit <- run(two))
-  expect_equal(fit$anova[c("statistic", "p")], data.frame(statistic = expected$statistic, p = expected$p.value), ignore_attr = TRUE)
+  expect_equal(fit$anova$statistic, unname(stats::mcnemar.test(n, correct = FALSE)$statistic))
+  expect_equal(fit$anova$p, stats::binom.test(n[1, 2], n[1, 2] + n[2, 1])$p.value, tolerance = 0.01)
+
+  # The chi-squared distribution gives p = .062. All 2^12 permutations give 64 / 4096.
+  many <- data.frame(`P ID` = rep(1:12, 2), ui = rep(c("x", "y"), each = 12), choice = c(rep("a", 12), rep(letters[2:7], 2)), check.names = FALSE)
+  fit <- run(many)
+  expect_equal(unlist(fit$anova[c("statistic", "df1", "p")]), c(statistic = 12, df1 = 6, p = 64 / 4096), tolerance = 0.02)
 
   # Six participants answer a, then b. Six others answer c, then d. The covariance matrix of
   # the test is singular.
@@ -1078,6 +1091,12 @@ test_that("a nominal outcome with several answers per condition is compared with
   run <- function(data, ...) fit_recommended(data, "choice", "ui", cluster = "id", verbose = FALSE, ...)
   repeated <- d[rep(1:48, rep(c(1, 1, 4), 16)), ]
   expect_equal(run(repeated)$anova$p, run(d)$anova$p)
+  # A column can have the name of the shares in the call.
+  names(repeated)[2] <- ".share"
+  expect_equal(fit_recommended(repeated, "choice", "ui", cluster = ".share", verbose = FALSE)$anova$p, run(d)$anova$p)
+  # Every participant gives each answer once in each condition.
+  same <- expand.grid(choice = c("left", "right", "none"), ui = c("a", "b"), id = 1:10)
+  expect_error(run(same), "No `id` has different shares of the values of `choice`", fixed = TRUE)
 
   # With two conditions, a permutation can only change the sign of the difference of a
   # participant. The covariance matrix of the sum is therefore the sum of the squares.
@@ -1088,6 +1107,7 @@ test_that("a nominal outcome with several answers per condition is compared with
   gap <- share[, "a", 1:2] - share[, "b", 1:2]
   expect_equal(fit$anova$statistic, drop(colSums(gap) %*% solve(crossprod(gap), colSums(gap))))
   expect_match(fit$text, "The permutation test of choice across ui was", fixed = TRUE)
+  expect_match(fit$methods, "The p-value comes from 99,999 random permutations within each `id`.", fixed = TRUE)
   your_data <- two
   expect_equal(as.numeric(coin::pvalue(eval(str2lang(fit$recommendation$fit_call)))), fit$anova$p)
 
@@ -1121,7 +1141,7 @@ test_that("a multinomial mixed model that is not estimable has no tests", {
   expect_identical(recommend_test(d, "choice", c("a", "b"), cluster = "id")$random$term, "(1 | id)")
   expect_gt(run("a")$anova$p, 0.05)
   d$both <- interaction(d$a, d$b)
-  expect_equal(run("both")$anova$p, 0.611, tolerance = 1e-3)
+  expect_equal(run("both")$anova$p, 0.647, tolerance = 0.02)
 })
 
 test_that("the predictors of a nominal outcome are tested", {

@@ -502,6 +502,8 @@ corrections under "Wrong or missing results" apply to every setting.
 - `citation("colleyRstats")` names the installed version and uses the DOI that
   covers all versions.
 - CI runs for every pull request and compiles the generated LaTeX.
+- `data-raw/type1_error.R` in the repository repeats the simulations of the type I error
+  rates.
 
 # colleyRstats 0.3.2
 

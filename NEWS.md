@@ -462,9 +462,10 @@ corrections under "Wrong or missing results" apply to every setting.
   It now runs on the data of the user.
 - The printed calls give the reported result with the raw data. Conditions that are coded as
   numbers become factors in the call. Before, a model of the conditions 1, 2 and 3 became a
-  linear trend when the call was repeated. Numeric ratings become an ordered factor. Before,
-  the call stopped with an error. Rows with missing values are removed before a numeric
-  predictor is standardized.
+  linear trend when the call was repeated. Numeric ratings become an ordered factor, and
+  `ordinal::clmm()` gets factors for a term like `(1 | id:a)`. Before, these calls stopped
+  with an error. Rows with missing values are removed before a numeric predictor is
+  standardized.
 
 ### Other fixes
 

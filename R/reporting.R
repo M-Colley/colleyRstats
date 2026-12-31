@@ -959,7 +959,10 @@ reportMeanAndSD <- function(data, iv = "testiv", dv = "testdv", sink_to = NULL, 
 #' [effectsize::F_to_omega2()] reproduces the reported estimate; otherwise the
 #' one-sided lower bound is printed and labelled as such. The interval of omega
 #' squared is wider than the one of [effectsize::F_to_omega2()], which covers the
-#' true value less often than its confidence level says. Bootstrap intervals
+#' true value less often than its confidence level says. For Welch's ANOVA, omega
+#' squared is computed from the number of observations. The value in the figure is
+#' too large, because [effectsize::F_to_omega2()] uses the degrees of freedom of
+#' Welch's test instead. A message names both values. Bootstrap intervals
 #' (rank-based tests) are not seeded:
 #' call `set.seed()` (or fix the seed when making the plot) for reproducibility.
 #'
@@ -1032,11 +1035,22 @@ reportggstatsplot <- function(p, iv = "independent", dv = "Testdependentvariable
   # The interval comes from statsExpressions; one-sided intervals are turned
   # into two-sided ones or labelled (see .effect_ci_text()).
   f_stat <- if (!is.null(stat_col("df")) && !is.na(stat_col("df"))) stats$statistic else NULL
+  estimate <- stats$estimate
+  n_welch <- if (grepl("not assuming equal variances", stats$method, fixed = TRUE) &&
+    identical(stat_col("effectsize"), "Omega2")) stat_col("n.obs")
+  if (!is.null(n_welch)) {
+    estimate <- .omega2(f_stat, stat_col("df"), n_welch)
+    if (.fmt_bounded(estimate) != .fmt_bounded(stats$estimate)) message(
+      "The figure shows omega squared = ", .fmt_bounded(stats$estimate), ". This value is too large, because ",
+      "'effectsize' computes it from the degrees of freedom of Welch's test. The text has the value ",
+      "for all ", n_welch, " observations, ", .fmt_bounded(estimate), "."
+    )
+  }
   effectTex <- .effect_size_tex(
-    stat_col("effectsize"), stats$estimate,
+    stat_col("effectsize"), estimate,
     low = stat_col("conf.low"), high = stat_col("conf.high"),
     conf_level = stat_col("conf.level"),
-    f = f_stat, df = stat_col("df"), df_error = stat_col("df.error")
+    f = f_stat, df = stat_col("df"), df_error = stat_col("df.error"), n_welch = n_welch
   )
   effectPart <- if (nzchar(effectTex)) paste0(", ", effectTex) else ""
 

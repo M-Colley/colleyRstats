@@ -111,10 +111,11 @@ existing scripts. To reproduce the tests and numbers of 0.3.2 with
   intervals: partial eta squared from the F statistic (labelled approximate for
   Satterthwaite, asymptotic and HC3 tests), generalized eta squared for
   repeated-measures ANOVA, omega squared for Welch's test, rank epsilon squared
-  for Kruskal-Wallis and the rank-biserial correlation for the Wilcoxon test. The
-  interval of omega squared comes from the noncentral F distribution. The one of
-  `effectsize::F_to_omega2()` is narrower and covered a true value of .03 in 61%
-  of simulated samples instead of 95%.
+  for Kruskal-Wallis and the rank-biserial correlation for the Wilcoxon test.
+  Omega squared and its interval do not come from `effectsize::F_to_omega2()`. This
+  function takes the degrees of freedom of Welch's test for the number of
+  observations, which doubled the effect with five groups. Its interval is too
+  narrow and covered a true value of .03 in 61% of simulated samples instead of 95%.
 - `fit_recommended()` gains `equivalence_bounds` in units of the outcome. Each
   contrast is then also tested for equivalence with two one-sided tests, using
   'emmeans' or 'TOSTER'. `$equivalence` holds the results, and every
@@ -161,6 +162,16 @@ existing scripts. To reproduce the tests and numbers of 0.3.2 with
   With `id`, the matched-pairs correlation is now the default. Without `id` they
   stop when the model has a participant term. **Re-run published ART-C effect
   sizes of repeated-measures designs.** `paired = FALSE` gives the old value.
+- `reportggstatsplot()` overstated omega squared of Welch's ANOVA: .21 instead of .15
+  in an example with three groups of 20. The value comes from 'effectsize', which
+  uses the degrees of freedom of Welch's test in place of the number of observations.
+  The text has the corrected value and interval now. The figure still shows the old
+  value, and a message says so. **Check published values of omega squared from
+  Welch's ANOVA.**
+- A between-subjects factorial with a cell in which all values are equal stopped with
+  an error about a singular covariance matrix. It is analysed with a tiny variance in
+  this cell now, and the methods text says so. Welch's test handles such a group in
+  the same way. With one observation in a group, the error names the group.
 - Contrasts and covariate tests of linear mixed models with more than 3000 rows
   were z-tests and chi-square tests, although the methods text named Satterthwaite
   degrees of freedom. 'emmeans' switches to them for large data sets. In an example
@@ -198,6 +209,11 @@ existing scripts. To reproduce the tests and numbers of 0.3.2 with
   single value or infinite values, and they name the column. A constant numeric
   predictor used to disappear from the model without a word. A constant outcome could
   give p = 1.
+- `recommend_test()` and `fit_recommended()` stop when an outcome has the same value in
+  all rows of each participant, e.g. a questionnaire score that is repeated in every
+  trial. The message says to keep one row per participant. `fit_recommended()` also
+  stops when the predictors explain a continuous outcome exactly. Both cases gave
+  results without a meaning, such as F(2, 33) = 22801782226.71.
 - The Shapiro-Wilk result in the methods text of `fit_recommended()` could belong
   to another model than the fitted one, for example with `interaction = FALSE`. It
   now describes the residuals of the fitted model, or it names the model.

@@ -507,29 +507,43 @@ expand_latex_macros <- function(x) {
 # within [-1, 1]. Only the bounded ones may lose their leading zero under APA
 # style, which is what .fmt_bounded() does; the rest go through .fmt_num().
 #
+# `n_welch` is the number of observations of a Welch ANOVA, see .omega2().
+#
 # Unrecognised names are printed verbatim rather than guessed at. The robust
 # tests in particular return long descriptive names ("Explanatory measure of
 # effect size") that already read as English.
 .effect_size_tex <- function(name, value, digits = 2, low = NULL, high = NULL,
-                             conf_level = 0.95, f = NULL, df = NULL, df_error = NULL) {
+                             conf_level = 0.95, f = NULL, df = NULL, df_error = NULL,
+                             n_welch = NULL) {
   base <- .effect_size_tex_point(name, value, digits)
   if (!nzchar(base)) {
     return(base)
   }
+  if (!is.null(n_welch)) {
+    lim <- .fmt_bounded(.omega2_ci(f, df, df_error, conf_level, n_welch), digits)
+    return(paste0(base, ", ", format(100 * conf_level), "\\% CI: [", lim[[1L]], ", ", lim[[2L]], "]"))
+  }
   paste0(base, .effect_ci_text(name, value, low, high, conf_level, f, df, df_error, digits))
+}
+
+# Internal: omega squared of a one-way design from the F statistic and the number
+# of observations. effectsize::F_to_omega2() (1.0.3) replaces the latter by
+# df1 + df2 + 1. For Welch's test this sum is too small, because its df2 is: with
+# equal variances and five groups, the effect came out twice as large.
+.omega2 <- function(f, df1, n) {
+  max(0, df1 * (f - 1) / (df1 * (f - 1) + n))
 }
 
 # Internal: two-sided confidence limits of omega squared from an F statistic. The
 # limits of the noncentrality parameter are those behind effectsize::F_to_eta2(),
-# and the population value of omega squared is ncp / (ncp + N), with
-# N = df1 + df2 + 1. effectsize::F_to_omega2() (1.0.3) applies the bias correction
-# of the estimate to the limits as well, so its interval is too narrow and can be
-# [0, 0].
-.omega2_ci <- function(f, df1, df2, conf_level = 0.95) {
+# and the population value of omega squared is ncp / (ncp + n).
+# effectsize::F_to_omega2() (1.0.3) applies the bias correction of the estimate to
+# the limits as well, so its interval is too narrow and can be [0, 0].
+.omega2_ci <- function(f, df1, df2, conf_level = 0.95, n = df1 + df2 + 1) {
   eta <- effectsize::F_to_eta2(f, df1, df2, ci = conf_level, alternative = "two.sided")
   eta <- c(eta$CI_low, eta$CI_high)
   ncp <- df2 * eta / (1 - eta)
-  ncp / (ncp + df1 + df2 + 1)
+  ncp / (ncp + n)
 }
 
 # Internal: the confidence interval that follows an effect size, always

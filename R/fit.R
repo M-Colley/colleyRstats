@@ -1000,7 +1000,7 @@
 }
 
 
-.htest_sentence <- function(model, outcome, predictors, data = NULL, alpha = 0.05) {
+.htest_sentence <- function(model, outcome, predictors, data, alpha = 0.05) {
   tab <- .htest_rows(model, predictors)
   test <- if (identical(tab$stat_name, "F")) {
     "Welch's test"
@@ -1033,17 +1033,12 @@
   tryCatch(
     {
       if (identical(tab$stat_name, "F")) {
-        es <- as.data.frame(effectsize::F_to_omega2(tab$statistic, tab$df1, tab$df2, ci = NULL))
-        lim <- .omega2_ci(tab$statistic, tab$df1, tab$df2)
+        lim <- .omega2_ci(tab$statistic, tab$df1, tab$df2, n = nrow(data))
         return(sub(", \\$", ", approximate $", .es_clause(
-          "\\omega_{p}^{2}", es$Omega2_partial, lim[[1]], lim[[2]]
+          "\\omega^{2}", .omega2(tab$statistic, tab$df1, nrow(data)), lim[[1]], lim[[2]]
         )))
       }
-      if (is.null(data)) {
-        return("")
-      }
       d <- data.frame(y = data[[outcome]], g = droplevels(as.factor(data[[predictors[[1L]]]])))
-      d <- d[stats::complete.cases(d), , drop = FALSE]
       if (identical(tab$stat_name, "chisq")) {
         run <- function() {
           effectsize::rank_epsilon_squared(y ~ g, data = d, ci = 0.95, alternative = "two.sided", verbose = FALSE)
@@ -1064,6 +1059,42 @@
 .art_alignment_check <- function(model) {
   utils::capture.output(summary(model))
   invisible(NULL)
+}
+
+
+# Internal: the data with a tiny variance in the cells of `factors` in which all
+# values of the outcome are equal, e.g. because nobody made an error there. Tests for
+# unequal variances have a limit when the variance of a cell goes to zero. For two
+# groups it is the result of stats::t.test(). But stats::oneway.test() returns NaN and
+# car::hccm() stops when it is zero. The rows of the changed cells are in $cells.
+.vary_constant_cells <- function(data, outcome, factors) {
+  y <- data[[outcome]]
+  cell <- interaction(lapply(data[factors], as.character), drop = TRUE, sep = "\r")
+  label <- function(cells) {
+    rows <- data[match(cells, cell), factors, drop = FALSE]
+    apply(rows, 1L, function(v) paste0("`", factors, "` = ", v, collapse = " and "))
+  }
+  n <- table(cell)
+  if (any(n == 1L)) {
+    single <- label(names(n)[n == 1L])
+    stop(
+      "There is only one observation with ", single[[1L]],
+      if (length(single) > 1L) paste0(" (and in ", length(single) - 1L, " other groups)"),
+      ". A test that allows unequal variances needs at least two observations in every group. ",
+      if (length(factors) > 1L) "Use `interaction = FALSE` to test the main effects only." else "Leave this group out.",
+      call. = FALSE
+    )
+  }
+  constant <- tapply(y, cell, function(v) min(v) == max(v))
+  cells <- names(constant)[constant]
+  if (length(cells) > 0L) {
+    sds <- tapply(y, cell, stats::sd)
+    pattern <- stats::ave(seq_along(y), cell, FUN = function(i) as.vector(scale(seq_along(i) %% 2)))
+    i <- cell %in% cells
+    data[[outcome]] <- as.numeric(y)
+    data[[outcome]][i] <- y[i] + min(sds[!constant]) / 1000 * pattern[i]
+  }
+  list(data = data, cells = unname(label(cells)), values = length(unique(y[cell %in% cells])))
 }
 
 
@@ -1091,6 +1122,37 @@
     ", drop = TRUE)`.",
     call. = FALSE
   )
+}
+
+
+# Internal: a model of a continuous outcome needs error variance. Without it, its
+# tests divide by zero: 'lmerTest' gave p = 1 for two conditions in which every
+# participant had the values 0 and 1.
+.check_error_variance <- function(rec, data, interaction) {
+  if (!identical(rec$family, "gaussian") || length(rec$predictors) == 0L) {
+    return(invisible())
+  }
+  numeric <- rec$predictors[vapply(data[rec$predictors], is.numeric, logical(1))]
+  X <- stats::model.matrix(
+    .fit_formula(rec$outcome, rec$predictors, NULL, interaction = interaction, scaled = numeric), data
+  )
+  y <- data[[rec$outcome]] - mean(data[[rec$outcome]])
+  size <- max(abs(y))
+  sources <- paste0("`", rec$predictors, "`")
+  if (isTRUE(rec$clustered)) {
+    # The deviations from the cluster means are what a term for the clusters leaves.
+    centred <- function(v) v - stats::ave(v, data[[rec$cluster]])
+    X <- apply(X, 2L, centred)
+    y <- centred(y)
+    sources <- c(sources, paste0("the mean of each `", rec$cluster, "`"))
+  }
+  if (max(abs(stats::lm.fit(X, y)$residuals)) < 1e-8 * size) {
+    stop(
+      .and_list(sources), if (length(sources) > 1L) " explain" else " explains", " every value of `",
+      rec$outcome, "` exactly. There is no error variance, so no test is defined.",
+      call. = FALSE
+    )
+  }
 }
 
 
@@ -1162,10 +1224,18 @@
       warnings = r$warnings, messages = r$messages, ...
     )
   }
-  classical <- function(model, fun, extra = NULL) {
+  classical <- function(model, fun, extra = NULL, notes = character(0)) {
     result(model, "htest", NA_character_, fun,
-      .call_string(fun, one_way, extra), anova = .htest_rows(model, predictors)
+      .call_string(fun, one_way, extra), anova = .htest_rows(model, predictors), notes = notes
     )
+  }
+  constant_note <- function(cells) {
+    if (length(cells) > 0L) {
+      paste0(
+        "All values with ", .and_list(cells), " are equal. The test is not defined for a variance of ",
+        "zero, so it was computed with a tiny variance there (SD = 1/1000 of the smallest other SD)."
+      )
+    }
   }
 
   # The classical one-way tests have no multi-factor semantics. Given a
@@ -1478,7 +1548,9 @@
     "car::Anova" = {
       .fit_need("car", "a heteroscedasticity-robust (HC3) factorial ANOVA")
       ctr <- stats::setNames(rep(list("contr.sum"), length(cat_preds)), cat_preds)
-      r <- .fit_eval(quote(stats::lm), no_re, data, contrasts = ctr)
+      # Without interactions, the residuals of a constant cell vary.
+      full <- if (interaction) .vary_constant_cells(data, outcome, cat_preds) else list(data = data)
+      r <- .fit_eval(quote(stats::lm), no_re, full$data, contrasts = ctr)
       # car announces "Coefficient covariances computed by hccm()"; the call
       # string and the methods text already say so.
       tab <- suppressMessages(car::Anova(r$model, type = 3, white.adjust = "hc3"))
@@ -1490,13 +1562,25 @@
           )), ", type = 3, white.adjust = \"hc3\")"
         ),
         report_object = tab, anova = .tag_method(.anova_rows(tab), "HC3"),
-        warnings = r$warnings, messages = r$messages
+        warnings = r$warnings, messages = r$messages, notes = constant_note(full$cells)
       )
     },
-    "stats::oneway.test" = classical(
-      stats::oneway.test(one_way, data = data, var.equal = FALSE),
-      "stats::oneway.test", "var.equal = FALSE"
-    ),
+    "stats::oneway.test" = {
+      groups <- .vary_constant_cells(data, outcome, cat_preds)
+      if (groups$values > 1L) {
+        stop(
+          "Welch's test is not defined when several groups are constant with different values: ",
+          .and_list(groups$cells), ". Leave these groups out, or use a rank-based test such as ",
+          "`stats::kruskal.test()`.",
+          call. = FALSE
+        )
+      }
+      classical(
+        stats::oneway.test(one_way, data = groups$data, var.equal = FALSE),
+        "stats::oneway.test", "var.equal = FALSE",
+        notes = constant_note(groups$cells)
+      )
+    },
     "stats::kruskal.test" = classical(
       stats::kruskal.test(one_way, data = data), "stats::kruskal.test"
     ),
@@ -2252,6 +2336,12 @@
 #' estimate cell comparisons across between-subjects levels, and
 #' \pkg{ARTool} up to 0.11.2 returns invalid cell contrasts for it.
 #'
+#' @section Groups in which all values are equal:
+#' Welch's test and the HC3 tests have a limit when the variance of one group goes
+#' to zero, e.g. because nobody made an error there. They are computed with a tiny
+#' variance in this group, and \code{$methods} says so. For two groups the result
+#' is the one of [stats::t.test()]. Every group needs at least two observations.
+#'
 #' @section Nominal outcomes:
 #' A multinomial model compares each category with a reference category, and the
 #' test of a predictor covers all of these comparisons. Independent observations
@@ -2576,6 +2666,7 @@ fit_recommended <- function(data, outcome, predictors = NULL, cluster = NULL,
     outcome_type = rec$outcome_type, categorical = rec$categorical, verbose = verbose
   )
   if (isTRUE(interaction)) .check_cells(data, names(which(rec$categorical)))
+  .check_error_variance(rec, data, interaction)
 
   fit <- .fit_dispatch(rec, data, interaction = interaction, verbose = verbose, re_reduction = re_reduction)
   if (isTRUE(verbose)) {

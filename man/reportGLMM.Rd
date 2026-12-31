@@ -90,7 +90,10 @@ of freedom; for all other models, \code{emmeans::joint_tests()} (Type III
 Wald \eqn{F} for \code{lm}, Wald \eqn{\chi^2} otherwise). Both are
 independent of the contrast coding. The coefficient sentences that follow
 are labelled as what they are, e.g. "the contrast a2 vs. a1 of a (at b =
-b1)", "the slope of age (at cond = A)".
+b1)", "the slope of age (at cond = A)". Wald tests are not valid when a condition
+of a model for a binary, count or ordinal outcome has only the lowest or only the
+highest value. All tests are then likelihood-ratio tests, and the text says why;
+see "Conditions in which all values are equal" in \code{\link[=fit_recommended]{fit_recommended()}}.
 
 \strong{Degrees of freedom.} Coefficient \eqn{t}-tests of linear mixed
 models use Satterthwaite's degrees of freedom (\pkg{lmerTest}; the

@@ -111,7 +111,7 @@ plot_fit <- function(fit, x = NULL, ylab = NULL, xlabels = NULL, show_test = TRU
     row <- tests[i, , drop = FALSE]
     label <- if (row$stat_name == "chisq") "chi-squared" else row$stat_name
     dfs <- c(row$df1, row$df2)
-    dfs <- dfs[!is.na(dfs)]
+    dfs <- dfs[is.finite(dfs)]
     if (length(dfs)) label <- paste0(label, "(", paste(vapply(dfs, .fmt_df, character(1)), collapse = ", "), ")")
     p <- if (is.na(row$p)) "p unavailable" else .fmt_p_text(row$p)
     paste0(row$term, ": ", label, " = ", .fmt_num(row$statistic), ", ", p)

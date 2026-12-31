@@ -497,6 +497,7 @@ classify_outcome <- function(y, ordinal_max_levels = 11L) {
     error = function(e) NULL
   )
   singular <- !is.null(model) && isTRUE(tryCatch(.is_singular_fit(model), error = function(e) FALSE))
+  warns <- .model_warnings(model, warns)
   list(
     model = model,
     converged = !is.null(model) && .fit_converged(model, warns),
@@ -1656,30 +1657,16 @@ print.colley_recommendation <- function(x, ...) {
 }
 
 
+# Internal: the summands of the right-hand side of a formula, as a list.
+.summands <- function(e) {
+  if (is.call(e) && identical(e[[1L]], as.name("+"))) do.call(c, lapply(as.list(e)[-1L], .summands)) else list(e)
+}
+
+
 # Internal: a formula without its random-effect terms.
 .drop_bars <- function(f) {
-  strip <- function(e) {
-    if (is.call(e) && identical(e[[1]], as.name("+"))) {
-      if (length(e) == 2L) {
-        return(strip(e[[2]]))
-      }
-      l <- strip(e[[2]])
-      r <- strip(e[[3]])
-      if (is.null(l)) {
-        return(r)
-      }
-      if (is.null(r)) {
-        return(l)
-      }
-      return(call("+", l, r))
-    }
-    if (.has_bars(e)) {
-      return(NULL)
-    }
-    e
-  }
-  rhs <- strip(f[[length(f)]])
-  f[[length(f)]] <- if (is.null(rhs)) 1 else rhs
+  fixed <- Filter(Negate(.has_bars), .summands(f[[length(f)]]))
+  f[[length(f)]] <- if (length(fixed)) Reduce(function(a, b) call("+", a, b), fixed) else 1
   f
 }
 
@@ -1850,10 +1837,19 @@ print.colley_recommendation <- function(x, ...) {
 }
 
 
+# Internal: an odds or rate ratio, or a log odds difference, which can be infinite.
+.fmt_or <- function(x) {
+  if (is.infinite(x)) paste0(if (x < 0) "-", "\\infty") else if (x == 0) "0" else .fmt_num(x)
+}
+
+
 # Internal: format a test statistic, e.g. "$t(55) = 2.31$" or "$z = 2.55$".
 .fmt_stat <- function(stat_name, value, df_error = NA_real_) {
   if (is.na(stat_name) || is.na(value)) {
     return("")
+  }
+  if (identical(stat_name, "chisq")) {
+    return(paste0("$\\chi^2(", .fmt_df(df_error), ") = ", .fmt_num(value), "$"))
   }
   if (identical(stat_name, "t") && !is.na(df_error) && is.finite(df_error)) {
     df_txt <- if (abs(df_error - round(df_error)) < 1e-6) {
@@ -1891,8 +1887,10 @@ print.colley_recommendation <- function(x, ...) {
 #
 # `response` names the outcome of a multinomial model. emmeans treats its
 # categories as a factor, and the interaction of a term with this factor is the
-# test of the term.
-.omnibus_table <- function(model, info = .mixed_model_info(model), response = NULL) {
+# test of the term. With `lrt`, the same hypotheses are tested with likelihood-ratio
+# tests.
+.omnibus_table <- function(model, info = .mixed_model_info(model), response = NULL,
+                           lrt = !is.null(.separation(model, info))) {
   empty <- data.frame(term = character(0), df1 = numeric(0), df2 = numeric(0),
                       statistic = numeric(0), stat_name = character(0), p = numeric(0),
                       method = character(0), stringsAsFactors = FALSE)
@@ -1925,9 +1923,10 @@ print.colley_recommendation <- function(x, ...) {
   }
   if (length(covariates) > 0L) args$cov.reduce <- function(x) mean(x) + c(-1, 1) * stats::sd(x)
   if (!is.null(response)) args$mode <- "latent"
+  if (lrt) args$vcov. <- diag(nrow(.fixed_vcov(model))) # only the hypotheses are used
   jt <- tryCatch(
     withCallingHandlers(
-      as.data.frame(suppressMessages(do.call(emmeans::joint_tests, args))),
+      suppressMessages(do.call(emmeans::joint_tests, args)),
       # Noise for a name in backticks, see .omnibus_covariates()
       warning = function(w) if (grepl("is not a factor", conditionMessage(w), fixed = TRUE)) invokeRestart("muffleWarning")
     ),
@@ -1939,7 +1938,17 @@ print.colley_recommendation <- function(x, ...) {
   if (is.null(jt)) {
     return(empty)
   }
+  hypotheses <- attr(jt, "est.fcns")
+  jt <- as.data.frame(jt)
   jt <- jt[!grepl("^\\(", jt[["model term"]]), , drop = FALSE]
+  if (lrt && nrow(jt) > 0L) {
+    terms <- as.character(jt[["model term"]])
+    tests <- .lrt(model, hypotheses[terms])
+    return(data.frame(
+      term = gsub("`", "", terms), df1 = tests$df, df2 = Inf, statistic = tests$chisq,
+      stat_name = "chisq", p = tests$p, method = "LRT", stringsAsFactors = FALSE
+    ))
+  }
   if (!is.null(response)) {
     suffix <- paste0(":", response)
     jt <- jt[endsWith(jt[["model term"]], suffix), , drop = FALSE]
@@ -1962,6 +1971,151 @@ print.colley_recommendation <- function(x, ...) {
     method = method, stringsAsFactors = FALSE
   )
 }
+
+# Internal: the design matrix of the fixed effects without the intercept.
+.fixed_matrix <- function(model) {
+  X <- insight::get_modelmatrix(model)
+  if (is.list(X)) X <- X$X # ordinal::clm()
+  X[, colnames(X) != "(Intercept)", drop = FALSE]
+}
+
+
+# Internal: the covariance matrix of the fixed effects. ordinal::clm() and clmm()
+# have none when a coefficient is infinite, because the likelihood is flat in its
+# direction. With a tiny curvature there, the inverse of the Hessian has a huge
+# variance for this coefficient and the usual ones for all others.
+.fixed_vcov <- function(model) {
+  V <- tryCatch(suppressWarnings(stats::vcov(model)), error = function(e) NULL)
+  if (is.list(V)) V <- V$cond # glmmTMB::glmmTMB()
+  if (inherits(model, c("clm", "clmm"))) {
+    if (is.null(V) || anyNA(V)) {
+      e <- eigen(model$Hessian, symmetric = TRUE)
+      V <- e$vectors %*% (t(e$vectors) / pmax(e$values, 1e-10 * max(e$values)))
+      dimnames(V) <- dimnames(model$Hessian)
+    }
+    V <- V[names(stats::coef(model)), names(stats::coef(model))]
+  }
+  as.matrix(V)
+}
+
+
+# Internal: is a coefficient of a model for a binary, count or ordinal outcome
+# infinite (separation)? This happens when a condition has only the lowest or only
+# the highest outcome value, e.g. because nobody made an error there. The fit then
+# stops at a large value with a huge standard error, and a Wald test is not
+# significant, however large the effect is (Hauck & Donner, 1977). The likelihood has a
+# limit, so likelihood-ratio tests are valid.
+#
+# The standard error of the linear predictor is about 1 / sqrt(expected events). With
+# 10, the model expects 0.01 events. Without separation, it expects at least one.
+#
+# The value is NULL without separation. Otherwise it has the conditions with one
+# outcome value ("`ui` = gaze"), or none when a numeric predictor is the cause.
+.separation <- function(model, info = .mixed_model_info(model)) {
+  if (!info$link %in% c("logit", "probit", "cloglog", "loglog", "cauchit", "log")) {
+    return(NULL)
+  }
+  tryCatch({
+    X <- .fixed_matrix(model)
+    V <- .fixed_vcov(model)[colnames(X), colnames(X)]
+    X <- scale(X, scale = FALSE)
+    se <- suppressWarnings(sqrt(rowSums((X %*% V) * X)))
+    constant <- if (anyNA(se) || max(se) > 10) .constant_conditions(model)
+    if (anyNA(se) && length(constant) == 0L) NULL else constant
+  }, error = function(e) NULL)
+}
+
+
+# Internal: the conditions of a model in which the outcome has only its lowest or only
+# its highest value. For counts, only zero is such a value.
+.constant_conditions <- function(model) {
+  mf <- .model_frame(model)
+  y <- mf[[1L]]
+  if (is.matrix(y)) {
+    low <- y[, 1L] == 0
+    high <- y[, 2L] == 0
+  } else {
+    top <- 1
+    if (is.factor(y)) {
+      y <- as.integer(y) - min(as.integer(y))
+      top <- max(y)
+    }
+    low <- y == 0
+    high <- y == top & !identical(.mixed_model_info(model)$link, "log")
+  }
+  .cells_where(mf, .fixed_terms(model), function(i) all(low[i]) || all(high[i]))
+}
+
+
+# Internal: the conditions for which `test` is TRUE, as text. A model has free
+# parameters for each combination of the factor levels in its largest terms, so these
+# combinations are the conditions. `test` gets their rows of the model frame `mf`.
+.cells_where <- function(mf, terms, test) {
+  used <- attr(terms, "factors") > 0
+  used <- used[rowSums(used) > 0, , drop = FALSE] # without the outcome
+  rownames(used) <- gsub("^`|`$", "", rownames(used))
+  used <- used[!vapply(mf[rownames(used)], is.numeric, logical(1)), , drop = FALSE]
+  sets <- unique(lapply(seq_len(ncol(used)), function(j) rownames(used)[used[, j]]))
+  largest <- vapply(sets, function(s) {
+    length(s) > 0L && sum(vapply(sets, function(o) all(s %in% o), logical(1))) == 1L
+  }, logical(1))
+  as.character(unlist(lapply(sets[largest], function(s) {
+    cell <- interaction(lapply(mf[s], as.character), drop = TRUE, sep = "\r")
+    .cell_labels(mf, s, cell, levels(cell)[vapply(split(seq_along(cell), cell), test, logical(1))])
+  })))
+}
+
+
+# Internal: cells of a design as text, e.g. "`ui` = gaze and `size` = small". `cell`
+# has the cell of each row of `data`.
+.cell_labels <- function(data, factors, cell, cells) {
+  rows <- data[match(cells, cell), factors, drop = FALSE]
+  unname(apply(rows, 1L, function(v) paste0("`", factors, "` = ", v, collapse = " and ")))
+}
+
+
+# Internal: likelihood-ratio tests of linear hypotheses about the fixed effects.
+# `hypotheses` is a list of matrices with one row per constraint and one column per
+# coefficient, as emmeans gives them. A null model has the columns of X %*% N in place
+# of the design matrix X, where N spans the coefficients that fulfil the constraints.
+# The rows of the data, the random effects, offsets and weights stay the same.
+.lrt <- function(model, hypotheses) {
+  f <- stats::formula(model)
+  cl <- stats::getCall(model)
+  env <- new.env(parent = environment(f))
+  X <- .fixed_matrix(model)
+  full <- as.numeric(stats::logLik(model))
+  if (is.na(full) || (!isS4(model) && isTRUE(model$modelInfo$REML))) {
+    stop("likelihood-ratio tests need a model that was fitted by maximum likelihood", call. = FALSE)
+  }
+  rows <- rownames(.model_frame(model))
+  data <- if (is.null(cl$data)) data.frame(row.names = rows) else as.data.frame(eval(cl$data, environment(f)))
+  for (arg in intersect(c("weights", "offset"), names(cl))) {
+    data[[paste0(".", arg)]] <- eval(cl[[arg]], data, environment(f))
+    cl[[arg]] <- as.name(paste0(".", arg))
+  }
+  data <- data[match(rows, rownames(data)), , drop = FALSE]
+  cl$subset <- NULL
+  cl$data <- quote(data)
+  intercept <- as.numeric(inherits(model, c("clm", "clmm")) || attr(.fixed_terms(model), "intercept") > 0)
+  kept <- Filter(function(e) .has_bars(e) || (is.call(e) && identical(e[[1L]], as.name("offset"))), .summands(f[[length(f)]]))
+  do.call(rbind, lapply(hypotheses, function(L) {
+    q <- qr(t(L[, colnames(X), drop = FALSE]))
+    Z <- X %*% qr.Q(q, complete = TRUE)[, -seq_len(q$rank), drop = FALSE]
+    z <- sprintf(".x%d", seq_len(ncol(Z)))
+    data[z] <- as.data.frame(Z)
+    cl$formula <- f
+    cl$formula[[length(f)]] <- Reduce(function(a, b) call("+", a, b), c(list(intercept), lapply(z, as.name), kept))
+    environment(cl$formula) <- env
+    assign("data", data, envir = env)
+    null <- tryCatch(suppressWarnings(suppressMessages(eval(cl, env))), error = function(e) {
+      warning("A likelihood-ratio test could not be computed: ", conditionMessage(e), call. = FALSE)
+    })
+    chisq <- if (is.character(null)) NA_real_ else max(0, 2 * (full - as.numeric(stats::logLik(null))))
+    data.frame(chisq = chisq, df = q$rank, p = stats::pchisq(chisq, q$rank, lower.tail = FALSE))
+  }))
+}
+
 
 # Internal: the numeric covariates of a model and their means, as a named list,
 # read from emmeans' reference grid (which holds a covariate at its mean and a
@@ -2210,6 +2364,33 @@ print.colley_recommendation <- function(x, ...) {
 }
 
 
+# Internal: the rows of .mixed_fixed_effects() with likelihood-ratio tests, for a model
+# with an infinite coefficient. An intercept keeps its test unless it is infinite.
+.lrt_coefficients <- function(eff, model, exponentiate, conf_level) {
+  plain <- function(x) gsub("`", "", x, fixed = TRUE)
+  se <- suppressWarnings(sqrt(diag(.fixed_vcov(model))))
+  se <- se[match(plain(eff$Parameter), plain(names(se)))]
+  b <- colnames(.fixed_matrix(model))
+  j <- match(plain(eff$Parameter), plain(b))
+  i <- which(!is.na(j))
+  tests <- .lrt(model, lapply(j[i], function(k) matrix(as.numeric(seq_along(b) == k), 1L, dimnames = list(NULL, b))))
+  est <- .infinite_estimates(if (exponentiate) log(eff$Coefficient[i]) else eff$Coefficient[i], se[i], tests$chisq)
+  # ordinal::clm() and clmm() have no standard errors here, see .fixed_vcov().
+  half <- stats::qnorm((1 + conf_level) / 2) * se[i]
+  limits <- cbind(est - half, est + half)
+  none <- is.na(eff$CI_low[i])
+  eff[i[none], c("CI_low", "CI_high")] <- (if (exponentiate) exp(limits) else limits)[none, , drop = FALSE]
+  eff$Coefficient[i] <- if (exponentiate) exp(est) else est
+  eff$p[i] <- tests$p
+  eff$.stat[i] <- tests$chisq
+  eff$.stat_name[i] <- "chisq"
+  eff$df_error[i] <- tests$df
+  eff[i[!is.finite(est) | is.na(se[i])], c("CI_low", "CI_high")] <- NA_real_
+  eff[is.na(j) & (is.na(se) | se > 10), c("Coefficient", "CI_low", "CI_high", "p", ".stat")] <- NA_real_
+  eff
+}
+
+
 # Internal: the opening sentence -- what was fitted and how it was tested.
 .report_intro <- function(info, dv_tex, omni, label, exponentiate, ci_method, labelled,
                           coefficients = TRUE) {
@@ -2219,7 +2400,7 @@ print.colley_recommendation <- function(x, ...) {
   )
   df_txt <- if (!is.null(ci_method)) paste0(", using ", .df_method_label(ci_method)) else ""
   if (!is.null(omni) && nrow(omni) > 0) {
-    lrt <- "method" %in% names(omni) && all(omni$method %in% c("LRT", "LRT-II"))
+    lrt <- "method" %in% names(omni) && all(omni$method == "LRT")
     test <- if (lrt) {
       "likelihood-ratio $\\chi^2$ tests"
     } else if (all(omni$stat_name == "F")) {
@@ -2228,8 +2409,7 @@ print.colley_recommendation <- function(x, ...) {
       "Wald $\\chi^2$ tests"
     }
     s <- paste0(
-      s, " Model terms were tested with ",
-      if (lrt && all(omni$method == "LRT-II")) "Type II " else "Type III ", test,
+      s, " Model terms were tested with Type III ", test,
       if (!is.null(ci_method) && all(omni$stat_name == "F")) paste0(" and coefficients with $t$-tests", df_txt) else "",
       "."
     )
@@ -2345,7 +2525,8 @@ print.colley_recommendation <- function(x, ...) {
     ))
     out
   }
-  r2 <- quiet(performance::r2_nakagawa(model))
+  # R squared has no meaning when a coefficient is infinite.
+  r2 <- if (is.null(.separation(model, info))) quiet(performance::r2_nakagawa(model))
   icc <- quiet(performance::icc(model))
   if (!is.null(r2$R2_conditional) && isTRUE(r2$R2_conditional[[1]] > 1 - 1e-8)) {
     message("R squared and the ICC are not reported: 'insight' could not compute the residual variance.")
@@ -2396,6 +2577,8 @@ print.colley_recommendation <- function(x, ...) {
     exponentiate = exponentiate, conf_level = conf_level,
     include_intercept = include_intercept, ci_method = ci_method
   )
+  separation <- .separation(model, info)
+  if (!is.null(separation) && nrow(eff) > 0L) eff <- .lrt_coefficients(eff, model, exponentiate, conf_level)
 
   omni <- if (is.data.frame(omnibus)) omnibus
   if (isTRUE(omnibus)) {
@@ -2419,6 +2602,10 @@ print.colley_recommendation <- function(x, ...) {
   label_map <- .coef_label_map(model, data_units)
   intro <- .report_intro(info, dv_tex, omni, label, exponentiate, ci_method, labelled = !is.null(label_map) && isTRUE(attr(label_map, "has_factor")),
     coefficients = coefficients)
+  if (!is.null(separation) && isTRUE(coefficients)) {
+    why <- paste(.separation_text(separation, dv), "All tests are likelihood-ratio tests.")
+    intro <- paste(intro, .methods_tex(why))
+  }
 
   if (nrow(eff) == 0L && (is.null(omni) || nrow(omni) == 0L)) {
     intro <- paste0("A ", info$kind, " was fitted for ", dv_tex, ". No fixed-effect terms were available to report.")
@@ -2445,9 +2632,9 @@ print.colley_recommendation <- function(x, ...) {
       sd <- coding[[i]]$sd
       values <- if (exponentiate) values^(1 / sd) else values / sd
     }
-    values <- .fmt_estimate(values)
-    est <- values[[1L]]
-    ci <- paste0("[", values[[2L]], ", ", values[[3L]], "]")
+    interval <- !identical(row$.stat_name, "chisq") || !anyNA(values)
+    est <- if (is.na(values[[1L]])) NULL else if (interval) .fmt_estimate(values)[[1L]] else .fmt_or(values[[1L]])
+    ci <- if (interval) paste0("[", paste(.fmt_estimate(values)[-1L], collapse = ", "), "]")
     stat_txt <- .fmt_stat(row$.stat_name, row$.stat, row$df_error)
     # A fixed effect can have an un-estimable p-value (NA) when the model is
     # rank-deficient or the optimiser did not converge for that term; report it
@@ -2456,11 +2643,12 @@ print.colley_recommendation <- function(x, ...) {
     p_macro <- if (p_na) "$p$ = NA" else .fmt_p_macro(row$p)
     significant <- !p_na && row$p < alpha
 
-    clause <- paste0(
-      "$", label, " = ", est, "$, ", ci_pct, "\\% CI $", ci, "$",
-      if (nzchar(stat_txt)) paste0(", ", stat_txt) else "",
-      ", ", p_macro
-    )
+    clause <- paste(c(
+      if (!is.null(est)) paste0("$", label, " = ", est, "$"),
+      if (!is.null(ci)) paste0(ci_pct, "\\% CI $", ci, "$"),
+      if (nzchar(stat_txt)) stat_txt,
+      p_macro
+    ), collapse = ", ")
     lab <- if (!is.null(label_map)) label_map[[gsub("`", "", row$Parameter)]] else NULL
     subject <- if (!is.null(lab)) {
       paste0(
@@ -2508,7 +2696,10 @@ print.colley_recommendation <- function(x, ...) {
 #' Wald \eqn{F} for \code{lm}, Wald \eqn{\chi^2} otherwise). Both are
 #' independent of the contrast coding. The coefficient sentences that follow
 #' are labelled as what they are, e.g. "the contrast a2 vs. a1 of a (at b =
-#' b1)", "the slope of age (at cond = A)".
+#' b1)", "the slope of age (at cond = A)". Wald tests are not valid when a condition
+#' of a model for a binary, count or ordinal outcome has only the lowest or only the
+#' highest value. All tests are then likelihood-ratio tests, and the text says why;
+#' see "Conditions in which all values are equal" in [fit_recommended()].
 #'
 #' \strong{Degrees of freedom.} Coefficient \eqn{t}-tests of linear mixed
 #' models use Satterthwaite's degrees of freedom (\pkg{lmerTest}; the
@@ -2593,7 +2784,9 @@ reportGLMM <- function(model, dv = "Testdependentvariable", exponentiate = "auto
 #' reported -- as an odds ratio for the logit link (the multiplicative change
 #' in the odds of being in a higher outcome category), as the raw coefficient
 #' with the link named otherwise -- with its confidence interval, z statistic
-#' and p-value, labelled as the contrast it is (see [reportGLMM()]).
+#' and p-value, labelled as the contrast it is (see [reportGLMM()]). Likelihood-ratio
+#' tests replace all Wald tests when a condition has only the lowest or only the
+#' highest category.
 #'
 #' @param model A fitted \code{ordinal::clmm} or \code{ordinal::clm} model.
 #' @param dv Name of the (ordinal) dependent variable, used in the sentence text.

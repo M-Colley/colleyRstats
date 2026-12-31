@@ -166,11 +166,19 @@
       invokeRestart("muffleMessage")
     }
   )
-  list(model = model, warnings = warns, messages = msgs)
+  list(model = model, warnings = .model_warnings(model, warns), messages = msgs)
 }
 
 
 .conv_pattern <- "converge|Hessian|non-positive-definite"
+
+
+# Internal: the warnings of a fit without those that an infinite coefficient causes,
+# see .separation(). The random effects would be simplified because of them.
+.model_warnings <- function(model, warnings) {
+  flat <- grepl("nearly unidentifiable|scaled gradient|Hessian|algorithm did not converge|numerically 0", warnings)
+  if (any(flat) && !is.null(.separation(model))) warnings[!flat] else warnings
+}
 
 
 # Internal: fitting engines do not share a convergence field. Prefer their
@@ -179,6 +187,7 @@
   if (any(grepl(paste0(.conv_pattern, "|iteration limit reached|maximum.*iterations"),
                 warnings, ignore.case = TRUE))) return(FALSE)
   if (inherits(model, "gam")) return(identical(model$outer.info$conv, "full convergence"))
+  if (!is.null(.separation(model))) return(TRUE)
   if (!isS4(model) && is.list(model)) {
     if (is.logical(model$converged) && length(model$converged) == 1L) {
       return(isTRUE(model$converged))
@@ -194,7 +203,8 @@
 # Internal: ordinal::clmm() can return a fit whose Hessian is not positive definite
 # without a warning. No term of such a model can be tested.
 .has_standard_errors <- function(model) {
-  !inherits(model, "clmm") || !inherits(try(stats::vcov(model), silent = TRUE), "try-error")
+  !inherits(model, "clmm") || !inherits(try(stats::vcov(model), silent = TRUE), "try-error") ||
+    !is.null(.separation(model))
 }
 
 
@@ -437,6 +447,9 @@
       }
     }
     if (!is.null(res$optimizer)) step <- paste0(step, " (optimizer ", res$optimizer, ")")
+    # A condition with one outcome value has no information on its own slope.
+    res$unidentified <- correlated && is.null(res$error) && !is.null(.separation(res$model))
+    if (res$unidentified) res$singular <- TRUE
     res$random <- random
     res$slopes <- kept
     res$fun <- fun_chr
@@ -484,6 +497,8 @@
     NULL
   } else if (!is.null(first$error)) {
     "not estimable"
+  } else if (first$unidentified) {
+    "not identified (a condition has only one outcome value)"
   } else if (!isTRUE(first$converged)) {
     "not converged"
   } else {
@@ -494,70 +509,51 @@
 }
 
 
-# Internal: likelihood-ratio omnibus tests for a generalized linear mixed model
-# (Type III, afex::mixed(method = "LRT"), sum-to-zero contrasts) or a cumulative
-# link mixed model (Type II: for each term, the model with all terms that do not
-# contain it against that model plus the term, refitted with ordinal::clmm and
-# compared with anova()). Same table shape as .omnibus_table(); the random
-# structure is the one of the fitted model. `method` is "LRT" (Type III) or
-# "LRT-II".
-.omnibus_lrt <- function(fit, rec, data, interaction = TRUE) {
-  outcome <- rec$outcome
-  predictors <- rec$predictors
-  cluster <- rec$cluster
-  re <- fit$random
-  if (is.null(re) || length(predictors) == 0L) {
-    stop("the model has no fixed terms or no random-effects structure to refit", call. = FALSE)
-  }
-  empty <- data.frame(term = character(0), df1 = numeric(0), df2 = numeric(0),
-                      statistic = numeric(0), stat_name = character(0), p = numeric(0),
-                      method = character(0), stringsAsFactors = FALSE)
-  if (identical(fit$engine, "glmer")) {
-    .fit_need("afex", "likelihood-ratio tests of a generalized linear mixed model")
-    binary <- identical(rec$outcome_type, "binary")
-    fml <- .fit_formula(outcome, predictors, cluster, interaction, random = re, scaled = fit$scaled)
-    r <- .fit_eval(quote(afex::mixed), fml, data,
-      family = if (binary) quote(stats::binomial()) else quote(stats::poisson()),
-      method = "LRT", type = 3, progress = FALSE
-    )
-    a <- as.data.frame(stats::anova(r$model))
-    return(data.frame(
-      term = .unscaled_terms(rownames(a)), df1 = a[["Chi Df"]], df2 = NA_real_,
-      statistic = a[["Chisq"]], stat_name = "chisq", p = a[["Pr(>Chisq)"]],
-      method = "LRT", stringsAsFactors = FALSE
-    ))
-  }
-  if (identical(fit$engine, "clmm")) {
-    .fit_need("ordinal", "likelihood-ratio tests of a cumulative link mixed model")
-    tt <- stats::terms(stats::as.formula(paste(
-      "~", paste(.scaled_terms(predictors, fit$scaled), collapse = if (interaction) " * " else " + ")
-    )))
-    labs <- attr(tt, "term.labels")
-    fac <- attr(tt, "factors")
-    fit_terms <- function(keep) {
-      rhs <- if (length(keep)) paste(keep, collapse = " + ") else "1"
-      f <- stats::as.formula(paste(.bt(outcome), "~", rhs, "+", re))
-      .fit_eval(quote(ordinal::clmm), f, data)$model
-    }
-    rows <- lapply(labs, function(t) {
-      contains <- vapply(labs, function(o) all(fac[, t] <= fac[, o]), logical(1))
-      base <- labs[!contains]
-      # The likelihood-ratio statistic that anova.clmm() reports; anova() itself
-      # re-evaluates the model calls and fails on models fitted inside a function.
-      l0 <- stats::logLik(fit_terms(base))
-      l1 <- stats::logLik(fit_terms(c(base, t)))
-      stat <- 2 * (as.numeric(l1) - as.numeric(l0))
-      df <- attr(l1, "df") - attr(l0, "df")
-      data.frame(
-        term = .unscaled_terms(t), df1 = df, df2 = NA_real_,
-        statistic = stat, stat_name = "chisq",
-        p = stats::pchisq(stat, df, lower.tail = FALSE),
-        method = "LRT-II", stringsAsFactors = FALSE
+# Internal: why the tests of a model are likelihood-ratio tests, for $methods and the
+# reports. `cells` is the value of .separation().
+.separation_text <- function(cells, outcome) {
+  paste0(
+    if (length(cells) > 0L) {
+      paste0(
+        "With ", paste(cells, collapse = ", and also with "), ", `", outcome,
+        "` has only one value, so a coefficient of the model is infinite (separation). "
       )
-    })
-    return(do.call(rbind, c(list(empty), rows)))
-  }
-  stop("likelihood-ratio omnibus tests are implemented for glmer and clmm fits", call. = FALSE)
+    } else {
+      "A coefficient of the model is infinite or almost infinite (separation). "
+    },
+    "Wald tests are not valid then (Hauck & Donner, 1977)."
+  )
+}
+
+
+# Internal: which differences on the scale of the linear predictor are infinite. The
+# value is `est` with infinite differences, or NA for a difference between two
+# conditions that both have only one outcome value.
+.infinite_estimates <- function(est, se, chisq) {
+  flat <- !is.na(se) & se > 10
+  infinite <- (flat & chisq > 1e-3) | (is.na(se) & abs(est) > 5)
+  est[infinite] <- sign(est[infinite]) * Inf
+  est[flat & !infinite] <- NA
+  est
+}
+
+
+# Internal: a contrast table with likelihood-ratio tests, for a model with an infinite
+# coefficient. An infinite difference has no standard error and no confidence interval.
+.lrt_contrasts <- function(tab, con, model, adjust) {
+  L <- con@linfct
+  tests <- .lrt(model, lapply(seq_len(nrow(L)), function(i) L[i, , drop = FALSE]))
+  b <- colnames(.fixed_matrix(model))
+  se <- suppressWarnings(sqrt(rowSums((L[, b, drop = FALSE] %*% .fixed_vcov(model)[b, b]) * L[, b, drop = FALSE])))
+  est <- .infinite_estimates(drop(L %*% con@bhat), se, tests$chisq)
+  odd <- !is.finite(est)
+  tab$estimate[odd] <- if (all(tab$scale %in% c("odds ratio", "ratio"))) exp(est[odd]) else est[odd]
+  tab[odd | is.na(se), c("SE", "lower.CL", "upper.CL")] <- NA_real_
+  tab$statistic <- tests$chisq
+  tab$df <- tests$df
+  tab$p.value <- stats::ave(tests$p, ifelse(is.na(tab$by), "", tab$by), FUN = function(p) stats::p.adjust(p, adjust))
+  tab$test <- "LRT"
+  tab
 }
 
 
@@ -704,7 +700,8 @@
 
 # Internal: the methods sentence for the steps of a stepwise random-effects
 # reduction. `residual`: does the model have a residual standard deviation?
-.re_steps_text <- function(steps, residual = TRUE) {
+# `separated`: does a condition have only one outcome value?
+.re_steps_text <- function(steps, residual = TRUE, separated = FALSE) {
   status <- ifelse(is.na(steps$converged), "could not be estimated",
     ifelse(!steps$converged, "did not converge",
       ifelse(steps$singular, "was singular", "converged without a singular fit")
@@ -718,6 +715,7 @@
     } else {
       paste0(.fmt_num(.re_singular_tol), " on the scale of the linear predictor")
     },
+    if (separated) ", or correlated slopes that include a condition with only one outcome value",
     "): ",
     paste0(gsub("`", "", steps$step), ", `", gsub("`", "", steps$random), "` ", status, collapse = "; "), "."
   )
@@ -1656,13 +1654,27 @@
 #     contrasts, so the model is refitted. scale() centres the covariates.
 #   * mgcv::gam(): Wald tests. Its likelihood is penalized, and in simulations
 #     likelihood-ratio tests rejected a true null hypothesis in 0 to 3% of the data.
+#     Wald tests are not valid when a category is missing in a condition, see
+#     .separation(), and gam() stops before it finds the maximum.
 .omnibus_nominal <- function(fit, rec, data) {
   if (identical(fit$engine, "gam")) {
+    terms <- attr(fit$model$pterms[[1L]], "term.labels")
+    factors <- terms[!grepl("scale(", terms, fixed = TRUE)]
+    terms <- .unscaled_terms(terms)
+    y <- as.character(data[[rec$outcome]])
+    for (category in if (length(factors) > 0L) unique(y)) {
+      missing <- .cells_where(data, stats::terms(stats::reformulate(factors)), function(i) !category %in% y[i])
+      if (length(missing) > 0L) {
+        stop("`", rec$outcome, "` = ", category, " does not occur with ", missing[[1L]],
+          ", so a coefficient of the model is infinite (separation). Merge rare categories or leave them out.",
+          call. = FALSE
+        )
+      }
+    }
     b <- stats::coef(fit$model)
     v <- stats::vcov(fit$model)
     parametric <- fit$model$nsdf > 0L
     first <- attr(fit$model$nsdf, "pstart")[parametric]
-    terms <- .unscaled_terms(attr(fit$model$pterms[[1L]], "term.labels"))
     return(do.call(rbind, lapply(seq_along(terms), function(j) {
       i <- as.vector(outer(which(fit$model$assign[[1L]] == j) - 1L, first, `+`))
       chisq <- tryCatch(drop(b[i] %*% solve(v[i, i], b[i])), error = function(e) {
@@ -1865,6 +1877,10 @@
     args$lmer.df <- "satterthwaite"
     args$lmerTest.limit <- nrow(data)
   }
+  if (!is.null(fit$separation)) {
+    V <- .fixed_vcov(fit$model)
+    args$vcov. <- if (anyNA(V)) diag(nrow(V)) else V
+  }
   em <- do.call(emmeans::emmeans, args)
   if (identical(fit$engine, "afex_rm")) {
     levels <- lapply(stats::setNames(nm = names(em@levels)), function(v) {
@@ -1887,6 +1903,7 @@
   tab$ci_adjust <- if (length(ci_msg)) sub("^Conf-level adjustment: (\\S+) .*$", "\\1", ci_msg[[1]]) else "none"
   # Cumulative link contrasts are differences on the latent (log-odds) scale.
   if (fit$engine %in% c("clmm", "clm")) tab$scale[tab$scale == "difference"] <- "log odds (latent)"
+  if (!is.null(fit$separation)) tab <- .lrt_contrasts(tab, con, fit$model, adjust)
   list(grid = em, table = tab, con = con)
 }
 
@@ -2107,12 +2124,15 @@
     )
     # Latent-scale log odds differences are also given as odds ratios.
     or_txt <- if (identical(r$scale, "log odds (latent)")) {
-      paste0(" (OR = ", .fmt_num(exp(r$estimate)), ")")
+      paste0(" (OR = ", .fmt_or(exp(r$estimate)), ")")
     } else {
       ""
     }
+    lrt <- identical(r$test, "LRT")
     stat <- if (is.na(r$statistic)) {
       ""
+    } else if (lrt) {
+      paste0(", ", .fmt_stat("chisq", r$statistic, r$df))
     } else if (!is.na(r$df) && is.finite(r$df)) {
       paste0(", ", .fmt_stat("t", r$statistic, r$df))
     } else {
@@ -2139,18 +2159,21 @@
         verdict, " (", sub("^, ", "", stat), ", ", p_txt, adj, ")."
       ))
     }
+    head <- paste0("The contrast ", contrast, " of \\textit{", latex_escape(vars[[1]]), "}", at, " on ", dv_tex, " ", verdict)
+    if (lrt && anyNA(r[c("estimate", "lower.CL", "upper.CL")])) {
+      # Infinite, or between two conditions with the same single value: no interval
+      est <- if (!is.na(r$estimate)) paste0("$", lab, " = ", .fmt_or(r$estimate), "$", or_txt)
+      return(paste0(head, " (", paste(c(est, if (nzchar(stat)) sub("^, ", "", stat), p_txt), collapse = ", "), adj, ")."))
+    }
     paste0(
-      "The contrast ", contrast, " of \\textit{", latex_escape(vars[[1]]), "}", at, " on ", dv_tex, " ",
-      if (p_na) "could not be assessed" else if (r$p.value < alpha) "was significant" else "was not significant",
-      " ($", lab, " = ", values[[1L]], "$", or_txt, ", ",
+      head, " ($", lab, " = ", values[[1L]], "$", or_txt, ", ",
       if (!is.null(r$ci_adjust) && !is.na(r$ci_adjust) && !.adjustment_is_none(r$ci_adjust)) {
         paste0(.adjust_label(r$ci_adjust), "-adjusted ")
       } else {
         ""
       },
       format(round(conf_level * 100)), "\\% CI $[",
-      values[[2L]], ", ", values[[3L]], "]$", stat, ", ",
-      if (p_na) "$p$ = NA" else .fmt_p_macro(r$p.value, padj[[1]], padj[[2]]), adj, ")."
+      values[[2L]], ", ", values[[3L]], "]$", stat, ", ", p_txt, adj, ")."
     )
   }, character(1))
 }
@@ -2263,6 +2286,8 @@
     "Pairwise post-hoc comparisons of the estimated marginal means (`emmeans` with `model = \"multivariate\"`, a separate error term per contrast)"
   } else if (identical(engine, "lmer")) {
     "Pairwise post-hoc comparisons of the estimated marginal means (`emmeans`, Satterthwaite degrees of freedom)"
+  } else if (identical(engine, "lrt")) {
+    "Pairwise post-hoc comparisons of the estimated marginal means (`emmeans`, likelihood-ratio tests)"
   } else {
     "Pairwise post-hoc comparisons of the estimated marginal means (`emmeans`)"
   }
@@ -2378,11 +2403,21 @@
 #' estimate cell comparisons across between-subjects levels, and
 #' \pkg{ARTool} up to 0.11.2 returns invalid cell contrasts for it.
 #'
-#' @section Groups in which all values are equal:
+#' @section Conditions in which all values are equal:
 #' Welch's test and the HC3 tests have a limit when the variance of one group goes
 #' to zero, e.g. because nobody made an error there. They are computed with a tiny
 #' variance in this group, and \code{$methods} says so. For two groups the result
 #' is the one of [stats::t.test()]. Every group needs at least two observations.
+#'
+#' In a model of a binary, count or ordinal outcome, a coefficient is infinite when a
+#' condition has only the lowest or only the highest value (separation). A Wald test
+#' is then not significant, however large the effect is (Hauck & Donner, 1977). All
+#' tests of such a model are likelihood-ratio tests, and \code{$methods} names the
+#' condition. An infinite ratio is \code{Inf} or 0 in \code{$contrasts} and has no
+#' confidence interval. With very few events, these tests are slightly liberal: in
+#' simulations with 12 observations per condition, the type I error was up to .08.
+#' There is no such test for a nominal outcome with a \code{cluster}. If a category
+#' never occurs in a condition, \code{$anova} is \code{NULL} and a warning says why.
 #'
 #' @section Nominal outcomes:
 #' A multinomial model compares each category with a reference category, and the
@@ -2493,15 +2528,12 @@
 #'   variance component is degenerate, which inflates the type I error of the
 #'   corresponding fixed effects (Barr et al., 2013).
 #'
-#' @param omnibus_test \code{"Wald"} (default) or \code{"LRT"}. For generalized
-#'   linear mixed models (\code{glmer}) \code{"LRT"} gives Type III
-#'   likelihood-ratio tests (\code{afex::mixed(..., method = "LRT")}, sum-to-zero
-#'   contrasts); for cumulative link mixed models (\code{clmm}) Type II
-#'   likelihood-ratio tests from refitted models (for each term, the model
-#'   without the term and its higher-order terms against the model with it).
-#'   Wald chi-square tests are liberal with few clusters (Bolker et al., 2009).
-#'   The tests are labelled in the sentences and in \code{$methods}. Other
-#'   engines are unaffected. LRT refits one model per term, which is slower.
+#' @param omnibus_test Test of the terms in a model of a binary, count or ordinal
+#'   outcome: \code{"Wald"} (default) or \code{"LRT"}. \code{"LRT"} gives Type III
+#'   likelihood-ratio tests, for which the model is refitted under the null
+#'   hypothesis of each term. This takes longer. Wald chi-square tests of mixed
+#'   models are liberal with few clusters (Bolker et al., 2009). The sentences and
+#'   \code{$methods} name the test. The tests of other outcomes do not change.
 #'
 #' @param equivalence_bounds \code{NULL} (default) or equivalence bounds in raw
 #'   units of the outcome: one positive number (symmetric, \eqn{\pm\Delta}) or
@@ -2529,15 +2561,18 @@
 #'   (a data frame with one row per random-effects fit tried: \code{step},
 #'   \code{formula}, \code{random}, \code{singular}, \code{converged};
 #'   \code{NULL} for other routes), \code{singular} and
-#'   \code{converged} (flags), \code{anova} (the omnibus table: term, df1, df2,
-#'   statistic, stat_name, p), \code{emmeans} (a named list of the estimated
+#'   \code{converged} (flags), \code{separation} (if a coefficient is infinite, the
+#'   conditions with only one outcome value, see above; otherwise \code{NULL}),
+#'   \code{anova} (the omnibus table: term, df1, df2,
+#'   statistic, stat_name, p, method), \code{emmeans} (a named list of the estimated
 #'   marginal means grids) and \code{contrasts} (a data frame with one row per
 #'   comparison: \code{term}, \code{by}, \code{contrast}, \code{level1} and
 #'   \code{level2} (the two levels compared, named as in the data),
 #'   \code{estimate}, \code{scale}, \code{SE}, \code{df}, confidence limits,
 #'   \code{statistic}, \code{p.value}, \code{adjust}, \code{ci_adjust} for
 #'   \pkg{emmeans} contrasts and Welch t-tests, \code{r_rb}, \code{r_rb_low},
-#'   \code{r_rb_high} for ART-C contrasts, \code{note} and \code{averaged}, see
+#'   \code{r_rb_high} for ART-C contrasts, \code{test} (\code{"LRT"}) if
+#'   likelihood-ratio tests replace Wald tests, \code{note} and \code{averaged}, see
 #'   "Post-hoc contrasts"; or \code{NULL}), \code{equivalence} (a data frame with one
 #'   row per equivalence test, or \code{NULL}), \code{proportional_odds} (for
 #'   cumulative link models: \code{note}, the tables \code{nominal} and
@@ -2558,6 +2593,10 @@
 #'
 #'   Bates, D., Kliegl, R., Vasishth, S., & Baayen, H. (2015). Parsimonious mixed
 #'   models. \doi{10.48550/arXiv.1506.04967}
+#'
+#'   Hauck, W. W., & Donner, A. (1977). Wald's test as applied to hypotheses in logit
+#'   analysis. \emph{Journal of the American Statistical Association, 72}(360a),
+#'   851--853. \doi{10.1080/01621459.1977.10479969}
 #'
 #'   Matuschek, H., Kliegl, R., Vasishth, S., Baayen, H., & Bates, D. (2017).
 #'   Balancing Type I error and power in linear mixed models. \emph{Journal of
@@ -2726,6 +2765,23 @@ fit_recommended <- function(data, outcome, predictors = NULL, cluster = NULL,
     message("Fitted: ", rec$recommendation, " -- ", fit$call_str)
   }
 
+  # With an infinite coefficient, all tests are likelihood-ratio tests.
+  by_likelihood <- fit$engine %in% c("glm", "glmnb", "clm", "glmer", "glmmtmb", "clmm")
+  if (by_likelihood) fit$separation <- .separation(fit$model)
+  separated <- !is.null(fit$separation)
+  lrt <- by_likelihood && (separated || identical(omnibus_test, "LRT"))
+  if (identical(omnibus_test, "LRT") && !lrt && !identical(fit$engine, "multinom") && isTRUE(verbose)) {
+    message("`omnibus_test = \"LRT\"` applies to models of binary, count and ordinal outcomes. ",
+            "The omnibus tests of this ", fit$engine, " fit are unchanged.")
+  }
+  if (separated && isTRUE(verbose)) {
+    message(.separation_text(fit$separation, outcome), " All tests are likelihood-ratio tests.")
+  }
+  if (separated && !adjust %in% stats::p.adjust.methods) {
+    if (isTRUE(verbose)) message("Likelihood-ratio tests cannot be ", .adjust_label(adjust), "-adjusted, so Holm's method is used.")
+    adjust <- "holm"
+  }
+
   # The normality check describes the fitted model. Where it chose the test, or the
   # test has no such residuals, the text names the model that was checked.
   nt <- rec$assumptions$normality
@@ -2766,7 +2822,7 @@ fit_recommended <- function(data, outcome, predictors = NULL, cluster = NULL,
   nominal <- fit$engine %in% c("multinom", "gam")
   if (is.null(omni) && (nominal || fit$reporter %in% c("report_glmm", "report_clmm"))) {
     omni <- withCallingHandlers(
-      tryCatch(if (nominal) .omnibus_nominal(fit, rec, data) else .omnibus_table(fit$model), error = function(e) {
+      tryCatch(if (nominal) .omnibus_nominal(fit, rec, data) else .omnibus_table(fit$model, lrt = lrt), error = function(e) {
         warning("Type III omnibus tests could not be computed: ", conditionMessage(e), call. = FALSE)
         NULL
       }),
@@ -2774,37 +2830,15 @@ fit_recommended <- function(data, outcome, predictors = NULL, cluster = NULL,
     )
   }
 
-  # Likelihood-ratio omnibus tests (opt-in): Wald chi-square tests of GLMMs and
-  # CLMMs are liberal with few clusters (Bolker et al., 2009).
-  lrt_note <- NULL
-  if (identical(omnibus_test, "LRT")) {
-    if (fit$engine %in% c("glmer", "clmm")) {
-      lrt <- tryCatch(.omnibus_lrt(fit, rec, data, interaction), error = function(e) {
-        warning(
-          "Likelihood-ratio omnibus tests could not be computed (", conditionMessage(e),
-          "); reporting Wald tests.",
-          call. = FALSE
-        )
-        NULL
-      })
-      if (!is.null(lrt)) {
-        omni <- lrt
-        lrt_note <- if (identical(fit$engine, "glmer")) {
-          paste0(
-            "Omnibus tests are Type III likelihood-ratio tests (`afex::mixed(..., method = \"LRT\")`, ",
-            "sum-to-zero contrasts), not Wald chi-square tests."
-          )
-        } else {
-          paste0(
-            "Omnibus tests are Type II likelihood-ratio tests: for each term, the model with all terms ",
-            "not containing it was compared with the same model plus the term (`ordinal::clmm` refits; twice the log-likelihood difference referred to a chi-square distribution)."
-          )
-        }
-      }
-    } else if (isTRUE(verbose)) {
-      message("`omnibus_test = \"LRT\"` applies to generalized and cumulative link mixed models; ",
-              "the omnibus tests of this ", fit$engine, " fit are unchanged.")
-    }
+  # Wald chi-square tests of mixed models are liberal with few clusters (Bolker et
+  # al., 2009), so likelihood-ratio tests can be requested.
+  lrt_note <- if (lrt) {
+    paste0(
+      if (separated) paste0(.separation_text(fit$separation, outcome), " "),
+      "The omnibus tests", if (separated) " and the comparisons",
+      " are likelihood-ratio tests: the model was refitted under each null hypothesis, and twice the ",
+      "log-likelihood difference was referred to a chi-square distribution."
+    )
   }
 
   if (!is.null(eq_bounds)) .check_equivalence_supported(fit, rec, eq_bounds)
@@ -2814,7 +2848,7 @@ fit_recommended <- function(data, outcome, predictors = NULL, cluster = NULL,
   cgrids <- NULL
   simple <- character(0)
   simple_adjust <- adjust
-  posthoc_engine <- fit$engine
+  posthoc_engine <- if (separated) "lrt" else fit$engine
   if (isTRUE(contrasts)) {
     cres <- withCallingHandlers(
       .fit_contrasts(fit, rec, data,
@@ -2999,7 +3033,7 @@ fit_recommended <- function(data, outcome, predictors = NULL, cluster = NULL,
     }, "."
   ))
   if (!is.null(fit$re_steps) && nrow(fit$re_steps) > 1L) {
-    notes <- c(notes, .re_steps_text(fit$re_steps, residual = identical(fit$engine, "lmer")))
+    notes <- c(notes, .re_steps_text(fit$re_steps, residual = identical(fit$engine, "lmer"), separated = separated))
   }
   po <- NULL
   if (fit$engine %in% c("clmm", "clm")) {
@@ -3070,6 +3104,7 @@ fit_recommended <- function(data, outcome, predictors = NULL, cluster = NULL,
     equivalence = equivalence,
     singular = isTRUE(fit$singular),
     converged = isTRUE(fit$converged),
+    separation = fit$separation,
     anova = omni,
     emmeans = emm,
     contrasts = con,
@@ -3106,6 +3141,9 @@ print.colley_fit <- function(x, ...) {
   }
   if (!is.null(x$contrasts)) {
     cat("  Contrasts   : ", nrow(x$contrasts), " comparison(s) in $contrasts\n", sep = "")
+  }
+  if (!is.null(x$separation)) {
+    cat("  Tests       : likelihood-ratio tests. The Wald tests of the model summary are not valid, see $methods.\n")
   }
   if (!is.null(x$text)) {
     cat("  Reported as :\n")

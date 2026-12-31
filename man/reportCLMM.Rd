@@ -70,7 +70,9 @@ independent of the contrast coding); each location coefficient is then
 reported -- as an odds ratio for the logit link (the multiplicative change
 in the odds of being in a higher outcome category), as the raw coefficient
 with the link named otherwise -- with its confidence interval, z statistic
-and p-value, labelled as the contrast it is (see \code{\link[=reportGLMM]{reportGLMM()}}).
+and p-value, labelled as the contrast it is (see \code{\link[=reportGLMM]{reportGLMM()}}). Likelihood-ratio
+tests replace all Wald tests when a condition has only the lowest or only the
+highest category.
 }
 \details{
 Only the location coefficients are reported: the thresholds

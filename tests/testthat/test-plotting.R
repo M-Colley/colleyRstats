@@ -555,6 +555,10 @@ test_that("a significance bracket leaves room for the label of the bracket below
     lines <- sort(unique(tapply(brackets$yend, brackets$group, max)))
     expect_length(lines, 3L)
     expect_true(all(diff(lines) >= 0.08 * diff(range(d$y)) - 1e-8))
+    # The tips point down, to the labels.
+    tips <- with(brackets, abs(y - yend)[x == xend])
+    expect_length(tips, 6L)
+    expect_true(all(tips <= 0.02 * diff(range(d$y))))
   }
 })
 

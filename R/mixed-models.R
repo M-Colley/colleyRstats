@@ -461,8 +461,8 @@ classify_outcome <- function(y, ordinal_max_levels = 11L) {
 # levels holds at least two participants (a mixed or split-plot design). Such
 # designs can be analysed as a repeated-measures ANOVA, with a separate error
 # term per within effect, instead of with a single random intercept.
-# `few`: the highest-order within term has more df than its error matrix, so that 'afex'
-# leaves out its Greenhouse-Geisser correction (see .gg_table()).
+# `few`: the highest-order within term has more df than its error matrix has rank, so that
+# 'afex' leaves out its Greenhouse-Geisser correction (see .gg_table()).
 # `needs_strata`: a within factor has more than two levels (sphericity) or
 # there are several within factors (a random intercept would pool their error
 # strata). `within`/`between`: the predictor names of each kind.

@@ -190,6 +190,34 @@
 }
 
 
+# Internal: a within-subjects figure whose ANOVA has the Greenhouse-Geisser correction, which
+# 'afex' can leave out (see .gg_table()). 'ggstatsplot' keeps the test in the environment of the
+# plot, where extract_stats() finds it.
+.add_gg_correction <- function(p, test) {
+  nm <- test$frame$names
+  d <- test$frame$data
+  wide <- tapply(d[[nm[["y"]]]], list(as.character(d[[nm[["subject"]]]]), d[[nm[["x"]]]]), `[`, 1L)
+  P <- stats::contr.sum(ncol(wide))
+  df <- .gg_epsilon(stats::var(wide %*% P), P) * ncol(P)
+  st <- ggstatsplot::extract_stats(p)$subtitle_data
+  if (abs(st$df - df) < 1e-6) {
+    return(p)
+  }
+  st$df <- df
+  st$df.error <- df * (nrow(wide) - 1L)
+  st$meansq <- st$sum.squares.error / st$df.error
+  st$p.value <- stats::pf(st$statistic, st$df, st$df.error, lower.tail = FALSE)
+  st$expression <- NULL
+  st <- statsExpressions::add_expression_col(st, paired = TRUE, n = st$n.obs, digits.df = 2L)
+  assign("subtitle_df", st, envir = p$plot_env)
+  message(
+    "'afex' leaves out the Greenhouse-Geisser correction for these data (too few participants, or ",
+    "conditions with equal values). The test in the figure has it."
+  )
+  p + ggplot2::labs(subtitle = st$expression[[1L]])
+}
+
+
 # Internal: the one ggstatsplot call behind all four wrappers, so they share
 # the test, the centrality measure and the styling.
 #
@@ -227,7 +255,9 @@
   plot <- if (design == "within") {
     # Pair by participant, never by row order (see .require_subject()).
     args$subject.id <- nm[["subject"]]
-    rlang::exec(ggstatsplot::ggwithinstats, !!!args)
+    p <- rlang::exec(ggstatsplot::ggwithinstats, !!!args)
+    anova <- test$defined && test$type == "parametric" && nlevels(test$frame$data[[nm[["x"]]]]) > 2L
+    if (anova) .add_gg_correction(p, test) else p
   } else {
     rlang::exec(ggstatsplot::ggbetweenstats, !!!args)
   }
@@ -296,12 +326,6 @@
         }
       ))
     }
-  }
-  if (type == "parametric" && nlevels(g) > 2L && nrow(wide) < nlevels(g)) {
-    return(paste0(
-      "'afex' leaves out the Greenhouse-Geisser correction for fewer participants (", nrow(wide),
-      ") than conditions (", nlevels(g), "). Use `fit_recommended()`, which adds it."
-    ))
   }
   NULL
 }
@@ -1348,9 +1372,9 @@ animate_mobo2 <- function(data, x = "Iteration", y, filename, ..., fps = 5, end_
 #' several conditions, only this comparison has no test, and
 #' [reportggstatsplotPostHoc()] says so.
 #'
-#' With fewer participants than conditions, 'afex' leaves out the
-#' Greenhouse-Geisser correction. The figure then shows the data only, too.
-#' [fit_recommended()] adds the correction.
+#' 'afex' leaves out the Greenhouse-Geisser correction when there are fewer
+#' participants than conditions, or when two conditions have the same value for
+#' every participant. The figure has the corrected test, and a message says so.
 #'
 #' @return A \code{ggplot} object produced by \code{ggstatsplot::ggwithinstats} with additional significance annotations, which can be printed or modified.
 #' @export

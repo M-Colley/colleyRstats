@@ -963,21 +963,25 @@
 }
 
 
+# Internal: the Greenhouse-Geisser epsilon of a within-subjects term, from its error matrix and
+# the contrasts `P` between the conditions. The formula needs no inverse of the error matrix.
+.gg_epsilon <- function(SSPE, P) {
+  U <- solve(crossprod(P), SSPE)
+  sum(diag(U))^2 / (ncol(P) * sum(U * t(U)))
+}
+
+
 # Internal: the ANOVA table of an 'afex' model in which each within-subjects term has the
 # Greenhouse-Geisser correction, and the epsilon of each term. 'afex' leaves the correction
-# out without a message when a term has more degrees of freedom than there are for its error
-# matrix, e.g. 4 x 4 conditions with 8 participants (`left_out`). The formula of the epsilon
-# needs no inverse of this matrix.
+# out without a message when the error matrix of a term is singular (`left_out`), e.g. for the
+# interaction of 4 x 4 conditions with 8 participants, or when two conditions have the same
+# value for each participant.
 .gg_table <- function(model) {
   tab <- model$anova_table
   terms <- rownames(tab)
   epsilon <- vapply(terms, function(term) {
     P <- model$Anova$P[[term]]
-    if (ncol(P) < 2L) {
-      return(NA_real_)
-    }
-    U <- solve(crossprod(P), model$Anova$SSPE[[term]])
-    sum(diag(U))^2 / (ncol(P) * sum(U * t(U)))
+    if (ncol(P) < 2L) NA_real_ else .gg_epsilon(model$Anova$SSPE[[term]], P)
   }, numeric(1))
   left_out <- !is.na(epsilon) & model$Anova$singular[terms] %in% TRUE
   for (i in which(left_out)) {
@@ -1619,8 +1623,8 @@
           "test) and the effect size is generalized eta squared (Olejnik & Algina, 2003).",
           if (length(gg$left_out) > 0L) {
             paste0(
-              " 'afex' leaves out the correction of ", .and_list(gg$left_out), " because of the small number ",
-              "of participants. It was added with the same formula, which is conservative for so few participants."
+              " 'afex' leaves out the correction of ", .and_list(gg$left_out), ", because the error matrix is ",
+              "singular (too few participants, or conditions with equal values). It was added with the same formula."
             )
           }
         )

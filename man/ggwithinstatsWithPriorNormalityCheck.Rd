@@ -93,9 +93,9 @@ warning gives the reason. When all participants have the same value in two of
 several conditions, only this comparison has no test, and
 \code{\link[=reportggstatsplotPostHoc]{reportggstatsplotPostHoc()}} says so.
 
-With fewer participants than conditions, 'afex' leaves out the
-Greenhouse-Geisser correction. The figure then shows the data only, too.
-\code{\link[=fit_recommended]{fit_recommended()}} adds the correction.
+'afex' leaves out the Greenhouse-Geisser correction when there are fewer
+participants than conditions, or when two conditions have the same value for
+every participant. The figure has the corrected test, and a message says so.
 }
 
 \section{Naming}{

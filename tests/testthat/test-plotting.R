@@ -980,7 +980,6 @@ test_that("a figure without a defined test shows the data and gives the reason",
   between <- function(y) data.frame(g = rep(c("a", "b", "c"), each = 8), y = y)
   no_test <- function(d, reason, ...) {
     f <- if (...length()) ggwithinstatsWithPriorNormalityCheckAsterisk else ggbetweenstatsWithPriorNormalityCheckAsterisk
-    reason <- gsub("([()])", "\\\\\\1", reason)
     expect_warning(p <- f(d, "g", "y", "Y", levels(factor(d$g)), ...), reason, class = "colleyRstats_no_test")
     expect_null(ggstatsplot::extract_stats(p)$subtitle_data)
     expect_no_error(suppressWarnings(ggplot2::ggplot_build(p)))
@@ -994,11 +993,48 @@ test_that("a figure without a defined test shows the data and gives the reason",
   u <- stats::rnorm(8)
   no_test(transform(within, y = c(u, u + 1, stats::rnorm(8))), "between a and b is the same.*fit_recommended", subject = "id")
   no_test(transform(within, y = c(u, u, u)), "every participant has the same value", subject = "id")
-  few <- transform(within, y = stats::rnorm(24))[within$id < 3, ]
-  no_test(few, "fewer participants (2) than conditions (3)", subject = "id")
   expect_error(
     ggbetweenstatsWithPriorNormalityCheck(between(stats::rnorm(24))[1:8, ], "g", "y", "Y"), "at least two groups of 'g'"
   )
+})
+
+test_that("the ANOVA of a figure has the sphericity correction that 'afex' leaves out", {
+  corrected <- function(d) {
+    y <- matrix(d$y, length(unique(d$id)))
+    suppressWarnings(stats::anova(stats::lm(y ~ 1), X = ~1, test = "Spherical"))
+  }
+  # Fewer participants than conditions: p was .017 instead of .105.
+  set.seed(35)
+  few <- data.frame(id = rep(1:4, 5), g = rep(letters[1:5], each = 4))
+  few$y <- round(stats::rnorm(20, 5, rep(c(1, 1, 1, 2, 4), each = 4)), 1)
+  expect_message(
+    p <- ggwithinstatsWithPriorNormalityCheck(few, "g", "y", "Y", subject = "id"), "Greenhouse-Geisser correction for these data"
+  )
+  st <- ggstatsplot::extract_stats(p)$subtitle_data
+  ref <- corrected(few)
+  expect_equal(st$p.value, ref[["G-G Pr"]][[1]])
+  expect_equal(st$statistic, ref$F[[1]])
+  expect_match(paste(deparse(ggplot2::get_labs(p)$subtitle), collapse = " "), "0.11", fixed = TRUE)
+  expect_match(suppressMessages(reportggstatsplot(p, iv = "g", dv = "y")), "\\p{.105}", fixed = TRUE)
+
+  # Two conditions in which all participants have the value 0: the test is the one of c against 0.
+  set.seed(1)
+  zeros <- data.frame(id = rep(1:12, 3), g = rep(c("a", "b", "c"), each = 12), y = c(rep(0, 24), stats::rnorm(12, 1)))
+  r <- suppressMessages(analyze_and_report(zeros, "y", "g", design = "within", subject = "id"))
+  st <- ggstatsplot::extract_stats(r$plot)$subtitle_data
+  expect_equal(st$p.value, stats::t.test(zeros$y[25:36])$p.value)
+  f <- suppressMessages(suppressWarnings(
+    fit_recommended(zeros, "y", "g", "id", outcome_type = "continuous", verbose = FALSE)
+  ))
+  expect_equal(f$anova$p, st$p.value)
+
+  # No change and no message for other data
+  set.seed(2)
+  full <- data.frame(id = rep(1:8, 3), g = rep(c("a", "b", "c"), each = 8), y = stats::rnorm(24))
+  expect_no_message(
+    p <- ggwithinstatsWithPriorNormalityCheck(full, "g", "y", "Y", subject = "id"), message = "Greenhouse-Geisser"
+  )
+  expect_equal(ggstatsplot::extract_stats(p)$subtitle_data$p.value, corrected(full)[["G-G Pr"]][[1]])
 })
 
 test_that("the post hoc text names the pairs that have no test", {

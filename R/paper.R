@@ -168,7 +168,14 @@ save_paper_figure <- function(plot = ggplot2::last_plot(), filename, columns = 1
 
   size <- paste0(round(width, 2), " x ", round(height, 2), " in")
   if (is_ggplot && !inherits(plot, "patchwork")) {
-    cut <- .cut_titles(plot, width, height, if (use_cairo) grDevices::cairo_pdf else grDevices::pdf)
+    # ggsave() repeats every warning and error of the plot. pdf() does not know all fonts
+    # of the other devices, and its error must not stop the figure.
+    cut <- tryCatch(
+      suppressMessages(suppressWarnings(
+        .cut_titles(plot, width, height, if (use_cairo) grDevices::cairo_pdf else grDevices::pdf)
+      )),
+      error = function(e) character(0)
+    )
     if (length(cut) > 0) {
       warning(
         "Too long for a figure of ", size, ", so a part is missing: ",

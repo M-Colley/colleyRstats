@@ -2302,6 +2302,7 @@ test_that("comparisons of groups without variance are p = 1 or have no test", {
 })
 
 test_that("time differences and dates give the results of numbers", {
+  skip_on_cran() # slow
   skip_if_not_installed("emmeans")
   skip_if_not_installed("parameters")
   set.seed(3)

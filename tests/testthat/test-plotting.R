@@ -1101,6 +1101,7 @@ test_that("prespecified plot wrappers always use the parametric test (C1)", {
 })
 
 test_that("time differences are analysed as numbers in their unit", {
+  skip_on_cran() # slow
   # `end - start` stopped the plots with "missing value where TRUE/FALSE needed".
   skip_if_not_installed("ggstatsplot")
   set.seed(1)

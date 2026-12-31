@@ -1322,12 +1322,28 @@ test_that("D10: ordinal alpha and omega come from the polychoric matrix", {
   d <- sus_reliability_data()
   rel <- score_reliability(d, "sus", prefix = "sus_", ci = FALSE, ordinal = TRUE)
   x <- colleyRstats:::.q_prepare(d, colleyRstats:::.q_get("sus"), paste0("sus_", 1:10))
-  rho <- suppressWarnings(suppressMessages(psych::polychoric(as.data.frame(x), smooth = TRUE)$rho))
+  rho <- suppressWarnings(suppressMessages(psych::polychoric(as.data.frame(x), smooth = TRUE, correct = 0)$rho))
   k <- ncol(rho)
   rbar <- mean(rho[upper.tri(rho)])
   tot <- rel[rel$subscale == "SUS", ]
   expect_equal(tot$alpha_ordinal, k * rbar / (1 + (k - 1) * rbar), tolerance = 1e-8)
   expect_true(is.finite(tot$omega_ordinal))
+})
+
+test_that("ordinal alpha and omega exist for small samples", {
+  # Most pairs of responses do not occur with 24 participants and seven categories
+  skip_if_not_installed("psych")
+  skip_if_not_installed("lavaan")
+  define_questionnaire(key = "poly_demo", name = "Demo", scale = c(1, 7), subscale = rep("S", 5))
+  on.exit(rm("poly_demo", envir = colleyRstats:::.q_user), add = TRUE)
+  set.seed(1)
+  trait <- rnorm(24)
+  item <- function(i) pmin(7, pmax(1, round(4 + 1.3 * (0.75 * trait + sqrt(1 - 0.75^2) * rnorm(24)))))
+  x <- stats::setNames(as.data.frame(lapply(1:5, item)), paste0("q", 1:5))
+  rel <- score_reliability(x, "poly_demo", prefix = "q", ci = FALSE, ordinal = TRUE)
+  rho <- suppressWarnings(lavaan::lavCor(x, ordered = names(x)))
+  expect_equal(rel$alpha_ordinal, 5 / 4 * (1 - 5 / sum(rho)), tolerance = 0.01)
+  expect_equal(rel$omega_ordinal, 0.89, tolerance = 0.02)
 })
 
 

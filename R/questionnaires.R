@@ -1744,7 +1744,11 @@ score_reliability <- function(data, instrument, items = NULL, prefix = NULL,
   }
   res <- tryCatch(
     {
-      rho <- suppressWarnings(suppressMessages(psych::polychoric(as.data.frame(block), smooth = TRUE)$rho))
+      # The default of `correct` adds 0.5 to the empty cells of each pair of items. With few
+      # participants most cells are empty, and polychoric() then fails.
+      rho <- suppressWarnings(suppressMessages(
+        psych::polychoric(as.data.frame(block), smooth = TRUE, correct = 0)$rho
+      ))
       k <- ncol(rho)
       rbar <- mean(rho[upper.tri(rho)])
       a <- k * rbar / (1 + (k - 1) * rbar)

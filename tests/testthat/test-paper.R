@@ -102,7 +102,8 @@ test_that("save_paper_figure() names the titles that the output cuts", {
   file <- withr::local_tempfile(fileext = ".pdf")
   save <- function(...) suppressMessages(save_paper_figure(..., filename = file))
   p <- ggplot2::ggplot(mtcars, ggplot2::aes(factor(cyl), mpg)) + ggplot2::geom_boxplot()
-  wide <- strrep("long text ", 10)
+  # Fonts differ by a fifth in width between systems
+  wide <- strrep("long text ", 8)
   high <- strrep("long text ", 5)
   expect_no_warning(save(p + ggplot2::labs(title = "Title", y = "Miles per gallon")))
   expect_warning(save(p + ggplot2::labs(subtitle = wide)), "3.33 x 2.22 in, .*: subtitle. Use `columns = 2`")

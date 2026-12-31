@@ -33,8 +33,10 @@
 # 1 / sqrt(expected events). With 10, the model expects 0.01 events. Without separation,
 # it expects at least one.
 #
-# The value has the attribute "sd" if the reason is .unreliable_se().
-.separation <- function(model, info = .mixed_model_info(model)) {
+# The value has the attribute "why" if standard errors are not valid for another reason,
+# see .unreliable_se(). `response` is the outcome of a .nominal_mixed(), whose other
+# coefficients describe the number of rows.
+.separation <- function(model, info = .mixed_model_info(model), response = NULL) {
   if (!info$link %in% c("logit", "probit", "cloglog", "loglog", "cauchit", "log") ||
       !grepl("^(quasi|beta)?binomial|^(quasi)?poisson|^negative binomial|^nbinom|^(gen|com)pois|^tweedie|^cumulative", info$family)) {
     return(NULL)
@@ -42,8 +44,18 @@
   tryCatch({
     cells <- names(.constant_conditions(model)$rows)
     if (length(cells) > 0L && (!is.null(.ml_function(model)) || inherits(model, "clmm2"))) return(cells)
-    if (.unreliable_se(model)) return(structure(character(0), sd = .intercept_sd(model)))
+    if (.unreliable_se(model)) {
+      sd <- .intercept_sd(model)
+      return(structure(character(0), why = paste0(
+        "The random intercepts of `", names(sd), "` have SD = ", .fmt_num(sd, 1), ". The standard errors of ",
+        "`ordinal::clmm()` are not reliable for such large differences, so Wald tests are not valid."
+      )))
+    }
     X <- .fixed_matrix(model)
+    if (!is.null(response)) {
+      terms <- attr(insight::get_modelmatrix(model), "assign")[match(colnames(X), colnames(insight::get_modelmatrix(model)))]
+      X <- X[, attr(.fixed_terms(model), "factors")[.bt(response), terms] > 0, drop = FALSE]
+    }
     V <- .fixed_vcov(model)[colnames(X), colnames(X)]
     X <- scale(X, scale = FALSE)
     se <- suppressWarnings(sqrt(rowSums((X %*% V) * X)))
@@ -54,16 +66,17 @@
 
 # Internal: why the tests of a model are likelihood-ratio tests, for $methods and the
 # reports. `cells` is the value of .separation().
-.separation_text <- function(cells, outcome) {
-  sd <- attr(cells, "sd")
-  if (!is.null(sd)) {
-    return(paste0(
-      "The random intercepts of `", names(sd), "` have SD = ", .fmt_num(sd, 1), ". The standard errors of ",
-      "`ordinal::clmm()` are not reliable for such large differences, so Wald tests are not valid."
-    ))
+.separation_text <- function(cells, outcome, nominal = FALSE) {
+  if (!is.null(attr(cells, "why"))) {
+    return(attr(cells, "why"))
   }
   paste0(
-    if (length(cells) > 0L) {
+    if (length(cells) > 0L && nominal) {
+      paste0(
+        "There is no observation with ", paste(cells, collapse = ", and none with "),
+        ", so a coefficient of the model is infinite (separation). "
+      )
+    } else if (length(cells) > 0L) {
       paste0(
         "With ", paste(cells, collapse = ", and also with "), ", `", outcome,
         "` has only one value, so a coefficient of the model is infinite (separation). "
@@ -405,11 +418,19 @@
 
   # The other arguments of the call, unless they are gone with the function that fitted it
   cl <- as.list(stats::getCall(model))[-1L]
-  cl <- cl[intersect(names(cl), c("family", "link", "control", "nAGQ", "threshold", "nominal", "scale", "ziformula", "dispformula"))]
+  cl <- cl[intersect(names(cl), c(
+    "family", "link", "control", "nAGQ", "threshold", "nominal", "scale", "ziformula", "dispformula",
+    if (inherits(model, "glmmTMB")) c("start", "map")
+  ))]
   if (!is.null(cl$family)) cl$family <- if (!identical(fun, quote(lme4::glmer.nb))) stats::family(model)
   if (ordinal) cl$link <- model$link
   cl <- Filter(function(a) !inherits(try(eval(a, outside), silent = TRUE), "try-error"), cl)
   if (.is_laplace(model)) cl$nAGQ <- .clmm_points(model)
+  # Parameters with a given value, e.g. an SD. The coefficients are different here.
+  for (a in intersect(names(cl), c("start", "map"))) {
+    values <- eval(cl[[a]], outside)
+    cl[[a]] <- values[setdiff(names(values), "beta")]
+  }
   for (a in intersect(names(cl), c("nominal", "scale", "ziformula", "dispformula"))) {
     cl[[a]] <- rename(eval(cl[[a]], outside))
   }

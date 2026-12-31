@@ -249,24 +249,64 @@ classify_outcome <- function(y, ordinal_max_levels = 11L) {
 }
 
 
-# Internal: a multinomial mixed model for mgcv::gam(), for an outcome with k + 1
-# categories: the k + 1 formulas and the call. `rhs` holds the predictors. As in a
-# random-utility model, each category has its own random intercept per cluster. The
-# one of the reference category is part of all logits ("1 + 2 ~ ..."), so the tests do
-# not depend on the choice of the reference category.
-.nominal_mixed <- function(outcome, rhs, cluster, k) {
-  re <- paste0("s(factor(", .bt(cluster), "), bs = \"re\")")
-  formulas <- c(
-    paste0("as.integer(factor(", .bt(outcome), ")) - 1 ~ ", rhs, " + ", re),
-    rep(paste("~", rhs, "+", re), k - 1L),
-    # with two categories, there is one logit and one random intercept
-    if (k > 1L) paste(paste(seq_len(k), collapse = " + "), "~", re, "- 1")
+# Internal: a multinomial mixed model for glmmTMB::glmmTMB(), for an outcome with `k`
+# categories. It is a Poisson model of the number of rows with each category, for each
+# combination of the cluster and the predictors. Each combination has an intercept with a
+# fixed SD of 1000, so the likelihood is that of the multinomial model (Chen & Kuo, 2001).
+#
+# As in a random-utility model, each category has its own random effects. So the tests do
+# not depend on the choice of a reference category. `slopes` are the predictors whose
+# effects vary between the clusters. They get the uncorrelated random effects of
+# .re_structures(), e.g. (1 | id:cond) for a condition. Without them, a test of `cond` was
+# significant in 17 to 37% of simulated data sets with repeated trials and no effect.
+#
+# Returns the step that counts the rows (`counts`), the terms of the `fixed` effects, the
+# model `formula`, its other arguments `args`, the whole `call` and the `random` effects of
+# each category. `zero` marks the SDs that are zero. REML has no value when a coefficient
+# is infinite, see .separation().
+.nominal_mixed <- function(outcome, predictors, cluster, k, numeric = NULL, interaction = TRUE,
+                           slopes = character(0), crossed = FALSE, zero = FALSE, reml = TRUE) {
+  y <- .bt(outcome)
+  cell <- .bt(c(cluster, predictors))
+  columns <- c(cell, y)
+  values <- ifelse(c(cluster, predictors, outcome) %in% numeric, "as.numeric(scale(%s))", "factor(%s)")
+  counts <- paste0(
+    "dplyr::count(your_data, ", paste(columns, "=", sprintf(values, columns), collapse = ", "), ", name = \".n\") |> ",
+    "tidyr::complete(tidyr::nesting(", paste(cell, collapse = ", "), "), ", y, ", fill = list(.n = 0))"
+  )
+
+  re <- .re_structures(cluster, slopes, numeric, crossed)
+  random <- unname(c(re$intercept, re$components))
+  by_category <- ifelse(startsWith(random, "(1 | "),
+    sub("(1 | ", paste0("diag(0 + ", y, " | "), random, fixed = TRUE),
+    sub("(0 + ", paste0("diag(0 + ", y, ":"), gsub("scale\\((`[^`]*`|[^()]*)\\)", "\\1", random), fixed = TRUE)
+  )
+  fixed <- paste(.bt(predictors), collapse = if (interaction) " * " else " + ")
+  if (length(predictors) > 1L) fixed <- paste0("(", fixed, ")")
+  fixed <- paste(".n ~", paste(c(y, if (length(predictors) > 0L) fixed), collapse = " * "))
+  formula <- paste(
+    fixed, "+ (1 |", paste0(paste(cell, collapse = ":"), ") +"), paste(by_category, collapse = " + ")
+  )
+
+  n <- as.numeric(k * length(random))
+  log_sd <- bquote(rep(0, .(n)))
+  free <- bquote(1:.(n))
+  if (any(zero)) {
+    log_sd <- ifelse(zero, -10, 0)
+    free <- replace(cumsum(!zero), zero, NA)
+  }
+  factors <- c(outcome, setdiff(predictors, numeric))
+  args <- list(
+    family = quote(stats::poisson()), REML = reml,
+    start = bquote(list(theta = c(log(1000), .(log_sd)))),
+    map = bquote(list(theta = factor(c(NA, .(free))))),
+    contrasts = as.call(c(list(quote(list)), stats::setNames(as.list(rep("contr.sum", length(factors))), factors)))
   )
   list(
-    formulas = lapply(formulas, stats::as.formula, env = globalenv()),
+    counts = counts, fixed = stats::terms(stats::as.formula(fixed)),
+    formula = stats::as.formula(formula, env = globalenv()), args = args, random = random,
     call = paste0(
-      "mgcv::gam(list(", paste(formulas, collapse = ", "), "), family = mgcv::multinom(K = ", k,
-      "), method = \"REML\", data = your_data)"
+      counts, " |> glmmTMB::glmmTMB(", paste(c(formula, .argument_string(args)), collapse = ", "), ", data = _)"
     )
   )
 }
@@ -754,8 +794,8 @@ classify_outcome <- function(y, ordinal_max_levels = 11L) {
 #' models, cumulative link models, multinomial models, and their mixed-model
 #' counterparts: linear mixed models (LMM), generalized linear mixed models
 #' (GLMM, \code{lme4}/\code{glmmTMB}), cumulative link mixed models (CLMM,
-#' \code{ordinal}) and multinomial mixed models (\code{mgcv::gam} with the
-#' \code{multinom} family).
+#' \code{ordinal}) and multinomial mixed models (fitted with \code{glmmTMB} as
+#' the equivalent Poisson model; Chen & Kuo, 2001).
 #' \code{selection = "pretest"} adds ordinary ANOVA (Type III sums of squares
 #' for factorial designs) and the rank-based methods (Kruskal--Wallis with
 #' Dunn's test, Wilcoxon, the Aligned Rank Transform, nparLD).
@@ -855,6 +895,10 @@ classify_outcome <- function(y, ordinal_max_levels = 11L) {
 #'   Random effects structure for confirmatory hypothesis testing: Keep it
 #'   maximal. \emph{Journal of Memory and Language, 68}(3), 255--278.
 #'
+#'   Chen, Z., & Kuo, L. (2001). A note on the estimation of the multinomial logit model
+#'   with random effects. \emph{The American Statistician, 55}(2), 89--95.
+#'   \doi{10.1198/000313001750358545}
+#'
 #'   Delacre, M., Lakens, D., & Leys, C. (2017). Why psychologists should by
 #'   default use Welch's t-test instead of Student's t-test. \emph{International
 #'   Review of Social Psychology, 30}(1), 92--101.
@@ -923,6 +967,7 @@ recommend_test <- function(data, outcome, predictors = NULL, cluster = NULL,
   if (identical(outcome_type, "auto")) {
     outcome_type <- .classify_outcome(d[[outcome]], ordinal_max_levels = ordinal_max_levels, name = outcome)
   }
+  if (identical(outcome_type, "nominal") && length(unique(d[[outcome]])) == 2L) outcome_type <- "binary"
 
   categorical <- .categorical_predictors(d, predictors, cluster, factors)
   dsg <- .design_info(d, predictors, categorical, cluster, design, random_slopes)
@@ -976,19 +1021,24 @@ recommend_test <- function(data, outcome, predictors = NULL, cluster = NULL,
     random = dsg$random, normal = normal, homogeneous = homogeneous,
     dispersion = dispersion, n_groups = n_groups, selection = selection,
     n_categories = length(unique(d[[outcome]])),
+    safe_names = .safe_names(d, intersect(c(outcome, predictors, cluster), names(d))),
     rm_anova = identical(rm_method, "anova") && isTRUE(rm_design$needs_strata),
     rm_complete = isTRUE(rm_design$complete), art_strata = identical(art_error, "strata"),
     rm_within = rm_design$within, rm_between = rm_design$between
   ))
 
-  # Rank-based and multinomial engines are fitted with random intercepts only;
-  # the recommendation must not claim slopes it will not fit.
+  # Rank-based engines are fitted with random intercepts only; the recommendation must
+  # not claim slopes it will not fit.
   random <- dsg$random
   if (!is.null(random) && !(rec$model_function %in% .slope_engines)) {
     random$candidates <- utils::tail(random$candidates, 1)
     random$term <- random$candidates[[1]]
     random$slopes <- character(0)
     random$slope_interaction <- FALSE
+  }
+  if (identical(outcome_type, "nominal") && !is.null(random)) {
+    re <- .re_structures(cluster, random$slopes, dsg$numeric, random$slope_interaction)
+    random$term <- random$candidates <- paste(c(re$intercept, re$components), collapse = " + ")
   }
   if (identical(rec$model_function, "nparLD::nparLD")) random <- NULL
 
@@ -1125,10 +1175,14 @@ recommend_test <- function(data, outcome, predictors = NULL, cluster = NULL,
     },
     count = .recommend_count(ctx, f_mixed, f_fixed, make),
     nominal = if (clustered) {
+      new <- function(x) ifelse(x %in% names(ctx$safe_names), ctx$safe_names[x], x)
       make(
-        "Multinomial logistic mixed model (baseline-category logit)", "mgcv::gam", NA_character_,
-        .nominal_mixed(ctx$outcome, scaled_rhs, cl, ctx$n_categories - 1L)$call,
-        "the outcome is unordered categorical and the observations are clustered, so a multinomial model with random intercepts is needed; an ordinary multinomial regression would treat each cluster's repeated choices as independent",
+        "Multinomial logistic mixed model (baseline-category logit)", "glmmTMB::glmmTMB", NA_character_,
+        .restore_counted(.nominal_mixed(
+          new(ctx$outcome), new(predictors), new(cl), ctx$n_categories, new(ctx$numeric),
+          slopes = new(ctx$random$slopes), crossed = isTRUE(ctx$random$slope_interaction)
+        )$call, ctx$safe_names),
+        "the outcome is unordered categorical and the observations are clustered, so a multinomial model with random effects is needed; an ordinary multinomial regression would treat each cluster's repeated choices as independent",
         family = "multinomial (baseline-category logit)",
         alternatives = "collapse to a binary outcome and use a binomial GLMM if the research question allows"
       )
@@ -1580,8 +1634,15 @@ recommend_test <- function(data, outcome, predictors = NULL, cluster = NULL,
     },
     if (!fitted && !is.na(x$reporter)) paste0("; report it with `", x$reporter, "()`.") else "."
   ))
-  if (identical(x$model_function, "mgcv::gam")) {
-    s <- c(s, paste0("It has a random intercept of `", x$cluster, "` for each category of the outcome."))
+  if (identical(x$outcome_type, "nominal") && isTRUE(x$clustered)) {
+    s <- c(s, if (length(x$random$slopes) > 0L) {
+      paste0("It has the random effects `", gsub("`", "", x$random$term, fixed = TRUE), "` for each category of the outcome.")
+    } else {
+      paste0("It has a random intercept of `", x$cluster, "` for each category of the outcome.")
+    }, paste0(
+      "It is estimated as the equivalent Poisson model of the counts (Chen & Kuo, 2001) with ",
+      if (grepl("REML = FALSE", x$fit_call, fixed = TRUE)) "maximum likelihood." else "REML."
+    ))
   }
   paste(s, collapse = " ")
 }
@@ -1932,10 +1993,9 @@ print.colley_recommendation <- function(x, ...) {
 # spacing of the two points does not change the test, but points that are close
 # together in the unit of the data cause rounding errors.
 #
-# `response` names the outcome of a multinomial model. emmeans treats its
-# categories as a factor, and the interaction of a term with this factor is the
-# test of the term. With `lrt`, the same hypotheses are tested with likelihood-ratio
-# tests.
+# `response` names the outcome of a .nominal_mixed(). It is a factor there, and its
+# interaction with a term is the test of this term. With `lrt`, the same hypotheses are
+# tested with likelihood-ratio tests.
 .omnibus_table <- function(model, info = .mixed_model_info(model), response = NULL,
                            lrt = !is.null(.separation(model, info))) {
   empty <- data.frame(term = character(0), df1 = numeric(0), df2 = numeric(0),
@@ -1976,7 +2036,6 @@ print.colley_recommendation <- function(x, ...) {
     if (!isTRUE(info$gaussian)) method <- "Wald F"
   }
   if (length(covariates) > 0L) args$cov.reduce <- function(x) mean(x) + c(-1, 1) * stats::sd(x)
-  if (!is.null(response)) args$mode <- "latent"
   args <- c(args, unit)
   jt <- tryCatch(
     withCallingHandlers(
@@ -1995,21 +2054,20 @@ print.colley_recommendation <- function(x, ...) {
   hypotheses <- attr(jt, "est.fcns")
   jt <- as.data.frame(jt)
   jt <- jt[!grepl("^\\(", jt[["model term"]]), , drop = FALSE]
-  if (lrt && nrow(jt) > 0L) {
-    terms <- as.character(jt[["model term"]])
-    tests <- .lrt(model, hypotheses[terms])
-    return(data.frame(
-      term = gsub("`", "", terms), df1 = tests$df, df2 = Inf, statistic = tests$chisq,
-      stat_name = "chisq", p = tests$p, method = "LRT", stringsAsFactors = FALSE
-    ))
-  }
+  jt$term <- gsub("`", "", as.character(jt[["model term"]]), fixed = TRUE)
   if (!is.null(response)) {
-    suffix <- paste0(":", response)
-    jt <- jt[endsWith(jt[["model term"]], suffix), , drop = FALSE]
-    jt[["model term"]] <- sub(suffix, "", jt[["model term"]], fixed = TRUE)
+    jt <- jt[startsWith(jt$term, paste0(response, ":")), , drop = FALSE]
+    jt$term <- substring(jt$term, nchar(response) + 2L)
   }
   if (nrow(jt) == 0L) {
     return(empty)
+  }
+  if (lrt) {
+    tests <- .lrt(model, hypotheses[as.character(jt[["model term"]])])
+    return(data.frame(
+      term = jt$term, df1 = tests$df, df2 = Inf, statistic = tests$chisq,
+      stat_name = "chisq", p = tests$p, method = "LRT", stringsAsFactors = FALSE
+    ))
   }
   inf <- !is.finite(jt$df2)
   # joint_tests() rounds its F ratios to three decimals; recover the statistic
@@ -2020,7 +2078,7 @@ print.colley_recommendation <- function(x, ...) {
   stat[exact & !inf] <- stats::qf(jt$p.value[exact & !inf], jt$df1[exact & !inf],
                                   jt$df2[exact & !inf], lower.tail = FALSE)
   data.frame(
-    term = gsub("`", "", as.character(jt[["model term"]])), df1 = jt$df1, df2 = jt$df2,
+    term = jt$term, df1 = jt$df1, df2 = jt$df2,
     statistic = stat, stat_name = ifelse(inf, "chisq", "F"), p = jt$p.value,
     method = method, stringsAsFactors = FALSE
   )
@@ -2415,7 +2473,7 @@ print.colley_recommendation <- function(x, ...) {
   }
   # R squared has no meaning when a coefficient is infinite.
   separation <- .separation(model, info)
-  r2 <- if (is.null(separation) || !is.null(attr(separation, "sd"))) quiet(performance::r2_nakagawa(model))
+  r2 <- if (is.null(separation) || !is.null(attr(separation, "why"))) quiet(performance::r2_nakagawa(model))
   icc <- quiet(performance::icc(model))
   if (!is.null(r2$R2_conditional) && isTRUE(r2$R2_conditional[[1]] > 1 - 1e-8)) {
     message("R squared and the ICC are not reported: 'insight' could not compute the residual variance.")

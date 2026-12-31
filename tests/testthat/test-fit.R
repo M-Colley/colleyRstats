@@ -709,7 +709,8 @@ test_that("messages, errors and the .tex file have the names of the data", {
 })
 
 
-test_that("a clustered nominal outcome is fitted with random intercepts for its categories", {
+test_that("a clustered nominal outcome is fitted with random effects for its categories", {
+  skip_if_not_installed("glmmTMB")
   # One latent variable that varies between participants decides between the three
   # categories. mclogit::mblogit() estimated a variance of zero for such data, and
   # nnet::multinom() would treat the rows as independent.
@@ -725,12 +726,18 @@ test_that("a clustered nominal outcome is fitted with random intercepts for its 
     found <- regmatches(txt, gregexpr("([0-9.]+) \\(([a-zA-Z]+)\\)", txt))[[1]]
     stats::setNames(as.numeric(sub(" .*", "", found)), gsub(".*\\(|\\)", "", found))
   }
-  expect_no_warning(fit <- run("my pick"))
-  expect_identical(fit$engine, "gam")
+  fit <- run("my pick")
+  expect_identical(fit$engine, "multinom_mixed")
   expect_true(fit$converged)
-  expect_identical(deparse1(fit$formula), "`my pick` ~ cond + (1 | id)")
+  expect_identical(deparse1(fit$formula), "`my pick` ~ cond + (1 | id) + (1 | id:cond)")
   expect_identical(names(sds(fit)), c("p", "q", "r"))
   expect_gt(max(sds(fit)), 0.5)
+  expect_match(fit$text[3], "The random intercepts of \\textit{id} $\\times$ \\textit{cond} had SD = ", fixed = TRUE)
+
+  # The reported call reproduces the model.
+  your_data <- d
+  again <- eval(str2lang(fit$recommendation$fit_call))
+  expect_equal(as.numeric(stats::logLik(again)), as.numeric(stats::logLik(fit$model)), tolerance = 1e-6)
 
   # The reference category does not matter.
   d$`my pick` <- stats::relevel(d$`my pick`, "r")
@@ -741,15 +748,39 @@ test_that("a clustered nominal outcome is fitted with random intercepts for its 
   # With two categories, it is a logistic mixed model.
   skip_if_not_installed("lme4")
   d$two <- factor(d$`my pick` == "p", labels = c("other", "p"))
-  m <- lme4::glmer(two ~ cond + (1 | id), d, family = stats::binomial)
-  two <- run("two")
-  expect_equal(two$anova$statistic, summary(m)$coefficients["condB", "z value"]^2, tolerance = 0.05)
-  expect_equal(unname(sds(two)), attr(lme4::VarCorr(m)$id, "stddev")[[1]], tolerance = 0.1)
+  expect_identical(run("two")$engine, "glmer")
 
-  # mgcv stops with "NA/NaN/Inf in foreign function call" for some rare categories.
   d$two <- c("rare", rep(c("a", "b"), length.out = nrow(d) - 1))
   testthat::local_mocked_bindings(.fit_eval = function(...) stop("no fit"), .package = "colleyRstats")
   expect_error(run("two"), "could not be fitted: no fit. The rarest category of `two` is 'rare' (n = 1).", fixed = TRUE)
+})
+
+test_that("participants can differ in the effect of a condition on a nominal outcome", {
+  skip_if_not_installed("glmmTMB")
+  # There is no effect in these data, but each participant has other preferences in each
+  # condition. mgcv::gam() with s(id, ui, bs = "re") gives chisq(4) = 4.92.
+  set.seed(2)
+  d <- expand.grid(trial = 1:8, ui = factor(c("a", "b", "c")), id = factor(1:12))
+  eta <- cbind(0, matrix(stats::rnorm(24), 12)[d$id, ] + matrix(stats::rnorm(72), 36)[interaction(d$id, d$ui), ])
+  d$pick <- apply(exp(eta), 1, function(z) sample(c("red", "green", "blue"), 1, prob = z))
+  run <- function(...) fit_recommended(d, "pick", "ui", cluster = "id", verbose = FALSE, ...)
+  fit <- run()
+  expect_equal(fit$anova$statistic, 4.92, tolerance = 0.05)
+  expect_match(fit$methods, "It has the random effects `(1 | id) + (1 | id:ui)` for each category", fixed = TRUE)
+  # Without these random effects, the test is wrong.
+  expect_lt(run(random_slopes = character(0))$anova$p, 0.01)
+
+  # Participants do not differ here. The REML fit has SDs of zero and no standard errors.
+  skip_if_not_installed("nnet")
+  for (seed in c(50245, 51880)) {
+    set.seed(seed)
+    odds <- if (seed == 50245) c(1, 1, 1) else exp(c(0, 0, -3))
+    d$pick <- replicate(288, sample(c("blue", "green", "red"), 1, prob = odds))
+    fit <- run()
+    same <- lapply(c(pick ~ 1, pick ~ ui), function(f) nnet::multinom(f, d, trace = FALSE))
+    expect_equal(fit$anova$p, stats::anova(same[[1]], same[[2]])[2, "Pr(Chi)"], tolerance = 0.05)
+  }
+  expect_match(fit$methods, "With REML, this model has no standard errors", fixed = TRUE)
 })
 
 
@@ -995,8 +1026,17 @@ test_that("the predictors of a nominal outcome are tested", {
   expect_match(fit$text[1], "Model terms were tested with Type III likelihood-ratio $\\chi^2$ tests.", fixed = TRUE)
   expect_match(fit$text[2], "^The main effect of \\\\textit\\{my g\\} on pick was (not )?significant \\(\\$\\\\chi\\^2\\(4\\)")
 
-  # Clustered rows: Wald tests of contrasts between the cell means and slopes
-  expect_no_warning(fit <- fit_recommended(d, "pick", c("my g", "age"), cluster = "id", verbose = FALSE))
+  # Clustered rows: Wald tests of contrasts between the cell means and slopes in the same
+  # model of 'mgcv'
+  skip_if_not_installed("glmmTMB")
+  skip_if_not_installed("mgcv")
+  set.seed(3)
+  d <- expand.grid("my g" = c("a", "b", "c"), id = factor(1:40))
+  d$age <- round(stats::runif(40, 20, 60))[d$id]
+  eta <- cbind(0, 0.9 * (d[["my g"]] == "b") + stats::rnorm(40)[d$id], 0.03 * (d$age - 40) + stats::rnorm(40)[d$id])
+  d$pick <- apply(eta, 1, function(e) sample(c("car", "bus", "bike"), 1, prob = exp(e)))
+  coded <- data.frame(pick = factor(d$pick), g = factor(d[["my g"]]), age = d$age, id = d$id)
+  fit <- fit_recommended(d, "pick", c("my g", "age"), cluster = "id", verbose = FALSE)
   re <- quote(s(id, bs = "re"))
   m <- mgcv::gam(
     eval(bquote(list(as.integer(pick) - 1 ~ 0 + g + g:scale(age) + .(re), ~ 0 + g + g:scale(age) + .(re), 1 + 2 ~ .(re) - 1))),
@@ -1012,8 +1052,8 @@ test_that("the predictors of a nominal outcome are tested", {
     drop(t(est) %*% solve(l %*% stats::vcov(m)[b, b] %*% t(l), est))
   }, numeric(1))
   expect_identical(fit$anova$term, c("my g", "age", "my g:age"))
-  expect_identical(fit$anova$df1, c(4L, 2L, 4L))
-  expect_equal(fit$anova$statistic, wald, tolerance = 1e-3)
+  expect_equal(fit$anova$df1, c(4, 2, 4))
+  expect_equal(fit$anova$statistic, wald, tolerance = 0.06)
   expect_match(fit$text[1], "A multinomial logistic mixed model was fitted for pick. Model terms were tested with Type III Wald", fixed = TRUE)
   expect_length(fit$text, 5)
 })
@@ -1071,7 +1111,7 @@ test_that("a clustered nominal outcome stored as text is fitted", {
   d <- data.frame(id = factor(rep(1:20, each = 6)), cond = factor(rep(c("A", "B"), 60)))
   d$choice <- sample(c("p", "q", "r"), 120, TRUE)
   f <- suppressWarnings(fit_recommended(d, "choice", "cond", cluster = "id", verbose = FALSE))
-  expect_identical(f$engine, "gam")
+  expect_identical(f$engine, "multinom_mixed")
 })
 
 test_that("ART sentences from fit_recommended name the factors as text, so they compile", {

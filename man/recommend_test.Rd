@@ -178,8 +178,8 @@ ANOVA, repeated-measures ANOVA (\pkg{afex}), linear and generalized linear
 models, cumulative link models, multinomial models, and their mixed-model
 counterparts: linear mixed models (LMM), generalized linear mixed models
 (GLMM, \code{lme4}/\code{glmmTMB}), cumulative link mixed models (CLMM,
-\code{ordinal}) and multinomial mixed models (\code{mgcv::gam} with the
-\code{multinom} family).
+\code{ordinal}) and multinomial mixed models (fitted with \code{glmmTMB} as
+the equivalent Poisson model; Chen & Kuo, 2001).
 \code{selection = "pretest"} adds ordinary ANOVA (Type III sums of squares
 for factorial designs) and the rank-based methods (Kruskal--Wallis with
 Dunn's test, Wilcoxon, the Aligned Rank Transform, nparLD).
@@ -211,6 +211,10 @@ recommend_test(d, outcome = "score", predictors = "cond")
 Barr, D. J., Levy, R., Scheepers, C., & Tily, H. J. (2013).
 Random effects structure for confirmatory hypothesis testing: Keep it
 maximal. \emph{Journal of Memory and Language, 68}(3), 255--278.
+
+Chen, Z., & Kuo, L. (2001). A note on the estimation of the multinomial logit model
+with random effects. \emph{The American Statistician, 55}(2), 89--95.
+\doi{10.1198/000313001750358545}
 
 Delacre, M., Lakens, D., & Leys, C. (2017). Why psychologists should by
 default use Welch's t-test instead of Student's t-test. \emph{International

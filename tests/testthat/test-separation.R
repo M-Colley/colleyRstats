@@ -319,20 +319,39 @@ test_that("a 'glmmTMB' model with a flat likelihood still gets its tests", {
 })
 
 
-test_that("a category that never occurs in a condition stops the test of a mixed nominal model", {
+test_that("mixed nominal models get likelihood-ratio tests", {
   skip_on_cran() # slow
-  skip_if_not_installed("mgcv")
-  set.seed(1)
-  d <- expand.grid(trial = 1:4, `my g` = c("a", "b", "c"), id = factor(1:12))
-  d$pick <- sample(c("bus", "car", "bike"), nrow(d), TRUE)
-  d$pick[d$pick == "bike" & d[["my g"]] == "c"] <- "car"
-  expect_warning(
-    expect_warning(
-      expect_warning(
-        f <- fit_recommended(d, "pick", "my g", cluster = "id", verbose = FALSE),
-        "`pick` = bike does not occur with `my g` = c, so a coefficient of the model is infinite", fixed = TRUE
-      ), "step failure"
-    ), "did not converge"
-  )
-  expect_null(f$anova)
+  skip_if_not_installed("glmmTMB")
+  skip_if_not_installed("nnet")
+  # All participants make the same choices. So the variance of their intercepts is zero,
+  # and the tests are those of a model without random effects.
+  d <- expand.grid(trial = 1:6, `my g` = c("a", "b", "c"), id = factor(1:12))
+  d$pick <- strsplit("bus bus car car bike bike bus bus bus car bike bike bus car car car bus car", " ")[[1]]
+  run <- function(d, x = "my g", ...) {
+    quiet(fit_recommended(d, "pick", x, cluster = "id", random_slopes = character(0), verbose = FALSE, ...))
+  }
+  expected <- function(d) {
+    deviance <- function(f) nnet::multinom(f, d, trace = FALSE, maxit = 1000, reltol = 1e-12)$deviance
+    deviance(pick ~ 1) - deviance(pick ~ `my g`)
+  }
+
+  # "bike" never occurs with c.
+  f <- run(d)
+  expect_identical(f$separation, "`pick` = bike and `my g` = c")
+  expect_equal(f$anova$statistic, expected(d), tolerance = 1e-3)
+  expect_equal(f$anova$df1, 4)
+  expect_true(f$converged)
+  expect_match(f$methods, "Poisson model of the counts (Chen & Kuo, 2001) with maximum likelihood.", fixed = TRUE)
+  expect_match(f$methods, "There is no observation with `pick` = bike and `my g` = c, so a coefficient of the model is infinite", fixed = TRUE)
+
+  # "bike" only occurs with a large value of `size`.
+  d$size <- seq_len(nrow(d)) + 100 * (d$pick == "bike")
+  f <- run(d, "size")
+  expect_identical(f$separation, character(0))
+  expect_lt(f$anova$p, 1e-6)
+
+  # On request
+  d$pick[d$trial == 1] <- "bike"
+  expect_null(run(d)$separation)
+  expect_equal(run(d, omnibus_test = "LRT")$anova$statistic, expected(d), tolerance = 1e-3)
 })

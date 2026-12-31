@@ -1552,7 +1552,7 @@ checkAssumptionsForAnova <- function(data, y, factors, subject = NULL) {
   }
 
   # Work on a copy holding only the analysed columns, with complete rows.
-  d <- as.data.frame(data)[, unique(c(y, factors, subject)), drop = FALSE]
+  d <- .plain_numbers(as.data.frame(data)[, unique(c(y, factors, subject)), drop = FALSE], y)
   d <- d[stats::complete.cases(d), , drop = FALSE]
   not_empty(d, msg = "No complete rows in `data` for the given `y`, `factors` and `subject`.")
   if (!is.numeric(d[[y]])) {

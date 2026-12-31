@@ -227,6 +227,10 @@ corrections under "Wrong or missing results" apply to every setting.
   these tests were significant in simulated data without an effect. The figures and
   `fit_recommended()` add the correction now (3.4%), also to interactions such as 4 x 4
   conditions with 8 participants.
+- A time difference such as `end - start` stopped the plot wrappers with "missing value
+  where TRUE/FALSE needed" and `fit_recommended()` with "Cannot classify an outcome". Its
+  numbers are analysed now, and a message names their unit. Dates and times as predictors
+  count from the first one. Times had no test before.
 - `reportGLMM()` and `reportCLMM()` left out the contrast of a level with the sign `|` in
   its name, e.g. "tap|swipe", without a message.
 - `report_all()` lost all results when one dependent variable could not be analysed. It

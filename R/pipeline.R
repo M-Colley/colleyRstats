@@ -82,7 +82,7 @@ analyze_and_report <- function(data, dv, iv, design = c("between", "within"), yl
     .require_subject(subject)
   }
   .check_columns(data, c(dv, iv, subject))
-  .check_numeric_outcome(data, dv)
+  data <- .numeric_outcome(data, dv)
 
   # One complete-case data set for every step below (see Details).
   all_rows <- data

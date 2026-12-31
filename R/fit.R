@@ -2624,7 +2624,8 @@
 #'   uses itself. All other results have the names of the data.
 #' @param outcome The dependent variable (column name as string).
 #' @param predictors Character vector of independent variable column names. Each
-#'   column needs at least two different values.
+#'   column needs at least two different values. A time difference keeps its
+#'   unit, and dates count from the first one, in days or seconds.
 #' @param cluster Optional column identifying the subject or cluster for
 #'   repeated-measures data -- the random-effect grouping factor.
 #' @param design One of \code{"auto"} (default; clustered when some
@@ -2842,6 +2843,8 @@ fit_recommended <- function(data, outcome, predictors = NULL, cluster = NULL,
   omnibus_test <- match.arg(omnibus_test)
   eq_bounds <- .check_equivalence_bounds(equivalence_bounds)
   .check_columns(data, c(outcome, predictors, cluster))
+  if (identical(outcome_type, "auto") && .is_time(data[[outcome]])) outcome_type <- "continuous"
+  data <- .plain_numbers(as.data.frame(data), c(outcome, predictors), dates = TRUE, verbose = isTRUE(verbose))
 
   map <- .safe_names(data, c(outcome, predictors, cluster))
   if (length(map) > 0L) {
@@ -2849,7 +2852,6 @@ fit_recommended <- function(data, outcome, predictors = NULL, cluster = NULL,
       hit <- which(x %in% names(map))
       replace(x, hit, map[x[hit]])
     }
-    data <- as.data.frame(data)
     names(data) <- new(names(data))
     fit <- .with_data_names(map = map, fit_recommended(
       data, new(outcome), new(predictors), new(cluster),
@@ -2910,7 +2912,6 @@ fit_recommended <- function(data, outcome, predictors = NULL, cluster = NULL,
   # Every engine fits the complete cases that recommend_test() judged. ARTool and
   # nparLD refuse a missing value outright ("cannot be performed when fixed effects
   # have missing data"), and the others would each drop their own rows silently.
-  data <- as.data.frame(data)
   analysed <- c(outcome, predictors, cluster)
   complete <- stats::complete.cases(data[analysed])
   if (!all(complete)) {

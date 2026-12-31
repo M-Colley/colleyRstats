@@ -51,7 +51,8 @@ distinct values (the shape of a 0--100 slider or visual analogue scale)
 \eqn{\rightarrow} \code{"continuous"}, with a message. Integer values
 alone never imply a count; pass \code{outcome_type = "count"} for
 counts without zeros;
-\item any other numeric \eqn{\rightarrow} \code{"continuous"}.
+\item any other numeric, a time difference or a date \eqn{\rightarrow}
+\code{"continuous"}.
 }
 The heuristics can never be perfect (a 1--7 Likert item and a small count are
 genuinely ambiguous); pass an explicit \code{outcome_type} to

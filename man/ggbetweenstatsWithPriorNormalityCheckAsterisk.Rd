@@ -30,7 +30,8 @@ plot_between_stats_asterisk(
 
 \item{x}{the independent variable, most likely "ConditionID"}
 
-\item{y}{the dependent variable under investigation}
+\item{y}{the dependent variable under investigation. A time difference
+keeps its unit, which a message names.}
 
 \item{ylab}{label to be shown for the dependent variable}
 

@@ -1719,6 +1719,19 @@ reportggstatsplotPostHoc <- function(data, p, iv = "testiv", dv = "testdv", labe
       call. = FALSE
     )
   }
+  # 'dunn.test' multiplies each p-value by the factor of its step, but an adjusted
+  # p-value also depends on the other steps (see stats::p.adjust()). Without them, a
+  # comparison could be significant although a smaller p-value was not.
+  method <- as.character(d[["method"]])
+  steps <- if (any(grepl("Holm", method))) {
+    cummax
+  } else if (any(grepl("Hochberg|Yeku", method))) {
+    function(p) rev(cummin(rev(p)))
+  }
+  if (!is.null(steps) && is.numeric(res$P.unadj)) {
+    o <- order(res$P.unadj, -res$P.adj, na.last = NA)
+    res$P.adj[o] <- steps(res$P.adj[o])
+  }
   res
 }
 

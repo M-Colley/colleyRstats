@@ -4,6 +4,7 @@ ARTool
 ATT
 Analyse
 AttrakDiff
+Benjamini
 BMC
 Baayen
 Bolker
@@ -49,6 +50,7 @@ Hauck
 HC
 HCI
 Hmisc
+Hochberg
 Holm
 IPQ
 IRR
@@ -115,6 +117,7 @@ Welch
 Welch's
 Wilk
 Woodruff
+Yekutieli
 Yuen
 Yuen's
 Zumbo

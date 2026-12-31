@@ -574,6 +574,27 @@ test_that("reportDunnTest and reportDunnTestTable handle significant findings", 
   )
 })
 
+test_that("the adjusted p-values of Dunn's test follow from all comparisons", {
+  # 'dunn.test' gave A vs. C (p = .017) an adjusted p of .050 and B vs. D (p = .023)
+  # one of .046, so only the comparison with the larger p-value was significant.
+  skip_if_not_installed("FSA")
+  set.seed(64)
+  data <- data.frame(ui = factor(rep(LETTERS[1:4], each = 12)), y = rnorm(48) + rep(c(0, 0, .9, .9), each = 12))
+  for (method in c("holm", "hochberg", "bh", "by", "bonferroni", "none")) {
+    utils::capture.output(d <- suppressMessages(FSA::dunnTest(y ~ ui, data = data, method = method)))
+    correct <- stats::p.adjust(d$res$P.unadj, if (nchar(method) == 2L) toupper(method) else method)
+    expect_equal(.dunn_res(d)$P.adj, correct, tolerance = 1e-6, info = method)
+  }
+  utils::capture.output(d <- suppressMessages(FSA::dunnTest(y ~ ui, data = data, method = "hs")))
+  p <- d$res$P.unadj
+  o <- order(p)
+  expect_equal(.dunn_res(d)$P.adj[o], cummax(1 - (1 - p[o])^(6:1)), tolerance = 1e-6)
+
+  utils::capture.output(d <- suppressMessages(FSA::dunnTest(y ~ ui, data = data, method = "bh")))
+  text <- suppressMessages(reportDunnTest(d, data, "ui", "y"))
+  expect_match(text[[1L]], "for the .* C was significantly higher .* than for A .*padj\\{.046\\}")
+})
+
 test_that("Dunn reporters reject an object that is not an FSA::dunnTest() result", {
   # Read blindly, the missing `res$P.adj` was NULL and both reporters said "no
   # significant differences" -- e.g. for dunn.test::dunn.test() output, or for

@@ -281,6 +281,14 @@ estimate cell comparisons across between-subjects levels, and
 \pkg{ARTool} up to 0.11.2 returns invalid cell contrasts for it.
 }
 
+\section{Groups in which all values are equal}{
+
+Welch's test and the HC3 tests have a limit when the variance of one group goes
+to zero, e.g. because nobody made an error there. They are computed with a tiny
+variance in this group, and \code{$methods} says so. For two groups the result
+is the one of \code{\link[stats:t.test]{stats::t.test()}}. Every group needs at least two observations.
+}
+
 \section{Nominal outcomes}{
 
 A multinomial model compares each category with a reference category, and the

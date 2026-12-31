@@ -888,6 +888,14 @@ recommend_test <- function(data, outcome, predictors = NULL, cluster = NULL,
 
   categorical <- .categorical_predictors(d, predictors, cluster, factors)
   dsg <- .design_info(d, predictors, categorical, cluster, design, random_slopes)
+  if (dsg$clustered && !is.null(cluster) && nrow(unique(d[c(outcome, cluster)])) == length(unique(d[[cluster]]))) {
+    stop(
+      "The outcome `", outcome, "` has the same value in all rows of each `", cluster,
+      "`. A predictor that varies within `", cluster, "` cannot have an effect on it. To test ",
+      "other predictors, keep one row per `", cluster, "`: `data[!duplicated(data$", .bt(cluster), "), ]`.",
+      call. = FALSE
+    )
+  }
 
   # A working copy with the categorical predictors as factors, so the checks
   # below estimate the same model the recommendation describes (a condition

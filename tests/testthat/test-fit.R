@@ -532,6 +532,89 @@ test_that("the unit of a numeric predictor does not change the results", {
 })
 
 
+test_that("omega squared of Welch's ANOVA uses the number of observations", {
+  set.seed(1)
+  d <- data.frame(g = factor(rep(letters[1:5], each = 20)))
+  d$y <- 0.4 * as.integer(d$g) + stats::rnorm(100)
+  f <- fit_recommended(d, "y", "g", verbose = FALSE)
+  # Equal group sizes and similar variances: close to the value of the classical
+  # ANOVA. The df of Welch's test in place of n would give a value above .3.
+  classical <- effectsize::omega_squared(stats::aov(y ~ g, d), ci = NULL, verbose = FALSE)$Omega2
+  clause <- regmatches(f$text[1], regexec("omega\\^\\{2\\}\\$ = (\\.[0-9]+), 95.*\\[(\\.[0-9]+), (\\.[0-9]+)\\]", f$text[1]))[[1]]
+  expect_equal(as.numeric(clause[2]), classical, tolerance = 0.1)
+  # The limits of the noncentrality parameter have F in their 2.5% tails.
+  ncp <- as.numeric(clause[3:4]) * 100 / (1 - as.numeric(clause[3:4]))
+  tails <- stats::pf(f$anova$statistic, 4, f$anova$df2, ncp = ncp)
+  expect_equal(tails, c(0.975, 0.025), tolerance = 0.02)
+
+  p <- suppressWarnings(ggstatsplot::ggbetweenstats(d, g, y, pairwise.display = "none"))
+  expect_message(txt <- reportggstatsplot(p, "g", "y"), "The figure shows omega squared = .* too large")
+  expect_match(txt, paste0("$\\omega^{2}$ = ", clause[2], ", 95\\% CI: [", clause[3], ", ", clause[4], "]"), fixed = TRUE)
+})
+
+
+test_that("a group in which all values are equal can be compared", {
+  set.seed(8)
+  d <- data.frame(g = factor(rep(c("menu", "voice", "gaze"), each = 14)), y = c(stats::rnorm(28, 1), rep(0, 14)))
+  two <- droplevels(d[d$g != "menu", ])
+  f <- fit_recommended(two, "y", "g", verbose = FALSE)
+  t <- stats::t.test(y ~ g, two)
+  expect_equal(f$anova$statistic, t$statistic[[1]]^2, tolerance = 1e-5)
+  expect_equal(f$anova$df2, t$parameter[[1]], tolerance = 1e-5)
+  expect_match(f$methods, "All values with `g` = gaze are equal. The test is not defined for a variance of zero", fixed = TRUE)
+  expect_identical(f$data$y, two$y)
+
+  # Three groups: the weight of the constant group goes to infinity in Welch's formula.
+  f <- fit_recommended(d, "y", "g", verbose = FALSE)
+  m <- tapply(d$y, d$g, mean)[c("menu", "voice")]
+  w <- 14 / tapply(d$y, d$g, stats::var)[c("menu", "voice")]
+  tmp <- 2 / 13 / 8
+  expect_equal(f$anova$statistic, sum(w * m^2) / (2 * (1 + 2 * tmp)), tolerance = 1e-5)
+  expect_equal(f$anova$df2, 1 / (3 * tmp), tolerance = 1e-5)
+  d$y[d$g == "voice"] <- 1
+  expect_error(fit_recommended(d, "y", "g", verbose = FALSE), "several groups are constant with different values: `g` = gaze and `g` = voice", fixed = TRUE)
+  expect_error(fit_recommended(d[1:29, ], "y", "g", verbose = FALSE), "There is only one observation with `g` = gaze.", fixed = TRUE)
+
+  # A factorial: HC3 tests of contrasts between the cell means
+  skip_if_not_installed("car")
+  d <- expand.grid(r = 1:10, a = factor(c("a1", "a2")), b = factor(c("b1", "b2")))
+  d$y <- stats::rnorm(40, as.integer(d$a))
+  d$y[1:10] <- 0
+  f <- suppressWarnings(fit_recommended(d, "y", c("a", "b"), verbose = FALSE))
+  cell <- interaction(d$a, d$b)
+  v <- tapply(d$y, cell, function(y) sum(((y - mean(y)) / 0.9)^2) / 100)
+  m <- tapply(d$y, cell, mean)
+  by_hand <- vapply(list(c(-1, 1, -1, 1), c(-1, -1, 1, 1), c(1, -1, -1, 1)), function(l) sum(l * m)^2 / sum(l^2 * v), numeric(1))
+  expect_equal(f$anova$statistic, by_hand, tolerance = 1e-5)
+  expect_error(fit_recommended(d[10:40, ], "y", c("a", "b"), verbose = FALSE), "only one observation with `a` = a1 and `b` = b1", fixed = TRUE)
+})
+
+
+test_that("a continuous outcome without error variance is refused", {
+  set.seed(1)
+  d <- expand.grid(id = factor(1:12), g = factor(c("a", "b", "c")))
+  d$age <- round(stats::rnorm(12, 30, 5), 1)[d$id]
+  d$shift <- d$age + as.integer(d$g)
+  d$fixed <- c(1, 2.5, 4)[d$g]
+  d$x <- stats::rnorm(36)
+  d$line <- 2 * d$x + 1
+  fit <- function(...) fit_recommended(d, ..., outcome_type = "continuous", verbose = FALSE)
+  expect_error(fit("fixed", "g"), "`g` explains every value of `fixed` exactly", fixed = TRUE)
+  expect_error(fit("line", "x"), "`x` explains every value of `line` exactly", fixed = TRUE)
+  for (y in c("fixed", "shift")) {
+    expect_error(fit(y, "g", cluster = "id"), "`g` and the mean of each `id` explain every value", fixed = TRUE)
+    expect_error(fit(y, "g", cluster = "id", rm_method = "lmm"), "There is no error variance", fixed = TRUE)
+  }
+  expect_error(recommend_test(d, "age", "g", cluster = "id"), "`age` has the same value in all rows of each `id`", fixed = TRUE)
+  # The cells have one row each, but the main effects leave error variance.
+  cells <- expand.grid(a = gl(3, 1), b = gl(3, 1))
+  cells$y <- stats::rnorm(9)
+  expect_error(fit_recommended(cells, "y", c("a", "b"), verbose = FALSE), "`a` and `b` explain every value", fixed = TRUE)
+  f <- fit_recommended(cells, "y", c("a", "b"), interaction = FALSE, verbose = FALSE)
+  expect_false(anyNA(f$anova$p))
+})
+
+
 test_that("a column that is constant or infinite is refused by name", {
   d <- data.frame(y = c(2.1, 3.4, 1.9, 4.2, 3.3, 2.8), g = factor(rep(c("a", "b"), 3)), `my x` = 3, check.names = FALSE)
   d$one <- factor("only", levels = c("only", "never"))
@@ -1242,9 +1325,9 @@ test_that("effect sizes with two-sided CIs are reported for omnibus and classica
 
   w <- stats::oneway.test(v ~ g, d)
   tw <- colleyRstats:::.htest_sentence(w, "v", "g", d)
-  om <- effectsize::F_to_omega2(w$statistic, w$parameter[[1]], w$parameter[[2]])$Omega2_partial
-  lim <- colleyRstats:::.omega2_ci(w$statistic, w$parameter[[1]], w$parameter[[2]])
-  expect_match(tw, sprintf("approximate $\\omega_{p}^{2}$ = %s, 95\\%% CI: [%s, %s]", apa2(om), apa2(lim[[1]]), apa2(lim[[2]])), fixed = TRUE)
+  om <- colleyRstats:::.omega2(w$statistic, 2, 45)
+  lim <- colleyRstats:::.omega2_ci(w$statistic, 2, w$parameter[[2]], n = 45)
+  expect_match(tw, sprintf("approximate $\\omega^{2}$ = %s, 95\\%% CI: [%s, %s]", apa2(om), apa2(lim[[1]]), apa2(lim[[2]])), fixed = TRUE)
 
   # Classical one-way ANOVA via fit_recommended: partial eta^2 from F, two-sided CI.
   skip_if_not_installed("lme4")

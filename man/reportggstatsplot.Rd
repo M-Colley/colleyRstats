@@ -56,7 +56,10 @@ noncentral F distribution when \code{\link[effectsize:F_to_eta2]{effectsize::F_t
 \code{\link[effectsize:F_to_omega2]{effectsize::F_to_omega2()}} reproduces the reported estimate; otherwise the
 one-sided lower bound is printed and labelled as such. The interval of omega
 squared is wider than the one of \code{\link[effectsize:F_to_omega2]{effectsize::F_to_omega2()}}, which covers the
-true value less often than its confidence level says. Bootstrap intervals
+true value less often than its confidence level says. For Welch's ANOVA, omega
+squared is computed from the number of observations. The value in the figure is
+too large, because \code{\link[effectsize:F_to_omega2]{effectsize::F_to_omega2()}} uses the degrees of freedom of
+Welch's test instead. A message names both values. Bootstrap intervals
 (rank-based tests) are not seeded:
 call \code{set.seed()} (or fix the seed when making the plot) for reproducibility.
 }

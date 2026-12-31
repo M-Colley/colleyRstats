@@ -56,7 +56,7 @@ test_that("a report sentence that cannot be written is a warning", {
 
 test_that("a comparison of two constant groups is a warning, not a result", {
   set.seed(1)
-  d <- data.frame(g = factor(rep(c("a", "b", "c"), each = 10)), y = c(rep(1.5, 10), rep(2.5, 10), rnorm(10, 2)))
+  d <- data.frame(g = factor(rep(c("a", "b", "c"), each = 10)), y = c(rep(1.5, 20), rnorm(10, 2)))
   w <- testthat::capture_warnings(f <- fit_recommended(d, "y", "g", verbose = FALSE))
   expect_match(w, "The comparison a - b could not be computed", all = FALSE)
   expect_match(f$warnings, "The comparison a - b could not be computed", all = FALSE)

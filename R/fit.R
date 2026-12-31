@@ -550,7 +550,7 @@
 
 # Internal: equivalence bounds as text, with at least two decimals and unrounded.
 .eq_bounds_txt <- function(b) {
-  txt <- vapply(b, format, character(1), nsmall = 2, scientific = FALSE)
+  txt <- vapply(b, format, character(1), nsmall = 2, digits = 15, scientific = FALSE, decimal.mark = ".")
   if (isTRUE(all.equal(b[[1]], -b[[2]]))) paste0("+/-", txt[[2]]) else paste0("[", txt[[1]], ", ", txt[[2]], "]")
 }
 
@@ -1622,7 +1622,10 @@
         data[[v]] <- factor(data[[v]], levels = level_map[[v]], labels = names(level_map[[v]]))
       }
       fml <- .fit_formula(outcome, predictors, random = .rm_error_term(cluster, rm_w))
-      r <- .fit_eval(quote(afex::aov_car), fml, data, anova_table = list(correction = "GG", es = "ges"))
+      # Without `type` and `return`, 'afex' takes them from the options of the user.
+      r <- .fit_eval(quote(afex::aov_car), fml, data, type = 3, return = "afex_aov",
+        anova_table = list(correction = "GG", es = "ges")
+      )
       gg <- .gg_table(r$model)
       tab <- gg$table
       omni <- .anova_rows(tab)
@@ -1635,7 +1638,7 @@
         paste0(
           "afex::aov_car(", .bt(outcome), " ~ ", paste(.bt(predictors), collapse = " * "),
           " + ", .rm_error_term(cluster, rm_w),
-          ", data = your_data, anova_table = list(correction = \"GG\", es = \"ges\"))"
+          ", data = your_data, type = 3, anova_table = list(correction = \"GG\", es = \"ges\"))"
         ),
         report_object = tab, anova = omni,
         warnings = r$warnings, messages = r$messages, rm_within = rm_w, level_map = level_map,
@@ -1668,12 +1671,12 @@
         d[[id]] <- factor(seq_len(nrow(d)))
         fixed <- paste(.bt(predictors), collapse = if (interaction) " * " else " + ")
         fml <- stats::as.formula(paste(.bt(outcome), "~", fixed, "+ Error(", .bt(id), ")"))
-        r <- .fit_eval(quote(afex::aov_car), fml, d)
+        r <- .fit_eval(quote(afex::aov_car), fml, d, type = 3, return = "afex_aov")
         result(
           r$model, "afex", NA_character_, "afex::aov_car",
           paste0(
             "afex::aov_car(", .bt(outcome), " ~ ", fixed,
-            " + Error(row_id), data = ", .your_data_with_row_id, ")"
+            " + Error(row_id), data = ", .your_data_with_row_id, ", type = 3)"
           ),
           report_object = r$model$anova_table,
           anova = .anova_rows(r$model$anova_table),

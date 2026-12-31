@@ -2271,7 +2271,7 @@ reportDunnTestTable <- function(d = NULL, data, iv = "testiv", dv = "testdv", or
       label = .table_label("tab:posthoc", iv, dv)
     )
 
-    latex_str <- print(xtable_obj, type = "latex", size = latexSize, caption.placement = "top", include.rownames = FALSE, booktabs = identical(style, "booktabs"), print.results = FALSE)
+    latex_str <- print(xtable_obj, type = "latex", size = latexSize, caption.placement = "top", include.rownames = FALSE, booktabs = identical(style, "booktabs"), format.args = list(decimal.mark = "."), print.results = FALSE)
     cat(latex_str)
     if (!is.null(sink_to)) {
       .write_tex(latex_str, sink_to)
@@ -2942,7 +2942,7 @@ reportArtConTable <- function(ac, data, iv = "testiv", dv = "testdv", paired = N
       label = .table_label("tab:artcon", iv, dv)
     )
 
-    latex_str <- print(xtable_obj, type = "latex", size = latexSize, caption.placement = "top", include.rownames = FALSE, booktabs = identical(style, "booktabs"), print.results = FALSE)
+    latex_str <- print(xtable_obj, type = "latex", size = latexSize, caption.placement = "top", include.rownames = FALSE, booktabs = identical(style, "booktabs"), format.args = list(decimal.mark = "."), print.results = FALSE)
     cat(latex_str)
     if (!is.null(sink_to)) {
       .write_tex(latex_str, sink_to)

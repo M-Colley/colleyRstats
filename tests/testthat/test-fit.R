@@ -2321,3 +2321,21 @@ test_that("time differences and dates give the results of numbers", {
   )
   expect_identical(classify_outcome(as.difftime(c(5, 12, 0, 30), units = "secs")), "continuous")
 })
+
+test_that("the options of R and 'afex' do not change the results", {
+  skip_on_cran() # slow
+  skip_if_not_installed("afex")
+  skip_if_not_installed("emmeans")
+  set.seed(3)
+  d <- expand.grid(id = factor(1:15), cond = factor(c("A", "B", "C")))
+  d$g <- factor(ifelse(as.integer(d$id) <= 5, "g1", "g2"))
+  d$y <- 20 + 2 * stats::rnorm(15)[d$id] + c(0, 1, 2)[d$cond] * (d$g == "g2") + stats::rnorm(45)
+  fit <- function() {
+    f <- suppressMessages(fit_recommended(d, "y", c("cond", "g"), "id", outcome_type = "continuous", verbose = FALSE))
+    list(f$text, f$anova)
+  }
+  ref <- fit()
+  # The text says Type III, and the tests were those of Type II.
+  withr::with_options(list(afex.type = 2, afex.return_aov = "nice"), expect_equal(fit(), ref))
+  withr::with_options(list(OutDec = ",", digits = 3), expect_equal(fit(), ref))
+})

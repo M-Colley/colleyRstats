@@ -1484,3 +1484,13 @@ test_that("rFromWilcox() follows the leading-zero option", {
   withr::local_options(colleyRstats.leading_zero = TRUE)
   expect_match(suppressMessages(suppressWarnings(rFromWilcox(w, N = 32)))$text, "r = 0.", fixed = TRUE)
 })
+
+test_that("degrees of freedom do not depend on the options of R", {
+  df <- function() .fmt_df(c(2, 24.2, 25.788, NA, Inf))
+  expect_identical(df(), c("2", "24.20", "25.79", NA, "Inf"))
+  # A sentence had "F(2, 25,79) = 4.19" with a decimal comma.
+  withr::local_options(OutDec = ",", digits = 3, scipen = -5)
+  expect_identical(df(), c("2", "24.20", "25.79", NA, "Inf"))
+  expect_identical(.eq_bounds_txt(c(-1.5, 1.5)), "+/-1.50")
+  expect_identical(.eq_bounds_txt(c(-0.1, 1.23456)), "[-0.10, 1.23456]")
+})

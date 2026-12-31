@@ -85,6 +85,15 @@ pairwise tests and the normality check (\code{\link[=check_normality_by_group]{c
 repeated-measures model) all use this same data. The condition column is
 treated as a factor, so numeric condition codes are categories.
 }
+\section{Conditions without variation}{
+
+The parametric tests are not defined when the difference between two conditions
+is the same for all participants. The figure then shows the data only, and a
+warning gives the reason. When all participants have the same value in two of
+several conditions, only this comparison has no test, and
+\code{\link[=reportggstatsplotPostHoc]{reportggstatsplotPostHoc()}} says so.
+}
+
 \section{Naming}{
 
 \code{plot_within_stats()} is the spelling used throughout the documentation and

@@ -75,6 +75,15 @@ interchangeable; the original remains fully supported and is not scheduled
 for removal, and existing scripts keep working unchanged.
 }
 
+\section{Groups without variation}{
+
+Welch's ANOVA is not defined when all values of a group are equal, e.g. because
+nobody made an error there. This group gets a tiny variance, as in
+\code{\link[=fit_recommended]{fit_recommended()}}, and a message says so. Without a defined test, the figure
+shows the data only, and a warning gives the reason, e.g. that a group has a
+single value, or that several groups are constant with different values.
+}
+
 \examples{
 \donttest{
 

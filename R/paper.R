@@ -297,6 +297,17 @@ assumption_methods_text <- function(data, x, y, include_homogeneity = FALSE, sub
     ))
   }
 
+  if (identical(selection, "prespecified") && is.null(subject)) {
+    # Welch's ANOVA is computed with a tiny variance in these groups (see .figure_test()).
+    d <- .prepare_between_data(data, x, y)
+    if (nlevels(d[[x]]) > 2L && is.null(.no_test_reason(d, x, y))) {
+      constant <- levels(d[[x]])[tapply(d[[y]], d[[x]], function(v) min(v) == max(v))]
+      sentences <- c(sentences, .constant_note(if (length(constant) > 0L) {
+        paste("in", .and_list(paste("group", latex_escape(constant))))
+      }))
+    }
+  }
+
   out <- paste(sentences, collapse = " ")
   message(out)
   invisible(out)
@@ -396,8 +407,8 @@ assumption_methods_text <- function(data, x, y, include_homogeneity = FALSE, sub
   } else {
     paste0(
       .and_list(paste0(group(untestable$group), " (", reason(untestable$n), ")")),
-      if (nrow(untestable) == 1) " could not be tested and was" else " could not be tested and were",
-      " therefore treated as non-normal"
+      " could not be tested",
+      if (pre) paste0(if (nrow(untestable) == 1) " and was" else " and were", " therefore treated as non-normal")
     )
   }
 

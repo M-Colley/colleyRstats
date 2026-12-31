@@ -105,6 +105,10 @@ participants observed in every level, and with \code{subject} the descriptives
 participants. Without it, all rows are described, and a Durbin-Conover
 table pairs observations by row order within each level -- what
 \code{ggwithinstats()} itself does without \code{subject.id} -- with a warning.
+
+'ggstatsplot' leaves a comparison out of its table when the difference between
+the two conditions does not vary, e.g. because all participants have the value 0
+in both. A sentence names such a pair.
 }
 
 \section{LaTeX Requirements}{

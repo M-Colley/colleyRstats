@@ -2174,6 +2174,24 @@ test_that("predictors whose effects cannot be separated are named", {
   expect_identical(fit(c("ui", "dose"), interaction = FALSE)$anova$term, c("ui", "dose"))
 })
 
+test_that("a repeated-measures contrast has no test when the difference does not vary", {
+  # A rounding error in place of the standard error gave t(11) = -7800463371553960, p < .001.
+  skip_if_not_installed("afex")
+  skip_if_not_installed("emmeans")
+  set.seed(1)
+  d <- data.frame(id = rep(1:12, 3), g = rep(c("a", "b", "c"), each = 12))
+  d$y <- c(rep(0:1, each = 12), stats::rnorm(12, 1))
+  expect_warning(
+    f <- fit_recommended(d, "y", "g", cluster = "id", outcome_type = "continuous", verbose = FALSE),
+    "There is no test for a - b: the difference is the same for all participants."
+  )
+  p <- stats::p.adjust(vapply(c("a", "b"), function(l) {
+    stats::t.test(d$y[d$g == l], d$y[d$g == "c"], paired = TRUE)$p.value
+  }, numeric(1)), "holm")
+  expect_equal(f$contrasts$p.value, c(NA, unname(p)))
+  expect_match(f$text, "could not be assessed, because the difference does not vary ($b = -1.00$).", fixed = TRUE, all = FALSE)
+})
+
 test_that("comparisons of groups without variance are p = 1 or have no test", {
   # Two groups with the same value: t.test() stops, and Holm's method knew only two comparisons.
   set.seed(1)

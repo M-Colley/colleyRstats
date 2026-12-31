@@ -104,17 +104,21 @@ analyze_and_report <- function(data, dv, iv, design = c("between", "within"), yl
     subject = subject, selection = selection
   )
 
-  plot <- if (design == "within") {
-    ggwithinstatsWithPriorNormalityCheck(
-      data = data, x = iv, y = dv, ylab = ylab,
-      xlabels = xlabels, plotType = plotType, subject = subject, selection = selection
-    )
-  } else {
-    ggbetweenstatsWithPriorNormalityCheck(
-      data = data, x = iv, y = dv, ylab = ylab,
-      xlabels = xlabels, plotType = plotType, selection = selection
-    )
-  }
+  # A figure without a test can be drawn, but there is nothing to report from it.
+  plot <- tryCatch(
+    if (design == "within") {
+      ggwithinstatsWithPriorNormalityCheck(
+        data = data, x = iv, y = dv, ylab = ylab,
+        xlabels = xlabels, plotType = plotType, subject = subject, selection = selection
+      )
+    } else {
+      ggbetweenstatsWithPriorNormalityCheck(
+        data = data, x = iv, y = dv, ylab = ylab,
+        xlabels = xlabels, plotType = plotType, selection = selection
+      )
+    },
+    colleyRstats_no_test = function(w) stop(conditionMessage(w), call. = FALSE)
+  )
 
   text <- reportggstatsplot(plot, iv = iv, dv = dv)
 
@@ -219,9 +223,14 @@ analyze_and_report <- function(data, dv, iv, design = c("between", "within"), yl
 #'   \code{p.holm} column corrects the omnibus p-values for the number of
 #'   dependent variables; the per-dv sentences report the uncorrected ones.
 #'
+#'   A dependent variable that cannot be analysed, e.g. because all its values are
+#'   equal, does not stop the others. A warning names it and the reason, and its
+#'   file in \code{sink_dir} contains the reason as a comment.
+#'
 #' @return Invisibly returns a list with components \code{results} (named list
 #'   of [analyze_and_report()] results), \code{summary} (data frame with one
-#'   row per dv: method, statistic, p.value, and Holm-adjusted \code{p.holm}),
+#'   row per dv: method, statistic, p.value, and Holm-adjusted \code{p.holm};
+#'   \code{NA} for a dv that could not be analysed),
 #'   and \code{combined_plot} (a patchwork figure, or \code{NULL} when
 #'   patchwork is not installed).
 #' @export
@@ -245,23 +254,38 @@ report_all <- function(data, dvs, iv, design = c("between", "within"), labels = 
   .check_columns(data, c(dvs, iv, subject))
 
   files <- .make_unique_nocase(gsub("[/\\\\:*?\"<>|]+", "-", dvs))
+  failed <- character(0)
   results <- lapply(seq_along(dvs), function(i) {
     dv <- dvs[[i]]
     ylab <- if (!is.null(labels) && dv %in% names(labels)) labels[[dv]] else dv
     sink_to <- if (!is.null(sink_dir)) file.path(sink_dir, paste0(files[[i]], ".tex")) else NULL
-    analyze_and_report(
-      data,
-      dv = dv, iv = iv, design = design, ylab = ylab,
-      xlabels = xlabels, plotType = plotType, sink_to = sink_to,
-      subject = subject, selection = selection
+    tryCatch(
+      analyze_and_report(
+        data,
+        dv = dv, iv = iv, design = design, ylab = ylab,
+        xlabels = xlabels, plotType = plotType, sink_to = sink_to,
+        subject = subject, selection = selection
+      ),
+      error = function(e) {
+        failed[[dv]] <<- paste0("`", dv, "` could not be analysed: ", conditionMessage(e))
+        # The file must not keep the result of an earlier run.
+        if (!is.null(sink_to)) .write_tex(paste("%", gsub("\\s+", " ", failed[[dv]])), sink_to)
+        NULL
+      }
     )
   })
   names(results) <- dvs
+  if (all(dvs %in% names(failed))) stop(failed[[1L]], call. = FALSE)
+  for (msg in failed) warning(msg, call. = FALSE)
 
   # Summary of the omnibus tests, with Holm correction *across* the dependent
   # variables (the per-dv p-values are unadjusted in this respect).
   summary_df <- do.call(rbind, lapply(dvs, function(dv) {
-    st <- ggstatsplot::extract_stats(results[[dv]]$plot)$subtitle_data
+    st <- if (dv %in% names(failed)) {
+      data.frame(method = NA_character_, statistic = NA_real_, p.value = NA_real_)
+    } else {
+      ggstatsplot::extract_stats(results[[dv]]$plot)$subtitle_data
+    }
     data.frame(
       dv = dv,
       method = as.character(st$method[1]),
@@ -272,6 +296,7 @@ report_all <- function(data, dvs, iv, design = c("between", "within"), labels = 
   }))
   summary_df$p.holm <- stats::p.adjust(summary_df$p.value, method = "holm")
   rownames(summary_df) <- NULL
+  results <- results[!names(results) %in% names(failed)]
 
   combined_plot <- NULL
   if (requireNamespace("patchwork", quietly = TRUE)) {

@@ -3061,12 +3061,14 @@ fit_recommended <- function(data, outcome, predictors = NULL, cluster = NULL,
   if (by_likelihood && !nominal) fit$separation <- .separation(fit$model)
   separated <- !is.null(fit$separation)
   lrt <- by_likelihood && (separated || identical(omnibus_test, "LRT"))
+  few_events <- if (lrt) .few_events_text(fit$model, outcome)
   if (identical(omnibus_test, "LRT") && !lrt && !identical(fit$engine, "multinom") && isTRUE(verbose)) {
     message("`omnibus_test = \"LRT\"` applies to models of binary, count, ordinal and nominal outcomes. ",
             "The omnibus tests of this ", fit$engine, " fit are unchanged.")
   }
   if (separated && isTRUE(verbose)) {
-    message(.separation_text(fit$separation, outcome, nominal), " All tests are likelihood-ratio tests.")
+    message(.separation_text(fit$separation, outcome, nominal), " All tests are likelihood-ratio tests.",
+      if (!is.null(few_events)) paste0(" ", few_events))
   }
   if (separated && !nominal && !adjust %in% stats::p.adjust.methods) {
     if (isTRUE(verbose)) message("Likelihood-ratio tests cannot be ", .adjust_label(adjust), "-adjusted, so Holm's method is used.")
@@ -3130,7 +3132,8 @@ fit_recommended <- function(data, outcome, predictors = NULL, cluster = NULL,
       if (separated) paste0(.separation_text(fit$separation, outcome, nominal), " "),
       "The omnibus tests", if (separated && !nominal) " and the comparisons",
       " are likelihood-ratio tests: the model was refitted under each null hypothesis, and twice the ",
-      "log-likelihood difference was referred to a chi-square distribution."
+      "log-likelihood difference was referred to a chi-square distribution.",
+      if (!is.null(few_events)) paste0(" ", few_events)
     )
   }
 

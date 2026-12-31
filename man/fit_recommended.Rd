@@ -38,7 +38,8 @@ uses itself. All other results have the names of the data.}
 \item{outcome}{The dependent variable (column name as string).}
 
 \item{predictors}{Character vector of independent variable column names. Each
-column needs at least two different values.}
+column needs at least two different values. A time difference keeps its
+unit, and dates count from the first one, in days or seconds.}
 
 \item{cluster}{Optional column identifying the subject or cluster for
 repeated-measures data -- the random-effect grouping factor.}

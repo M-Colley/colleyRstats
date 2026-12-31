@@ -1066,3 +1066,17 @@ test_that("prespecified plot wrappers always use the parametric test (C1)", {
   pw <- ggwithinstatsWithPriorNormalityCheck(skewed, "cond", "y", ylab = "Y", subject = "pid")
   expect_no_match(ggstatsplot::extract_stats(pw)$subtitle_data$method, "Friedman")
 })
+
+test_that("time differences are analysed as numbers in their unit", {
+  # `end - start` stopped the plots with "missing value where TRUE/FALSE needed".
+  skip_if_not_installed("ggstatsplot")
+  set.seed(1)
+  d <- data.frame(ui = rep(c("A", "B"), each = 12), time = 5 + stats::rnorm(24))
+  timed <- transform(d, time = as.difftime(time, units = "mins"))
+  plot <- function(data) ggbetweenstatsWithPriorNormalityCheck(data, "ui", "time", "Time")
+  expect_message(p <- plot(timed), "used in the unit 'mins'", fixed = TRUE)
+  test <- function(p) ggstatsplot::extract_stats(p)$subtitle_data[c("statistic", "p.value", "estimate")]
+  expect_equal(test(p), test(suppressMessages(plot(d))))
+  dated <- transform(d, time = as.Date("2026-01-01") + round(time))
+  expect_error(plot(dated), "must be numeric. It has the class 'Date'", fixed = TRUE)
+})

@@ -2300,3 +2300,24 @@ test_that("comparisons of groups without variance are p = 1 or have no test", {
   f <- fit_recommended(d, "y", c("ui", "grp"), interaction = FALSE, outcome_type = "continuous", verbose = FALSE)
   expect_false(anyNA(f$anova$p))
 })
+
+test_that("time differences and dates give the results of numbers", {
+  skip_if_not_installed("emmeans")
+  skip_if_not_installed("parameters")
+  set.seed(3)
+  d <- data.frame(g = rep(c("A", "B"), 30), x = round(stats::rnorm(60, 30, 8)))
+  d$y <- 20 + 0.3 * d$x + 3 * (d$g == "B") + stats::rnorm(60, sd = 4)
+  fit <- function(...) suppressMessages(fit_recommended(transform(d, ...), "y", c("g", "x"), verbose = FALSE))
+  ref <- fit()$anova
+  start <- as.POSIXct("2026-01-05 10:00", tz = "UTC")
+  expect_equal(fit(y = as.difftime(y, units = "secs"))$anova, ref)
+  # A time stamp lost its test, and a date gave the warning "NaNs produced".
+  expect_no_warning(date <- fit(x = as.Date("2026-01-01") + x))
+  expect_equal(date$anova, ref)
+  expect_equal(fit(x = start + x)$anova, ref)
+  expect_message(
+    fit_recommended(transform(d, x = as.Date("2026-01-01") + x - min(x)), "y", c("g", "x")),
+    "`x` is used as the number of days since 2026-01-01.", fixed = TRUE
+  )
+  expect_identical(classify_outcome(as.difftime(c(5, 12, 0, 30), units = "secs")), "continuous")
+})

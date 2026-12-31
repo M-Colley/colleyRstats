@@ -60,18 +60,47 @@
 }
 
 
-# Internal: ggplot2 draws text, factors and logical values at the positions 1, 2, 3, ...
-# whatever they say, so "5" could be drawn at 2 with an axis that says 5.
-.check_numeric_outcome <- function(data, y) {
-  v <- data[[y]]
-  if (is.character(v) || is.factor(v) || is.logical(v)) {
+# Internal: `data` with time differences and `I()` columns as plain numbers.
+# `is.numeric()` is FALSE for a time difference, and 'datawizard', which 'ggstatsplot'
+# uses, stops with both. `dates = TRUE` converts dates and times as well. They count from
+# the first one, because 'emmeans' loses precision when a predictor is far from zero.
+.plain_numbers <- function(data, vars, dates = FALSE, verbose = TRUE) {
+  for (v in vars) {
+    x <- data[[v]]
+    start <- 0
+    if (inherits(x, "difftime")) {
+      note <- paste0("The time differences of `", v, "` are used in the unit '", units(x), "'.")
+    } else if (dates && .is_time(x)) {
+      start <- suppressWarnings(min(x, na.rm = TRUE))
+      unit <- if (inherits(x, "Date")) "days" else "seconds"
+      note <- paste0("`", v, "` is used as the number of ", unit, " since ", format(start), ".")
+    } else if (inherits(x, "AsIs") && is.numeric(x)) {
+      note <- NULL
+    } else {
+      next
+    }
+    if (verbose && !is.null(note)) message(note)
+    data[[v]] <- as.numeric(x) - as.numeric(start)
+  }
+  data
+}
+
+.is_time <- function(x) inherits(x, c("difftime", "Date", "POSIXct"))
+
+
+# Internal: `data` with a numeric outcome. ggplot2 draws text, factors and logical values
+# at the positions 1, 2, 3, ... whatever they say, so "5" could be drawn at 2 with an
+# axis that says 5.
+.numeric_outcome <- function(data, y) {
+  data <- .plain_numbers(data, y)
+  if (!is.numeric(data[[y]])) {
     stop(
-      "`", y, "` must be numeric. It has the class '", class(v)[[1L]], "'. Convert numbers that are ",
+      "`", y, "` must be numeric. It has the class '", class(data[[y]])[[1L]], "'. Convert numbers that are ",
       "stored as text with `as.numeric(as.character(...))`. `fit_recommended()` analyses categories.",
       call. = FALSE
     )
   }
-  invisible(TRUE)
+  data
 }
 
 
@@ -636,7 +665,7 @@ generateEffectPlot <- function(data,
     )
   }
   .check_columns(data, c(x, y, fillColourGroup, subject))
-  .check_numeric_outcome(data, y)
+  data <- .numeric_outcome(data, y)
   if (!shownEffect %in% c("main", "interaction")) {
     stop("ERROR: wrong effect defined for visualization.")
   }
@@ -919,7 +948,7 @@ generateMoboPlot2 <- function(data, x = "Iteration", y, phaseCol = "Phase", fill
   # fillColourGroup = "" means "no grouping" (see below), so it is only
   # validated as a column when actually used.
   .check_columns(data, c(x, y, phaseCol))
-  .check_numeric_outcome(data, y)
+  data <- .numeric_outcome(data, y)
   grouped <- is.character(fillColourGroup) && nzchar(fillColourGroup)
   if (grouped) {
     .check_columns(data, fillColourGroup)
@@ -1070,7 +1099,7 @@ generateMoboPlot <- function(data, x, y, fillColourGroup = "ConditionID", ytext,
   not_empty(y)
   not_empty(fillColourGroup)
   .check_columns(data, c(x, y, fillColourGroup))
-  .check_numeric_outcome(data, y)
+  data <- .numeric_outcome(data, y)
   data[[fillColourGroup]] <- as.factor(data[[fillColourGroup]])
 
   # as default, just add the y variable in Title caps
@@ -1344,7 +1373,8 @@ animate_mobo2 <- function(data, x = "Iteration", y, filename, ..., fps = 5, end_
 #' @param data the data frame, in long format (one row per participant and
 #'   condition)
 #' @param x the independent variable, most likely "ConditionID"
-#' @param y the dependent variable under investigation
+#' @param y the dependent variable under investigation. A time difference
+#'   keeps its unit, which a message names.
 #' @param ylab label to be shown for the dependent variable
 #' @param xlabels labels to be used for the x-axis: one per level of `x`, in the
 #'   order of the levels, or named by level, e.g. `c(a = "Baseline")`
@@ -1414,7 +1444,7 @@ ggwithinstatsWithPriorNormalityCheck <- function(data, x, y, ylab, xlabels = NUL
   if (missing(subject)) subject <- NULL
   .require_subject(subject)
   .check_columns(data, c(x, y, subject))
-  .check_numeric_outcome(data, y)
+  data <- .numeric_outcome(data, y)
   pairwise_display <- .pairwise_display(showPairwiseComp)
   .plot_type_args(plotType) # validated before the tests run
 
@@ -1449,7 +1479,8 @@ ggwithinstatsWithPriorNormalityCheck <- function(data, x, y, ylab, xlabels = NUL
 #'
 #' @param data the data frame
 #' @param x the independent variable, most likely "ConditionID"
-#' @param y the dependent variable under investigation
+#' @param y the dependent variable under investigation. A time difference
+#'   keeps its unit, which a message names.
 #' @param ylab label to be shown for the dependent variable
 #' @param xlabels labels to be used for the x-axis: one per level of `x`, in the
 #'   order of the levels, or named by level, e.g. `c(a = "Baseline")`
@@ -1508,7 +1539,7 @@ ggbetweenstatsWithPriorNormalityCheck <- function(data, x, y, ylab, xlabels = NU
   not_empty(ylab)
   selection <- match.arg(selection)
   .check_columns(data, c(x, y))
-  .check_numeric_outcome(data, y)
+  data <- .numeric_outcome(data, y)
   pairwise_display <- .pairwise_display(showPairwiseComp)
   .plot_type_args(plotType) # validated before the tests run
 
@@ -1538,7 +1569,8 @@ ggbetweenstatsWithPriorNormalityCheck <- function(data, x, y, ylab, xlabels = NU
 #'
 #' @param data the data frame
 #' @param x the independent variable, most likely "ConditionID"
-#' @param y the dependent variable under investigation
+#' @param y the dependent variable under investigation. A time difference
+#'   keeps its unit, which a message names.
 #' @param ylab label to be shown for the dependent variable
 #' @param xlabels labels to be used for the x-axis: one per level of `x`, in the
 #'   order of the levels, or named by level, e.g. `c(a = "Baseline")`
@@ -1587,7 +1619,7 @@ ggbetweenstatsWithPriorNormalityCheckAsterisk <- function(data, x, y, ylab, xlab
   not_empty(xlabels)
   selection <- match.arg(selection)
   .check_columns(data, c(x, y))
-  .check_numeric_outcome(data, y)
+  data <- .numeric_outcome(data, y)
   .plot_type_args(plotType) # validated before the tests run
 
   all_rows <- data
@@ -1616,7 +1648,8 @@ ggbetweenstatsWithPriorNormalityCheckAsterisk <- function(data, x, y, ylab, xlab
 #' @param data the data frame, in long format (one row per participant and
 #'   condition)
 #' @param x the independent variable, most likely "ConditionID"
-#' @param y the dependent variable under investigation
+#' @param y the dependent variable under investigation. A time difference
+#'   keeps its unit, which a message names.
 #' @param ylab label to be shown for the dependent variable
 #' @param xlabels labels to be used for the x-axis: one per level of `x`, in the
 #'   order of the levels, or named by level, e.g. `c(a = "Baseline")`
@@ -1673,7 +1706,7 @@ ggwithinstatsWithPriorNormalityCheckAsterisk <- function(data, x, y, ylab, xlabe
   if (missing(subject)) subject <- NULL
   .require_subject(subject)
   .check_columns(data, c(x, y, subject))
-  .check_numeric_outcome(data, y)
+  data <- .numeric_outcome(data, y)
   .plot_type_args(plotType) # validated before the tests run
 
   all_rows <- data

@@ -41,7 +41,8 @@ recommend_analysis(
 \item{outcome}{The dependent variable (column name as string).}
 
 \item{predictors}{Optional character vector of predictor (independent
-variable) column names.}
+variable) column names. A time difference keeps its unit, and dates count
+from the first one, in days or seconds.}
 
 \item{cluster}{Optional column name identifying the subject/cluster for
 repeated-measures or otherwise non-independent data (the random-effect

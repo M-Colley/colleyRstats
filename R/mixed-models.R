@@ -41,7 +41,8 @@
 #'     \eqn{\rightarrow} \code{"continuous"}, with a message. Integer values
 #'     alone never imply a count; pass \code{outcome_type = "count"} for
 #'     counts without zeros;
-#'   \item any other numeric \eqn{\rightarrow} \code{"continuous"}.
+#'   \item any other numeric, a time difference or a date \eqn{\rightarrow}
+#'     \code{"continuous"}.
 #' }
 #' The heuristics can never be perfect (a 1--7 Likert item and a small count are
 #' genuinely ambiguous); pass an explicit \code{outcome_type} to
@@ -79,6 +80,9 @@ classify_outcome <- function(y, ordinal_max_levels = 11L) {
     # Count the levels that occur: an unused level is not a category the model
     # can estimate anything for.
     return(if (length(unique(stats::na.omit(y))) <= 2L) "binary" else "nominal")
+  }
+  if (.is_time(y)) {
+    return("continuous")
   }
   if (is.logical(y)) {
     return("binary")
@@ -816,7 +820,8 @@ classify_outcome <- function(y, ordinal_max_levels = 11L) {
 #' @param data The data frame.
 #' @param outcome The dependent variable (column name as string).
 #' @param predictors Optional character vector of predictor (independent
-#'   variable) column names.
+#'   variable) column names. A time difference keeps its unit, and dates count
+#'   from the first one, in days or seconds.
 #' @param cluster Optional column name identifying the subject/cluster for
 #'   repeated-measures or otherwise non-independent data (the random-effect
 #'   grouping factor).
@@ -951,9 +956,10 @@ recommend_test <- function(data, outcome, predictors = NULL, cluster = NULL,
     .check_columns(data, cluster)
   }
   .check_factors_arg(factors, predictors)
+  if (identical(outcome_type, "auto") && .is_time(data[[outcome]])) outcome_type <- "continuous"
 
   # Every check runs on the rows a model would actually use.
-  data <- as.data.frame(data)
+  data <- .plain_numbers(as.data.frame(data), c(outcome, predictors), dates = TRUE)
   cc <- stats::complete.cases(data[, c(outcome, predictors, cluster), drop = FALSE])
   d <- data[cc, , drop = FALSE]
   if (nrow(d) == 0L) {

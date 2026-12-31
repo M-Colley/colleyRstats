@@ -218,6 +218,12 @@ corrections under "Wrong or missing results" apply to every setting.
   When no test is defined, e.g. because all values are equal, the figure shows the data
   only, and a warning gives the reason. Such data used to stop the wrappers with
   "arguments imply differing number of rows: 0, 1".
+- Figures of repeated measures with fewer participants than conditions had a test without
+  the Greenhouse-Geisser correction, because 'afex' leaves it out then without a message.
+  With 4 participants, 5 conditions and unequal variances, 10.5% of these tests were
+  significant in simulated data without an effect. Such figures show the data only now,
+  and a warning gives the reason. `fit_recommended()` adds the correction (3.4%), also to
+  interactions such as 4 x 4 conditions with 8 participants.
 - `report_all()` lost all results when one dependent variable could not be analysed. It
   continues with the other ones now, and a warning names the variable and the reason.
 - `reportggstatsplotPostHoc()` names the pairs of conditions that have no test, e.g. two

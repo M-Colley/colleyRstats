@@ -1591,6 +1591,36 @@ test_that("prespecified factorial between-subjects data use Type III HC3 tests (
 })
 
 
+test_that("the sphericity correction is there with few participants", {
+  # 4 x 4 conditions and 8 participants: 'afex' leaves the interaction (9 df) uncorrected.
+  skip_if_not_installed("afex")
+  set.seed(8)
+  d <- expand.grid(id = factor(1:8), task = LETTERS[1:4], ui = letters[1:4])
+  d$y <- stats::rnorm(8)[d$id] + stats::rnorm(128, sd = as.integer(d$ui))
+  f <- suppressMessages(fit_recommended(d, "y", c("ui", "task"), "id", outcome_type = "continuous", verbose = FALSE))
+  y <- matrix(d$y, 8)
+  idata <- expand.grid(task = gl(4, 1), ui = gl(4, 1))
+  ref <- suppressWarnings(stats::anova(
+    stats::lm(y ~ 1), X = ~ task + ui, M = ~ task * ui, idata = idata, test = "Spherical"
+  ))
+  i <- which(f$anova$term == "ui:task")
+  expect_equal(f$anova$p[[i]], ref[["G-G Pr"]][[1]])
+  expect_equal(f$anova$df1[[i]], 9 * f$anova$epsilon[[i]])
+  expect_gt(abs(f$anova$p[[i]] - ref[["Pr(>F)"]][[1]]), 0.01)
+  expect_match(f$text[[4]], "varepsilon_{\\mathrm{GG}}", fixed = TRUE)
+  expect_match(f$methods, "'afex' leaves out the correction of ui:task", fixed = TRUE)
+  expect_match(f$recommendation$rationale, "with so few participants", fixed = TRUE)
+
+  # The error matrix of a mixed design has fewer df; the between-subjects term needs no correction.
+  d <- expand.grid(id = factor(1:6), cond = letters[1:6])
+  d$grp <- ifelse(as.integer(d$id) < 4, "g1", "g2")
+  d$y <- stats::rnorm(36)
+  f <- suppressMessages(fit_recommended(d, "y", c("grp", "cond"), "id", outcome_type = "continuous", verbose = FALSE))
+  expect_identical(is.na(f$anova$epsilon), f$anova$term == "grp")
+  expect_true(all(f$anova$epsilon <= 4 / 5, na.rm = TRUE))
+})
+
+
 test_that("one value per cell within designs use a Greenhouse-Geisser repeated-measures ANOVA (C3)", {
   skip_if_not_installed("afex")
   skip_if_not_installed("emmeans")

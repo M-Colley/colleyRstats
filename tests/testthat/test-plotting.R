@@ -968,6 +968,7 @@ test_that("a figure without a defined test shows the data and gives the reason",
   between <- function(y) data.frame(g = rep(c("a", "b", "c"), each = 8), y = y)
   no_test <- function(d, reason, ...) {
     f <- if (...length()) ggwithinstatsWithPriorNormalityCheckAsterisk else ggbetweenstatsWithPriorNormalityCheckAsterisk
+    reason <- gsub("([()])", "\\\\\\1", reason)
     expect_warning(p <- f(d, "g", "y", "Y", levels(factor(d$g)), ...), reason, class = "colleyRstats_no_test")
     expect_null(ggstatsplot::extract_stats(p)$subtitle_data)
     expect_no_error(suppressWarnings(ggplot2::ggplot_build(p)))
@@ -981,6 +982,8 @@ test_that("a figure without a defined test shows the data and gives the reason",
   u <- stats::rnorm(8)
   no_test(transform(within, y = c(u, u + 1, stats::rnorm(8))), "between a and b is the same.*fit_recommended", subject = "id")
   no_test(transform(within, y = c(u, u, u)), "every participant has the same value", subject = "id")
+  few <- transform(within, y = stats::rnorm(24))[within$id < 3, ]
+  no_test(few, "fewer participants (2) than conditions (3)", subject = "id")
   expect_error(
     ggbetweenstatsWithPriorNormalityCheck(between(stats::rnorm(24))[1:8, ], "g", "y", "Y"), "at least two groups of 'g'"
   )

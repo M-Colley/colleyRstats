@@ -1926,7 +1926,11 @@ print.colley_recommendation <- function(x, ...) {
   if (length(covariates) > 0L) args$cov.reduce <- function(x) mean(x) + c(-1, 1) * stats::sd(x)
   if (!is.null(response)) args$mode <- "latent"
   jt <- tryCatch(
-    as.data.frame(suppressMessages(do.call(emmeans::joint_tests, args))),
+    withCallingHandlers(
+      as.data.frame(suppressMessages(do.call(emmeans::joint_tests, args))),
+      # Noise for a name in backticks, see .omnibus_covariates()
+      warning = function(w) if (grepl("is not a factor", conditionMessage(w), fixed = TRUE)) invokeRestart("muffleWarning")
+    ),
     error = function(e) {
       # an intercept-only model has nothing to test
       if (grepl("no factors to test", conditionMessage(e), fixed = TRUE)) NULL else stop(e)

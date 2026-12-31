@@ -181,7 +181,7 @@ test_that("random effects are named as in the data", {
   m <- suppressMessages(lme4::lmer(
     y ~ `Display Type` + time_by_task + (1 | `P id`) + (1 | `P id`:`Display Type`) + (0 + scale(time_by_task) | `P id`), d
   ))
-  txt <- suppressMessages(reportGLMM(m, dv = "y", coefficients = FALSE))
+  txt <- expect_no_warning(suppressMessages(reportGLMM(m, dv = "y", coefficients = FALSE)))
   expect_match(txt, "from 42 levels of \\textit{P id:Display Type} and 14 levels of \\textit{P id}", fixed = TRUE, all = FALSE)
   expect_match(txt, "SD Intercept (P id:Display Type) = ", fixed = TRUE, all = FALSE)
   expect_match(txt, "SD scale(time\\_by\\_task) (P id) = ", fixed = TRUE, all = FALSE)

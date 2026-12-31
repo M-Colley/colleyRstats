@@ -1356,8 +1356,23 @@ test_that("check_normality_by_group() says when values are text", {
 test_that("replace_values() finds a number in text written in either notation", {
   both <- c("1e+05", "100000", "x")
   expect_identical(replace_values(data.frame(a = both), 100000, "big")$a, c("big", "big", "x"))
-  expect_identical(replace_values(data.frame(a = factor(both)), 100000, "big")$a, factor(c("big", "big", "x"), levels = c("100000", "1e+05", "x", "big")))
+  expect_identical(replace_values(data.frame(a = factor(both)), 100000, "big")$a, factor(c("big", "big", "x")))
   expect_identical(replace_values(data.frame(a = c("1e-05", "0.00001")), 0.00001, "small")$a, c("small", "small"))
+})
+
+test_that("replace_values() keeps the order of the levels of a factor", {
+  lev <- c("low", "mid", "high", "n/a")
+  d <- data.frame(o = factor(c("mid", "low", "n/a", "high"), levels = lev, ordered = TRUE), u = factor("mid", levels = lev))
+  expect_identical(
+    replace_values(d, c("mid", "n/a"), c("medium", NA)),
+    data.frame(
+      o = factor(c("medium", "low", NA, "high"), levels = c("low", "medium", "high"), ordered = TRUE),
+      u = factor("medium", levels = c("low", "medium", "high"))
+    )
+  )
+  # An existing level
+  expect_identical(replace_values(d, "n/a", "mid")$o, factor(c("mid", "low", "mid", "high"), levels = lev[1:3], ordered = TRUE))
+  expect_identical(replace_values(d, "x", "mid"), d)
 })
 
 test_that("replace_values() converts between numeric and logical, and keeps NaN", {

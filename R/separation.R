@@ -538,6 +538,7 @@
   original <- stats::getCall(model)
   value <- function(a) tryCatch(eval(original[[a]], outside), error = function(e) NULL)
   cl <- list(control = if (!by_lme4 || isS4(model)) value("control"))
+  if (by_lme4 && is.null(cl$control)) cl$control <- eval(.glmer_control)
   if (by_lme4 || inherits(model, "clmm")) cl$nAGQ <- if (.is_coarse(model)) .points(model) else .n_points(model)
   if (ordinal) {
     cl <- c(cl, model[c("link", "threshold")], model$formulas[c("nominal", "scale")])
@@ -579,9 +580,9 @@
     cl$nAGQ <- .points(best)
     best <- fit()
   }
-  # The default optimizer of lme4 can stop with an error, or below the maximum.
+  # The optimizer can stop with an error, or below the maximum.
   if (by_lme4 && (inherits(best, "error") || length(best@optinfo$conv$lme4$messages) > 0L)) {
-    for (control in .retry_controls(quote(lme4::glmerControl))) {
+    for (control in .retry_controls$glmer) {
       other <- fit(control)
       if (!inherits(other, "error") && (inherits(best, "error") || .loglik(other) > .loglik(best))) best <- other
     }

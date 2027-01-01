@@ -2071,6 +2071,38 @@ test_that("stepwise random-effects reduction keeps the slope that legacy drops (
   expect_lt(step$anova$df2[step$anova$term == "B"], 25)
 })
 
+test_that("binary mixed models are fitted at the maximum of the likelihood", {
+  skip_on_cran() # slow
+  skip_if_not_installed("lme4")
+  run <- function(d) {
+    suppressMessages(fit_recommended(d, "hit", setdiff(names(d), c("trial", "id", "hit")), cluster = "id", contrasts = FALSE, verbose = FALSE))
+  }
+  # The default optimizer of 'lme4' stops below the maximum here, at a singular fit. That led
+  # to other random effects, and to p = .795 for b.
+  set.seed(95)
+  d <- expand.grid(a = c("a1", "a2", "a3", "a4"), b = c("b1", "b2"), id = factor(1:12))
+  cell <- interaction(d$id, d$a, drop = TRUE)
+  d$hit <- stats::rbinom(96, 1, stats::plogis(0.6 + stats::rnorm(12, 0, 1.5)[d$id] + stats::rnorm(48)[cell]))
+  f <- run(d)
+  best <- lme4::glmer(hit ~ a * b + (1 + b | id), d, stats::binomial(), control = lme4::glmerControl("bobyqa", optCtrl = list(maxfun = 2e5, rhobeg = 0.2)))
+  expect_identical(f$random, "(1 + b | id)")
+  expect_equal(as.numeric(stats::logLik(f$model)), as.numeric(stats::logLik(best)), tolerance = 1e-8)
+  expect_equal(f$anova$p[2], 0.629, tolerance = 1e-3)
+  expect_match(f$recommendation$fit_call, 'control = lme4::glmerControl(optimizer = "bobyqa", optCtrl = list(maxfun = 2e+05))', fixed = TRUE)
+
+  # Here, bobyqa stops at a variance of zero for one order of the rows. The likelihood has a
+  # higher maximum, and a second start finds it.
+  set.seed(8)
+  d <- expand.grid(trial = 1:3, a = c("a1", "a2", "a3"), id = factor(1:14))
+  d$x <- round(stats::rnorm(126, 30, 8))
+  cell <- interaction(d$id, d$a)
+  d$hit <- stats::rbinom(126, 1, stats::plogis(0.5 + stats::rnorm(14)[d$id] + stats::rnorm(42)[cell] + 0.05 * (d$x - 30)))
+  f <- run(d)
+  reversed <- run(d[126:1, ])
+  expect_identical(c(f$random, reversed$random), rep("(1 | id) + (0 + scale(x) | id)", 2))
+  expect_equal(reversed$anova$p, f$anova$p, tolerance = 1e-3)
+})
+
 test_that("other optimizers compete when the default one fails, and the call names the winner", {
   skip_if_not_installed("lme4")
   # The default optimizer always reports a convergence failure here.
@@ -2085,7 +2117,7 @@ test_that("other optimizers compete when the default one fails, and the call nam
   f <- internal(".fit_mixed_stepwise")(
     fails_by_default, "lme4::lmer", "Reaction", "Days", "Subject", lme4::sleepstudy,
     slopes = "Days", slope_interaction = FALSE, scaled = "Days",
-    controls = internal(".retry_controls")(quote(lme4::lmerControl))
+    controls = internal(".retry_controls")$lmer
   )
   expect_true(f$converged)
   expect_identical(f$random, "(1 + scale(Days) | Subject)")

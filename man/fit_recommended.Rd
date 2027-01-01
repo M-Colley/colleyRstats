@@ -124,9 +124,9 @@ error term.}
 
 \item{re_reduction}{How the random-effects structure of a mixed model is reduced
 when the full structure fails. \code{"stepwise"} (default) fits the full
-structure with correlated random slopes first. If this fit of an \pkg{lme4}
-model is singular, almost singular or does not converge, it is repeated with the
-optimizers \code{bobyqa} and \code{nlminbwrap}, and the converged fit with the
+structure with correlated random slopes first. Each fit of an \pkg{lme4}
+model that is singular, almost singular or does not converge is repeated with two
+other optimizers, and the converged fit with the
 highest likelihood is used. A singular fit is preferred to another one with the
 same likelihood. If the full structure is still singular or does not
 converge, uncorrelated variance components replace the random slopes. For a
@@ -358,6 +358,10 @@ one random intercept in \code{lme4::glmer()} or \code{ordinal::clmm()} is fitted
 adaptive Gauss-Hermite quadrature: \code{nAGQ = 20}, or 50 when the SD of the random
 intercepts is above 5. These functions have no quadrature for several random effects,
 and \code{glmmTMB::glmmTMB()} has none at all.
+
+The optimizer for \code{lme4::glmer()} is \code{bobyqa}. The default of \pkg{lme4} often
+stops below the maximum of the likelihood without a message. In simulated yes/no data
+with several random effects, this changed p-values by up to .065.
 }
 
 \section{Participants who differ extremely}{

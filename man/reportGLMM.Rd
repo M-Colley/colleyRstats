@@ -102,6 +102,12 @@ observations per participant with \code{nAGQ = 20}. The default of \pkg{lme4}, t
 Laplace approximation of the likelihood, is far off for few binary observations.
 Likelihood-ratio tests use quadrature for such a model in any case.
 
+\strong{Settings of \code{glmer()}.} With the defaults of \pkg{lme4}, the fit can stop
+below the maximum of the likelihood, and the standard errors can be far too small, both
+without a message. \code{reportGLMM()} stops when the standard errors are more than 20\%
+too small. Standardize numeric predictors with \code{scale()}, and use
+\code{control = glmerControl(optimizer = "bobyqa", tolPwrss = 1e-10)}.
+
 \strong{Degrees of freedom.} Coefficient \eqn{t}-tests of linear mixed
 models use Satterthwaite's degrees of freedom (\pkg{lmerTest}; the
 asymptotic normal approximation when it is not installed), and the sentence

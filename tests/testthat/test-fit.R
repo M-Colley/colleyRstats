@@ -2088,7 +2088,11 @@ test_that("binary mixed models are fitted at the maximum of the likelihood", {
   expect_identical(f$random, "(1 + b | id)")
   expect_equal(as.numeric(stats::logLik(f$model)), as.numeric(stats::logLik(best)), tolerance = 1e-8)
   expect_equal(f$anova$p[2], 0.629, tolerance = 1e-3)
-  expect_match(f$recommendation$fit_call, 'control = lme4::glmerControl(optimizer = "bobyqa", optCtrl = list(maxfun = 2e+05))', fixed = TRUE)
+  expect_match(
+    f$recommendation$fit_call,
+    'control = lme4::glmerControl(optimizer = "bobyqa", tolPwrss = 1e-10, optCtrl = list(maxfun = 2e+05))',
+    fixed = TRUE
+  )
 
   # Here, bobyqa stops at a variance of zero for one order of the rows. The likelihood has a
   # higher maximum, and a second start finds it.
@@ -2101,6 +2105,24 @@ test_that("binary mixed models are fitted at the maximum of the likelihood", {
   reversed <- run(d[126:1, ])
   expect_identical(c(f$random, reversed$random), rep("(1 | id) + (0 + scale(x) | id)", 2))
   expect_equal(reversed$anova$p, f$anova$p, tolerance = 1e-3)
+})
+
+test_that("standard errors of 'lme4' that come from numerical noise are found", {
+  skip_if_not_installed("lme4")
+  m <- lme4::glmer(cbind(incidence, size - incidence) ~ period + (1 | herd), lme4::cbpp, stats::binomial())
+  expect_match(suppressMessages(reportGLMM(m, "incidence")), "main effect of", all = FALSE)
+
+  # Noise makes the second derivatives of the likelihood too large.
+  m@optinfo$derivs$Hessian <- m@optinfo$derivs$Hessian + diag(1000, 5)
+  expect_error(reportGLMM(m, "incidence"), "model are wrong, for example 0[.]04\\d* instead of 0[.]4\\d* for `period4`")
+
+  # These standard errors are right (the same as in 'glmmTMB'), although they are smaller
+  # than those for a known variance (1.60 and 1.91).
+  hits <- as.integer(strsplit("440420444444442444044340122342441341", "")[[1]])
+  d <- expand.grid(trial = 1:4, ui = c("a", "b", "c"), id = factor(1:12))
+  d$hit <- as.integer(d$trial <= rep(hits, each = 4))
+  m <- suppressMessages(lme4::glmer(hit ~ ui + (1 | id:ui), d, stats::binomial()))
+  expect_match(suppressMessages(reportGLMM(m, "hit")), "main effect of", all = FALSE)
 })
 
 test_that("other optimizers compete when the default one fails, and the call names the winner", {

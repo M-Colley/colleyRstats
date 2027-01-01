@@ -361,7 +361,9 @@ and \code{glmmTMB::glmmTMB()} has none at all.
 
 The optimizer for \code{lme4::glmer()} is \code{bobyqa}. The default of \pkg{lme4} often
 stops below the maximum of the likelihood without a message. In simulated yes/no data
-with several random effects, this changed p-values by up to .065.
+with several random effects, this changed p-values by up to .065. The tolerance is
+\code{tolPwrss = 1e-10}. With the default, \pkg{lme4} can return standard errors that are
+far too small, in 2 of 1460 simulated models.
 }
 
 \section{Participants who differ extremely}{

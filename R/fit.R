@@ -207,8 +207,9 @@
 # message. In 65 simulated data sets with several random terms, the p-values differed by up
 # to .065 from those at the maximum, and by more than .02 in 5% of the data sets. bobyqa
 # reached the highest likelihood there and in 87 data sets with one random intercept, in
-# less than half the time.
-.glmer_control <- quote(lme4::glmerControl(optimizer = "bobyqa", optCtrl = list(maxfun = 2e5)))
+# less than half the time. The tolerance is smaller than the default because of the standard
+# errors, see .check_glmer().
+.glmer_control <- quote(lme4::glmerControl(optimizer = "bobyqa", tolPwrss = 1e-10, optCtrl = list(maxfun = 2e5)))
 
 
 # Internal: the arguments of `fun` that are not the defaults. A clmm() or glmer() with one
@@ -462,8 +463,10 @@
     nlminbwrap = quote(lme4::lmerControl(optimizer = "nlminbwrap"))
   ),
   glmer = list(
-    `bobyqa with larger steps` = quote(lme4::glmerControl(optimizer = "bobyqa", optCtrl = list(maxfun = 2e5, rhobeg = 0.2))),
-    nlminbwrap = quote(lme4::glmerControl(optimizer = "nlminbwrap"))
+    `bobyqa with larger steps` = quote(
+      lme4::glmerControl(optimizer = "bobyqa", tolPwrss = 1e-10, optCtrl = list(maxfun = 2e5, rhobeg = 0.2))
+    ),
+    nlminbwrap = quote(lme4::glmerControl(optimizer = "nlminbwrap", tolPwrss = 1e-10))
   )
 )
 
@@ -2792,7 +2795,9 @@
 #'
 #' The optimizer for \code{lme4::glmer()} is \code{bobyqa}. The default of \pkg{lme4} often
 #' stops below the maximum of the likelihood without a message. In simulated yes/no data
-#' with several random effects, this changed p-values by up to .065.
+#' with several random effects, this changed p-values by up to .065. The tolerance is
+#' \code{tolPwrss = 1e-10}. With the default, \pkg{lme4} can return standard errors that are
+#' far too small, in 2 of 1460 simulated models.
 #'
 #' @section Participants who differ extremely:
 #' Participants who give almost the same answer in all conditions lead to random

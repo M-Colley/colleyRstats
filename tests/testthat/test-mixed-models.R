@@ -782,6 +782,7 @@ test_that("a warning says when the outcome hardly varies within participants", {
 })
 
 test_that("a mixed model of response times has right standard errors", {
+  skip_on_cran() # slow
   skip_if_not_installed("lme4")
   skip_if_not_installed("glmmTMB")
   set.seed(1)

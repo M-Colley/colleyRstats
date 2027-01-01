@@ -167,10 +167,11 @@ reportCLMM(m_clmm, dv = "rating")
 
 For the **binary** recommendation, fit the binomial GLMM and report it with
 `reportGLMM()`; the binomial family is likewise exponentiated to odds ratios,
-with a `z` statistic:
+with a `z` statistic. With few answers per participant, this model needs adaptive
+quadrature (`nAGQ = 20`):
 
 ```{r, eval = has_mixed}
-m_glmm <- lme4::glmer(correct ~ cond + (1 | id), data = d, family = binomial)
+m_glmm <- lme4::glmer(correct ~ cond + (1 | id), data = d, family = binomial, nAGQ = 20)
 reportGLMM(m_glmm, dv = "accuracy")
 ```
 

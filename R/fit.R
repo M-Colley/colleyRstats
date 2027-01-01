@@ -677,7 +677,8 @@
 # Internal: one value per cluster and combination of the predictors: the share of the second
 # value of a binary outcome, otherwise the mean. `call` is the code for the raw data.
 .cell_means <- function(raw, rec) {
-  x <- raw[[rec$outcome]]
+  complete <- stats::complete.cases(as.data.frame(raw)[c(rec$outcome, rec$cluster, rec$predictors)])
+  x <- raw[[rec$outcome]][complete]
   y <- .bt(rec$outcome)
   by <- .bt(c(rec$cluster, rec$predictors))
   if (identical(rec$outcome_type, "binary")) {
@@ -2886,7 +2887,7 @@
 #' significant. With the mixed model, it was up to 84%.
 #'
 #' This happens when a model with several random terms has an SD above 10 (ratings: above 5)
-#' on the scale of the linear predictor, or a model with one random intercept an SD above 30.
+#' on the scale of the linear predictor, or a model with one random intercept an SD above 20.
 #' It also happens when a model cannot be estimated with one of its random terms, although
 #' no variance is zero.
 #'

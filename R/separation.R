@@ -358,13 +358,17 @@
 #            LRT       7%        10%         6%        18%
 #   glmer() Wald       1%         3%         1%        21%
 #            LRT       1%        10%         4%        18%
+# The same for a between-participants factor (1390 data sets):
+#   glmer() Wald       1%         0%        12%         9%
+#            LRT       3%         2%        13%         7%
+# Without quadrature, 31%, 51%, 54% and 33% of these Wald tests were significant.
 .unreliable_se <- function(model) inherits(model, "clmm") && .intercept_sd(model) > 5
 
 
 # Internal: the SD of the random effects of a model for yes/no answers or ratings when it is
 # so large that the tests are not valid, or NULL. The outcome then hardly varies within a
-# participant and condition. The limit is 30 for one random intercept with quadrature, see
-# the table above. The approximation of the likelihood without quadrature fails earlier.
+# participant and condition. The limit is 20 for one random intercept with quadrature, see
+# the tables above. The approximation of the likelihood without quadrature fails earlier.
 # Significant tests in simulated yes/no data without an effect, for uncorrelated components
 # like (1 | id) + (1 | id:a), by the SD of their sum:
 #                            up to 10   10 to 15   15 to 20   20 to 30
@@ -381,7 +385,10 @@
     return(NULL)
   }
   correlated <- any(vapply(.re_covariances(model), function(v) any(v[upper.tri(v)] != 0), logical(1)))
-  limit <- if (.has_one_intercept(model)) 30 else if (correlated || inherits(model, "clmm")) .re_extreme_sd else 10
+  ordinal <- inherits(model, "clmm")
+  # The likelihood-ratio tests of a clmm() with one random intercept always use quadrature.
+  quadrature <- .has_one_intercept(model) && (ordinal || .n_points(model) >= 20)
+  limit <- if (quadrature) 20 else if (correlated || ordinal) .re_extreme_sd else 10
   sd <- tryCatch(.re_sds(model)[["sum"]], error = function(e) NA)
   if (isTRUE(sd > limit)) sd
 }
@@ -393,8 +400,15 @@
   if (!is.null(sd)) {
     warning(
       "The SD of the random effects of this model is ", .fmt_num(sd, 0), " on the scale of the linear predictor. The ",
-      "p-values can be far too small then. Compare one value per participant and condition instead, for example the ",
-      "share of successes or the mean rating. `fit_recommended()` does this when it is necessary.",
+      "p-values can be far too small then. ",
+      if (.is_coarse(model)) {
+        paste0("Fit it with `", if (inherits(model, "clmm")) "ordinal::clmm" else "lme4::glmer", "(..., nAGQ = 50)`.")
+      } else {
+        paste(
+          "Compare one value per participant and condition instead, for example the share of successes or the mean",
+          "rating. `fit_recommended()` does this when it is necessary."
+        )
+      },
       call. = FALSE
     )
   }

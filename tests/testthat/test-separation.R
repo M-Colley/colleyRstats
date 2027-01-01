@@ -385,7 +385,7 @@ test_that("the null models keep offsets, weights, random effects and rows", {
   check(stats::glm(y ~ gap, binomial, d), stats::glm(y ~ 1, binomial, complete))
   check(stats::glm(y ~ 0 + x + g, binomial, d), stats::glm(y ~ 0 + x, binomial, d))
   null <- lme4::glmer(count ~ offset(log(time)) + (1 | id), complete, poisson, nAGQ = 20)
-  full <- lme4::glmer(count ~ gap + offset(log(time)) + (1 | id), d, poisson, nAGQ = 20)
+  full <- quiet(lme4::glmer(count ~ gap + offset(log(time)) + (1 | id), d, poisson, nAGQ = 20))
   check(full, null)
   check(lme4::glmer(count ~ gap + offset(log(time)) + (1 | id), d, poisson), null, full)
   skip_if_not_installed("glmmTMB")
@@ -531,6 +531,24 @@ test_that("a 'glmmTMB' model without over-dispersion gets the tests of the plain
   expect_equal(quiet(.lrt(m, list(L)))$chisq, expected, tolerance = 1e-3)
 })
 
+
+test_that("a 'glmmTMB' model with over-dispersion keeps its family in the null models", {
+  skip_on_cran() # slow
+  skip_if_not_installed("glmmTMB")
+  # The optimizer of 'glmmTMB' reports a failure when the random slope has no variance.
+  tmb <- function(f, d, ...) quiet(glmmTMB::glmmTMB(f, d, family = glmmTMB::nbinom2(), ...))
+  bfgs <- glmmTMB::glmmTMBControl(optimizer = stats::optim, optArgs = list(method = "BFGS"))
+  best <- function(f, d) max(vapply(list(tmb(f, d), tmb(f, d, control = bfgs)), function(m) -m$fit$objective, numeric(1)))
+  for (seed in c(2, 5, 34)) {
+    set.seed(seed)
+    d <- expand.grid(trial = 1:5, ui = c("a", "b"), id = factor(1:12))
+    d$z <- stats::rnorm(120)
+    d$n <- stats::rnbinom(120, mu = exp(1 + 0.5 * stats::rnorm(12)[d$id]), size = 2)
+    m <- tmb(n ~ ui + z + (z | id), d)
+    chisq <- colleyRstats:::.lrt(m, list(cbind("(Intercept)" = 0, uib = 1, z = 0)))$chisq
+    expect_equal(chisq, 2 * (best(n ~ ui + z + (z | id), d) - best(n ~ z + (z | id), d)), tolerance = 0.02)
+  }
+})
 
 test_that("mixed nominal models get likelihood-ratio tests", {
   skip_on_cran() # slow

@@ -166,6 +166,19 @@ corrections under "Wrong or missing results" apply to every setting.
   and correlations. The SDs of 'glmmTMB' models have 95% Wald intervals.
   `coefficients = FALSE` leaves out the coefficient sentences, which are now
   labelled as unadjusted contrasts against the reference level.
+- R squared and the ICC can differ from those of `performance::r2_nakagawa()` and
+  `performance::icc()`. The variance of the random effects is its mean over the observations
+  (Johnson, 2014). 'insight' 1.8.0 leaves out random effects without a fixed effect and
+  autocorrelated trials, such as `ar1()`. For `cbind(hits, misses)`, the residual variance is that
+  of one trial, so the same model of single trials has the same ICC. 'insight' divides it by the
+  number of trials. In an example with 40 trials, the ICC is .22, and .92 in 'insight'.
+- Both values are left out with a message for beta-binomial models, and when the residual variance
+  differs between observations, for example with `weights` in `lmer()`. They are also left out
+  when 'insight' has no valid residual variance for the model. This applies to a Gamma model with
+  an identity or inverse link, the inverse Gaussian family, a Gaussian family with a log link,
+  `nbinom1()`, a negative binomial model with a square-root link, and a continuous outcome with a
+  model of its zeros. For Poisson counts, the ICC of 'insight' was .02 with `nbinom1()` and .21
+  with `poisson()`.
 - `analyze_and_report()` and `report_all()` warn when a dependent variable looks
   like an ordinal rating, because their pipeline treats it as metric or by ranks.
 - `recommend_test()` stores the convergence status of the models behind its
@@ -236,14 +249,20 @@ corrections under "Wrong or missing results" apply to every setting.
 - The values of a predictor can make the results of a generalized mixed model wrong.
   `lme4::glmer()`, 'glmmTMB' and `ordinal::clmm()` have numerical errors when a predictor has
   very large values, very small values, or a mean far from zero. Examples are times in
-  milliseconds and a year. In 600 simulated data sets without an effect (20 participants, the
+  milliseconds and a year. In 1000 simulated data sets without an effect (20 participants, the
   years 2016 to 2025), 74% of the tests of `year` in a logistic `glmer()` were significant, and
-  3% of those of `scale(year)`. In another data set, 'glmmTMB' gave p = .0004, .106 and .673
+  4% of those of `scale(year)`. In another data set, 'glmmTMB' gave p = .0004, .106 and .673
   for three units of the same predictor, without a message. `reportGLMM()` and `reportCLMM()`
   check such models with a second calculation. They stop when an estimate is wrong by a quarter
-  of its standard error, or a standard error by 25%. A warning says when no check is possible,
-  for example for a random slope of a year. **Standardize numeric predictors with `scale()`,
-  and re-run such models.**
+  of its standard error, or a standard error by 25%. A warning says when no check is possible.
+  **Standardize numeric predictors with `scale()`, and re-run such models.**
+- `lme4::lmer()` and `glmmTMB::glmmTMB(REML = TRUE)` often stop too early when a raw year or day
+  has a random slope. In 1000 simulated data sets without an effect on average (20 participants,
+  the years 2016 to 2025), 17% of the tests of `year` in `lmer(y ~ year + (year | id))` were
+  significant, and 5% of those of `scale(year)`. `reportGLMM()` and `reportCLMM()` fit the same
+  model with standardized predictors. They stop when its log-likelihood is more than 0.1 higher,
+  or when the results differ as described above. **Standardize predictors with random slopes, and
+  re-run such models.**
 - `glmmTMB::glmmTMB()` can stop before the maximum of the likelihood when the standard deviation
   of a continuous outcome is far from 1. In 1000 simulated data sets of times in milliseconds
   without an effect (20 participants with an SD of 150, residual SD 250), the SD of the
@@ -255,6 +274,20 @@ corrections under "Wrong or missing results" apply to every setting.
   zero leads to wrong results. `lme4::glmer()` and 'glmmTMB' can have wrong standard errors then,
   and `lme4::glmer()` can stop at a local maximum of the likelihood. `fit_recommended()` simplifies
   such random effects.
+- `reportGLMM()` stops for a `glmer()` with `nAGQ = 0` when its results are wrong. With few trials
+  per participant, this setting can give estimates far from those with the highest likelihood. In
+  an example with two trials per condition, the odds ratio was 13.5 instead of 23.6.
+- `fit_recommended()`, `reportGLMM()` and `reportCLMM()` could use the wrong data. Other packages
+  read the data of a model again from the object that its call names. This object can have changed
+  after the fit, or belong to another analysis. In an example, p was .043 instead of .077. Linear
+  mixed models of `fit_recommended()` were affected when the workspace had a data frame with the
+  name `data`. The reports use the data of the fit now. They stop when a test needs the values of a
+  predictor in a function, such as `log(age)`, and these values are gone. **Re-run reports of models
+  whose data changed after the fit, and linear mixed models that were fitted next to a data frame
+  called `data`.**
+- `reportGLMM()` and `reportCLMM()` stop for a model with a factor and without an intercept, such as
+  `y ~ 0 + cond`. Its tests compare the mean of each condition with zero. The text called them
+  contrasts and the main effect of `cond`, which was significant without any effect.
 - `reportGLMM()` stops for a model of 'lme4' with `autoscale = TRUE`. 'lme4' 2.1-0, 'lmerTest'
   3.2-1 and 'insight' 1.8.0 do not convert all results into the units of the data. For
   `Reaction ~ Days + (1 | Subject)` and the data `lme4::sleepstudy`, the slope was 30.1
@@ -474,21 +507,14 @@ corrections under "Wrong or missing results" apply to every setting.
   Gaussian model. The reasons are an identity link and times in milliseconds, a predictor
   with very large values, a random effect without variance, 10,000 or more observations, and
   the settings `nAGQ = 0` and `calc.derivs = FALSE`. In simulated times in milliseconds
-  without an effect and with an identity link, 24% of the tests of Gamma models and 37% of
-  those of inverse Gaussian models were significant. It is 4% and 8% now. The report uses the
+  without an effect and with an identity link, 12% of the tests of Gamma models and 32% of
+  those of inverse Gaussian models were significant. It is 3% and 5% now. The report uses the
   standard errors for known variances of the random effects, and a warning says so. It
   stops when predictors of very different units make this impossible.
   **Re-run reports of such models.**
 - `reportGLMM()` tested the coefficients of these models with t and the residual degrees of
   freedom, next to Wald chi-square tests of the terms. It reports z now, as for other
   `glmer()` models.
-- `reportGLMM()` leaves out R squared and the ICC with a message when 'insight' 1.8.0 has no
-  valid residual variance for the model. This applies to a Gamma model with an identity or
-  inverse link, the inverse Gaussian family, a Gaussian family with a log link, `nbinom1()`, a
-  negative binomial model with a square-root link, a formula for the dispersion, and a continuous
-  outcome with a model of its zeros. A model
-  of times in milliseconds had a conditional R squared of 1. For Poisson counts, the ICC was
-  .02 with `nbinom1()`, .20 with `nbinom2()` and .21 with `poisson()`.
 - `reportGLMM()` stopped for a `lme4::glmer()` with `family = gaussian("log")`, and called a
   `glm()` with this family a linear model. `reportCLMM()` stopped for the link `"loglog"`.
 - `reportGLMM()` accepts models of `aov()`. It used to write a sentence without numbers about
@@ -558,6 +584,9 @@ corrections under "Wrong or missing results" apply to every setting.
 - Odds, rate and count ratios within a level such as `low - fast` were labelled
   `low / fast`.
 - Small negative numbers are printed as `0.00` instead of `-0.00`.
+- Estimates and intervals of small units have more decimals. A difference of 0.0025 m was
+  printed as `0.00 [0.00, 0.00]`.
+- A confidence level of 99.5% is no longer printed as 100%.
 - The printed call of a Type III ANOVA used an identifier that the data do not have.
   It now runs on the data of the user.
 - The printed calls give the reported result with the raw data. Conditions that are coded as
@@ -574,6 +603,14 @@ corrections under "Wrong or missing results" apply to every setting.
 - The list of names that cannot become a LaTeX command includes all commands of the ACM
   class 'acmart'. A condition called `MR` stopped the compilation there.
 - `rFromWilcox()` warns when an exact p-value gives an r above 1.
+- `reportCLMM()` stopped for a `clm()` with an empty combination of conditions. It warns now that
+  the effects cannot be separated.
+- `reportCLMM()` and `reportGLMM()` report models that were read from a file in a new session.
+  They stopped for models of 'ordinal' and 'lme4', and left out the main effects for 'glmmTMB'.
+- `reportGLMM()` needs one second instead of 20 for an `lmer()` with a numeric predictor and 2000
+  rows. It computed Kenward-Roger matrices that it did not use.
+- `reportGLMM(omnibus = "LRT")` left out the omnibus tests without a word. Both reporters stop now
+  for a value other than `TRUE` and `FALSE`.
 - The help pages of the plot wrappers, `analyze_and_report()` and `report_all()` said that
   `selection = "pretest"` sends normal data with unequal variances to rank tests. The
   figures use Welch's test for such data.

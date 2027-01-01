@@ -13,6 +13,9 @@ make_mixed_df <- function(seed = 42, n_id = 20) {
   )
 }
 
+# APA 7 format of a bounded statistic: two decimals, no leading zero.
+apa2 <- function(x) sub("^(-?)0\\.", "\\1.", sprintf("%.2f", x))
+
 # ---- classify_outcome ----------------------------------------------------
 
 test_that("classify_outcome maps common variable shapes to the right scale", {
@@ -853,10 +856,9 @@ test_that("wrong results because of the values of a predictor are found", {
 
   expect_error(report(glmer(hit ~ year + (1 | id))), "standard errors of this `glmer[(][)]` model are wrong, for example 0[.]0\\d+ instead of 0[.]0\\d+ for `year`")
   expect_error(report(tmb(hit ~ ms + (1 | id))), "standard errors of this `glmmTMB[(][)]` model are wrong, .* for `ms`.* Standardize the predictors with `scale[(][)]`, and fit the model again[.]$")
-  # Random slopes and the other parts of the model have such errors, too. A warning says so
-  # when the estimates of the predictors are right.
+  # The other parts of the model have such errors, too. A warning says so when the estimates of
+  # the predictors are right.
   says <- function(m) tryCatch(report(m), warning = conditionMessage, error = conditionMessage)
-  expect_match(says(glmer(hit ~ x + (year | id))), "wrong.* of 'lme4' can occur with very large or very small values")
   d$n <- stats::rnbinom(200, mu = exp(1 + eta / 2), size = 3) * stats::rbinom(200, 1, 0.7)
   zero <- suppressWarnings(glmmTMB::glmmTMB(n ~ x + (1 | id), d, family = glmmTMB::nbinom2(), ziformula = ~year))
   expect_match(says(zero), "wrong.* of 'glmmTMB' can occur with very large or very small values")
@@ -987,6 +989,134 @@ test_that("almost singular random slopes with wrong results are found", {
   expect_equal(exact(m), estimates(right), tolerance = 0.01)
 })
 
+test_that("random slopes of raw predictors with wrong results are found", {
+  skip_on_cran() # slow
+  skip_if_not_installed("lme4")
+  skip_if_not_installed("glmmTMB")
+  ratings <- function(seed) {
+    set.seed(seed)
+    d <- expand.grid(trial = 1:10, id = factor(1:20))
+    d$year <- 2015 + d$trial
+    d$x <- as.numeric(scale(d$year))
+    d$y <- 5 + 0.7 * stats::rnorm(20)[d$id] + 0.4 * stats::rnorm(20)[d$id] * d$x + stats::rnorm(200)
+    d
+  }
+  fits <- list(
+    lmer = function(f, d, reml = TRUE) suppressWarnings(suppressMessages(lme4::lmer(f, d, REML = reml))),
+    glmmTMB = function(f, d, reml = TRUE) suppressWarnings(glmmTMB::glmmTMB(f, d, REML = reml))
+  )
+  t_value <- function(m) colleyRstats:::.fixed_coef(m)[[2]] / sqrt(diag(colleyRstats:::.fixed_vcov(m)))[[2]]
+  slope <- function(text) sub(".*([$][tz](\\([0-9.]+\\))? = .*)", "\\1", grep("The slope of", text, value = TRUE))
+  report <- function(m) suppressMessages(reportGLMM(m, "rating"))
+  # Where the optimizers stop can depend on the platform.
+  for (fun in names(fits)) {
+    for (seed in 1:30) {
+      d <- ratings(seed)
+      m <- fits[[fun]](y ~ year + (year | id), d)
+      right <- fits[[fun]](y ~ x + (x | id), d)
+      if (!isTRUE(abs(log(abs(t_value(m) / t_value(right)))) < 0.4)) break
+    }
+    expect_error(report(m), paste0("of this `", fun, "[(][)]` model are wrong, .* with random slopes of numeric predictors that are not standardized"))
+    expect_no_warning(report(right))
+  }
+  # The same model is right when the optimizer finds the maximum.
+  for (seed in 1:30) {
+    d <- ratings(seed)
+    m <- fits$glmmTMB(y ~ year + (year | id), d, FALSE)
+    right <- fits$glmmTMB(y ~ x + (x | id), d, FALSE)
+    if (isTRUE(abs(log(abs(t_value(m) / t_value(right)))) < 1e-4)) break
+  }
+  expect_no_warning(text <- report(m))
+  expect_identical(slope(text), slope(report(right)))
+})
+
+test_that("a second fit with a lower likelihood gives a warning, not an error", {
+  skip_if_not_installed("lmerTest")
+  m <- lme4::lmer(Reaction ~ Days + (Days | Subject), lme4::sleepstudy)
+  second <- colleyRstats:::.second_fit(m)
+  second$G <- 2 * second$G # other estimates, as at a local maximum
+  local_mocked_bindings(.second_fit = function(...) second)
+  second$gain <- -6
+  expect_warning(suppressMessages(reportGLMM(m, "time")), "The results of this model can be wrong", fixed = TRUE)
+  second$gain <- 0.05
+  expect_error(suppressMessages(reportGLMM(m, "time")), "model are wrong, for example", fixed = TRUE)
+})
+
+test_that("a glmer() with `nAGQ = 0` and wrong results is found", {
+  skip_on_cran() # slow
+  skip_if_not_installed("lme4")
+  set.seed(1)
+  answers <- function(trials, sd) {
+    d <- expand.grid(trial = seq_len(trials), ui = c("a", "b"), id = factor(1:24))
+    d$hit <- stats::rbinom(nrow(d), 1, stats::plogis(sd * stats::rnorm(24)[d$id] + (d$ui == "b")))
+    lme4::glmer(hit ~ ui + (1 | id), d, stats::binomial(), nAGQ = 0)
+  }
+  report <- function(m) suppressMessages(reportGLMM(m, "success"))
+  expect_error(report(answers(2, 3)), "can occur with `nAGQ = 0`. Fit the model again with `nAGQ = 20`.", fixed = TRUE)
+  expect_no_warning(text <- report(answers(20, 0.5)))
+  expect_match(text, "contrast \\textit{b} vs.\\ \\textit{a}", fixed = TRUE, all = FALSE)
+})
+
+test_that("a report uses the data of the fit", {
+  skip_if_not_installed("lmerTest")
+  skip_if_not_installed("emmeans")
+  study <- function(n) {
+    id <- rep(seq_len(n), each = 6)
+    data.frame(
+      id = factor(id), ui = rep(c("a", "b"), 3 * n), age = round(40 + 9 * stats::rnorm(n))[id],
+      time = 1 + 0.3 * stats::rnorm(n)[id] + 0.2 * stats::rnorm(6 * n)
+    )
+  }
+  set.seed(1)
+  small <- study(10)
+  large <- study(50)
+  report <- function(m) suppressMessages(reportGLMM(m, "time"))
+  fits <- list(
+    function(d) lme4::lmer(time ~ ui * age + (1 | id), data = d),
+    if (requireNamespace("glmmTMB", quietly = TRUE)) function(d) glmmTMB::glmmTMB(time ~ ui * age + (1 | id), data = d)
+  )
+  recommended <- function() suppressMessages(fit_recommended(small, "time", c("ui", "age"), cluster = "id"))$text
+  expected <- lapply(Filter(Negate(is.null), fits), function(fit) report(fit(small)))
+  expected_recommended <- recommended()
+
+  # The data frame of the model has the name of another one.
+  workspace <- list2env(list(d = large, data = large))
+  withr::with_environment(workspace, {
+    expect_identical(lapply(Filter(Negate(is.null), fits), function(fit) report(fit(small))), expected)
+    expect_identical(recommended(), expected_recommended)
+  })
+  # It changes after the fit.
+  d <- small
+  m <- lme4::lmer(time ~ ui * age + (1 | id), data = d)
+  d$age <- d$age - 40
+  d$time <- 1000 * d$time
+  expect_identical(report(m), expected[[1]])
+  d <- d[sample(60), ]
+  expect_identical(report(m), expected[[1]])
+  rm(d)
+  expect_identical(report(m), expected[[1]])
+
+  # Other packages need the values of `age` for a function of it.
+  d <- small
+  m <- lme4::lmer(time ~ ui * log(age) + (1 | id), data = d)
+  expect_no_error(report(m))
+  d$age <- d$age + 5
+  expect_error(report(m), "The data of this model changed after the fit, or they are gone. The tests of `log(age)` need them.", fixed = TRUE)
+})
+
+test_that("a factor in a model without an intercept is refused", {
+  skip_if_not_installed("lmerTest")
+  d <- lme4::sleepstudy
+  d$late <- ifelse(d$Days > 4, "yes", "no")
+  says <- "This model has no intercept, so its tests compare the levels of `late` with zero"
+  expect_error(reportGLMM(lme4::lmer(Reaction ~ 0 + late + (1 | Subject), d), "time"), says, fixed = TRUE)
+  expect_error(reportGLMM(stats::lm(Reaction ~ late - 1, d), "time"), says, fixed = TRUE)
+  expect_no_error(suppressMessages(reportGLMM(stats::lm(Reaction ~ 0 + Days, d), "time")))
+  skip_if_not_installed("ordinal")
+  m <- suppressWarnings(ordinal::clm(rating ~ 0 + temp, data = ordinal::wine))
+  expect_error(reportCLMM(m, "rating"), "has no intercept", fixed = TRUE)
+})
+
 test_that("a model with `autoscale = TRUE` is refused", {
   # lme4 2.1-0 returns an estimate for standardized days, but its standard error for days.
   skip_if_not_installed("lme4", "2.0.0")
@@ -1021,6 +1151,57 @@ test_that("the R squared and the ICC are left out without a valid residual varia
   # It ignores the zeros of a continuous outcome.
   d$n <- d$n * stats::rgamma(360, 5, 5)
   expect_false(has_r2(glmmTMB::ziGamma("log"), ziformula = ~1))
+  # Its variance of a beta-binomial model is that of all trials of a row.
+  hits <- stats::rbinom(360, 10, stats::rbeta(360, 2, 2))
+  d$n <- cbind(hits, 10 - hits)
+  expect_false(has_r2(glmmTMB::betabinomial()))
+})
+
+test_that("the R squared and the ICC cover all random effects and the variance of one answer", {
+  skip_if_not_installed("lmerTest")
+  set.seed(1)
+  d <- expand.grid(trial = 1:6, ui = c("a", "b"), id = factor(1:30))
+  d$n <- 10
+  d$hit <- stats::rbinom(360, 10, stats::plogis(stats::rnorm(30)[d$id]))
+  d$y <- stats::rnorm(30)[d$id] + 0.5 * stats::rnorm(360)
+  shares <- function(m) grep("$R^2$", suppressWarnings(suppressMessages(reportGLMM(m, "y"))), value = TRUE, fixed = TRUE)
+  percent <- function(x) apa2(x / sum(x))
+
+  # The results of 'insight' 1.8.0 depend on how the formula gives the number of trials.
+  single <- shares(lme4::glmer(hit / n ~ ui + (1 | id), d, stats::binomial(), weights = n))
+  expect_match(single, "intraclass correlation of .2", fixed = TRUE)
+  expect_identical(shares(lme4::glmer(cbind(hit, n - hit) ~ ui + (1 | id), d, stats::binomial())), single)
+  # It leaves out random effects without a fixed effect.
+  m <- lme4::lmer(y ~ ui + (0 + ui | id), d)
+  v <- lme4::VarCorr(m)
+  expect_match(shares(m), paste("intraclass correlation of", percent(c(mean(diag(v$id)), stats::sigma(m)^2))[[1]]), fixed = TRUE)
+  # Weights change the residual variance, and their unit changes its estimate.
+  text <- suppressMessages(reportGLMM(lme4::lmer(y ~ ui + (1 | id), d, weights = trial), "y"))
+  expect_no_match(text, "R^2|intraclass|SD of the residuals")
+
+  skip_if_not_installed("glmmTMB")
+  d$time <- factor(d$trial)
+  d$y <- as.vector(replicate(60, stats::arima.sim(list(ar = 0.6), 6))) + 0.7 * stats::rnorm(360)
+  m <- glmmTMB::glmmTMB(y ~ ui + ar1(0 + time | id:ui), d)
+  v <- glmmTMB::VarCorr(m)$cond[[1]][[1]]
+  expect_match(shares(m), paste("intraclass correlation of", percent(c(v, stats::sigma(m)^2))[[1]]), fixed = TRUE)
+})
+
+test_that("small units and high confidence levels keep their decimals", {
+  skip_if_not_installed("lmerTest")
+  d <- lme4::sleepstudy
+  d$y <- d$Reaction / 10000
+  text <- suppressMessages(reportGLMM(lme4::lmer(y ~ Days + (1 | Subject), d), "y", conf_level = 0.995))
+  expect_match(text, "SD Intercept (Subject) = 0.0037; SD of the residuals = 0.0031.", fixed = TRUE, all = FALSE)
+  expect_match(text, "99.5\\% CI $[", fixed = TRUE, all = FALSE)
+  # Correlations have no zero before the decimal point.
+  text <- suppressMessages(reportGLMM(lme4::lmer(Reaction ~ Days + (Days | Subject), d), "time"))
+  expect_match(text, "correlation Intercept and Days (Subject) = .07;", fixed = TRUE, all = FALSE)
+  # A variance of zero is often a small number.
+  d$group <- factor(rep(1:3, 60))
+  m <- suppressMessages(lme4::lmer(Reaction ~ Days + (1 | Subject) + (1 | group), d))
+  m@theta[[2]] <- 1e-6
+  expect_match(suppressMessages(reportGLMM(m, "time")), "SD Intercept (group) = 0.00;", fixed = TRUE, all = FALSE)
 })
 
 test_that("names of families and links are valid LaTeX", {
@@ -1073,6 +1254,47 @@ test_that("reportCLMM accepts the loglog link", {
   z <- function(text) sub(".*[$]z = (-?[0-9.]+)[$].*", "\\1", grep("vs.", text, fixed = TRUE, value = TRUE))
   expect_match(text[[1]], "(loglog link)", fixed = TRUE)
   expect_identical(paste0("-", z(text)), z(mirror))
+})
+
+test_that("reportCLMM accepts a clm() with an empty cell", {
+  skip_if_not_installed("ordinal")
+  skip_if_not_installed("emmeans")
+  d <- subset(ordinal::wine, !(temp == "warm" & contact == "yes"))
+  m <- ordinal::clm(rating ~ temp * contact, data = d)
+  expect_warning(text <- suppressMessages(reportCLMM(m, "rating")), "`tempwarm:contactyes` follows from the other columns", fixed = TRUE)
+  expect_match(text, "contrast \\textit{warm} vs.\\ \\textit{cold}", fixed = TRUE, all = FALSE)
+})
+
+test_that("the reporters refuse an unknown value of `omnibus`", {
+  skip_if_not_installed("lme4")
+  skip_if_not_installed("ordinal")
+  # The tests were missing without a message.
+  m <- lme4::lmer(Reaction ~ Days + (1 | Subject), lme4::sleepstudy)
+  expect_error(reportGLMM(m, "time", omnibus = "LRT"), "`omnibus` must be TRUE or FALSE", fixed = TRUE)
+  m <- ordinal::clm(rating ~ temp, data = ordinal::wine)
+  expect_error(reportCLMM(m, "rating", omnibus = NA), "`omnibus` must be TRUE or FALSE", fixed = TRUE)
+})
+
+test_that("the reporters accept models that were read from a file", {
+  skip_on_cran() # slow
+  skip_if_not_installed("ordinal")
+  skip_if_not_installed("glmmTMB")
+  # The methods of a package are missing in a new session.
+  models <- list(
+    reportCLMM = ordinal::clmm(rating ~ temp + (1 | judge), data = ordinal::wine, nAGQ = 20),
+    reportGLMM = suppressWarnings(glmmTMB::glmmTMB(Reaction ~ Days + (1 | Subject), lme4::sleepstudy))
+  )
+  for (reporter in names(models)) {
+    file <- withr::local_tempfile(fileext = ".rds")
+    saveRDS(models[[reporter]], file)
+    res <- run_in_fresh_r(c(
+      sprintf("m <- readRDS(%s)", deparse(normalizePath(file, "/"))),
+      sprintf("cat(suppressMessages(colleyRstats::%s(m, 'rating')))", reporter)
+    ))
+    skip_unless_subprocess(res)
+    expect_identical(res$status, 0L)
+    expect_match(res$output, "on rating was significant", fixed = TRUE)
+  }
 })
 
 test_that("reportCLMM rejects a non-ordinal model", {
@@ -1143,6 +1365,20 @@ test_that("a factor's omnibus test in a model with a covariate is taken at the c
   expect_gt(abs(tab$statistic[tab$term == "cond"] - old["cond", "F value"]), 10)
 })
 
+test_that("the report of a linear mixed model computes no Kenward-Roger matrices", {
+  # They take 20 seconds for 2000 rows.
+  skip_if_not_installed("lmerTest")
+  skip_if_not_installed("emmeans")
+  skip_if_not_installed("pbkrtest")
+  used <- FALSE
+  local_mocked_bindings(.package = "pbkrtest", vcovAdj.lmerMod = function(...) {
+    used <<- TRUE
+    stop("This matrix is not needed.")
+  })
+  suppressMessages(reportGLMM(lme4::lmer(Reaction ~ Days + (1 | Subject), lme4::sleepstudy), "time"))
+  expect_false(used)
+})
+
 test_that("an intercept-only model has an empty omnibus table, not an error", {
   skip_if_not_installed("lmerTest")
   set.seed(1)
@@ -1162,9 +1398,6 @@ test_that("joint-test chi-squares are recovered exactly, not from rounded F rati
 })
 
 # ---- reporting additions (B4, C9, D5, D6, D9) ----------------------------
-
-# APA 7 format of a bounded statistic: two decimals, no leading zero.
-apa2 <- function(x) sub("^(-?)0\\.", "\\1.", sprintf("%.2f", x))
 
 test_that("mixed-model reports include R2, ICC, random effects and N (C9)", {
   skip_if_not_installed("lmerTest")
@@ -1202,7 +1435,7 @@ test_that("random effects are reported with their names, SDs and correlations", 
     m <- ordinal::clmm(r5 ~ a + x + (1 + a + x | id), d)
     r <- attr(ordinal::VarCorr(m)$id, "correlation")
     txt <- suppressMessages(reportCLMM(m, "r5"))
-    expect_match(txt, sprintf("correlation aa2 and x (id) = %.2f", r["aa2", "x"]), fixed = TRUE, all = FALSE)
+    expect_match(txt, sprintf("correlation aa2 and x (id) = %s", apa2(r["aa2", "x"])), fixed = TRUE, all = FALSE)
   }
   skip_if_not_installed("glmmTMB")
   # version warnings of the binary package

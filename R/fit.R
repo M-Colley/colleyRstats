@@ -474,7 +474,7 @@
 # Internal: the optimizers that compete with the first one when its fit is singular or does
 # not converge. The likelihood of a glmer() can have a second maximum where a variance is
 # zero. In 1200 simulated fits, bobyqa stopped there in 4 of them with its default steps and
-# in 1 with first steps of 0.2.
+# in 1 with first steps of 0.2. The controls of glmmTMB() are for .refit().
 .retry_controls <- list(
   lmer = list(
     bobyqa = quote(lme4::lmerControl(optimizer = "bobyqa", optCtrl = list(maxfun = 2e5))),
@@ -485,6 +485,9 @@
       lme4::glmerControl(optimizer = "bobyqa", tolPwrss = 1e-10, optCtrl = list(rhobeg = 0.2))
     ),
     nlminbwrap = quote(lme4::glmerControl(optimizer = "nlminbwrap", tolPwrss = 1e-10))
+  ),
+  glmmTMB = list(
+    BFGS = quote(glmmTMB::glmmTMBControl(optimizer = stats::optim, optArgs = list(method = "BFGS")))
   )
 )
 
@@ -2635,7 +2638,7 @@
       } else {
         ""
       },
-      format(round(conf_level * 100)), "\\% CI $[",
+      .fmt_percent(conf_level), "\\% CI $[",
       values[[2L]], ", ", values[[3L]], "]$", stat, ", ", p_txt, adj, ")."
     )
   }, character(1))

@@ -2133,9 +2133,14 @@ print.colley_recommendation <- function(x, ...) {
 .mixed_fixed_effects <- function(model, exponentiate = FALSE, conf_level = 0.95,
                                  include_intercept = FALSE, ci_method = NULL) {
   ordinal <- inherits(model, c("clm", "clmm", "clm2", "clmm2"))
-  # 'insight' stops for this link. The table of the coefficients does not depend on it.
-  if (ordinal && identical(model$link, "loglog")) model$link <- "cloglog"
-  args <- list(model, effects = "fixed", exponentiate = exponentiate, ci = conf_level)
+  if (ordinal) {
+    # 'insight' stops for this link. The table of the coefficients does not depend on it.
+    if (identical(model$link, "loglog")) model$link <- "cloglog"
+    # It also stops for a coefficient that clm() did not estimate, for example of an empty cell.
+    model$beta <- model$beta[!is.na(model$beta)]
+  }
+  # The labels of 'parameters' give a warning for cbind(hit, miss) when the data are gone.
+  args <- list(model, effects = "fixed", exponentiate = exponentiate, ci = conf_level, pretty_names = FALSE)
   # For a Gamma model, parameters returns t-tests with the residual degrees of freedom.
   glmm <- inherits(model, "glmerMod")
   if (glmm) ci_method <- "normal"
@@ -2335,6 +2340,9 @@ print.colley_recommendation <- function(x, ...) {
   # A probe only: for a backticked name such as `Condition ID` model.frame()
   # warns that the variable "is not a factor" while emmeans still reads its
   # levels correctly, so that warning is noise here.
+  # The grid needs no degrees of freedom. The default of 'emmeans' for lmer() takes 20 seconds
+  # for 2000 rows.
+  if (inherits(model, "lmerMod")) args <- c(args, lmer.df = "asymptotic")
   rg <- tryCatch(suppressWarnings(suppressMessages(do.call(emmeans::ref_grid, c(list(model, cov.keep = 0), args)))), error = identity)
   if (inherits(rg, "error")) {
     mf <- .model_frame(model)
@@ -2466,6 +2474,95 @@ print.colley_recommendation <- function(x, ...) {
     return(model$model)
   }
   tryCatch(stats::model.frame(model), error = function(e) NULL)
+}
+
+
+# Internal: a copy of a model whose call has its own formula and data. 'lmerTest', 'emmeans'
+# and 'insight' evaluate the call again. Its names can belong to other objects then, for
+# example when a function fitted the model, and the data can have changed since the fit. The
+# tests were wrong without a message in these cases.
+#
+# The data of the call are used if they still give the same model frame. Otherwise the model
+# frame takes their place, and a column such as `log(rt)` is a variable. Predictors with a
+# function are an error then, because 'emmeans' needs x for the means of log(x).
+.with_data <- function(model) {
+  known <- c("lm", "glm", "negbin", "lmerMod", "lmerModLmerTest", "glmerMod", "glmmTMB", "clm", "clmm")
+  cl <- as.list(stats::getCall(model))
+  mf <- .model_frame(model)
+  if (!class(model)[[1L]] %in% known || length(cl) == 0L || is.null(mf)) {
+    return(model)
+  }
+  f <- stats::formula(model)
+  env <- if (is.null(environment(f))) globalenv() else environment(f)
+  columns <- setdiff(names(mf), c("(weights)", "(offset)"))
+  forms <- c(list(f), if (!isS4(model)) c(model$modelInfo$allForm, model$formulas))
+  calls <- setdiff(columns, unlist(lapply(forms, all.vars)))
+
+  data <- tryCatch(if (is.null(cl$data)) env else eval(cl$data, env), error = function(e) NULL)
+  if (.gives_frame(data, mf, columns, calls, cl[c("subset", "weights", "offset", "na.action")], env)) {
+    if (!is.null(cl$data)) cl$data <- as.call(list(function() data)) # short, when a package turns the call into text
+  } else {
+    fixed <- intersect(rownames(attr(.fixed_terms(model), "factors")), calls)
+    if (length(setdiff(fixed, names(mf)[[1L]])) > 0L) {
+      stop(
+        "The data of this model changed after the fit, or they are gone. The tests of ",
+        .and_list(paste0("`", setdiff(fixed, names(mf)[[1L]]), "`")), " need them. Fit the model again with the current data.",
+        call. = FALSE
+      )
+    }
+    as_column <- function(e) {
+      if (!is.call(e)) return(e)
+      key <- paste(deparse(e, width.cutoff = 500L), collapse = " ")
+      if (key %in% calls) return(as.name(key))
+      e[-1L] <- lapply(as.list(e)[-1L], as_column)
+      e
+    }
+    f[] <- as_column(f)
+    # The model has the positions of the rows that it left out because of missing values.
+    rows <- seq_len(nrow(mf) + length(attr(mf, "na.action")))
+    left_out <- rows %in% attr(mf, "na.action")
+    rows[left_out] <- NA
+    rows[!left_out] <- seq_len(nrow(mf))
+    data <- mf[rows, , drop = FALSE]
+    cl$data <- as.call(list(function() data))
+    cl[c("subset", "weights", "offset")] <- NULL
+    if (!is.null(mf[["(weights)"]])) cl$weights <- as.name("(weights)")
+    if (!is.null(mf[["(offset)"]])) cl$offset <- as.name("(offset)")
+  }
+  cl$formula <- f
+  if (inherits(model, "lmerMod")) { # for lmerTest::as_lmerModLmerTest()
+    cl$REML <- lme4::isREML(model)
+    cl$contrasts <- attr(lme4::getME(model, "X"), "contrasts")
+    cl$control <- tryCatch(eval(cl$control, env), error = function(e) NULL)
+  }
+  if (isS4(model)) model@call <- as.call(cl) else model$call <- as.call(cl)
+  model
+}
+
+
+# Internal: do the `data` still give the `columns` of a model frame? `calls` are those that are
+# not variables. scale(x) is computed with the mean and the SD at the time of the fit, which
+# the terms contain, because it would be the same for another x. `arguments` are those of the
+# model that select rows. The order of rows with names does not matter.
+.gives_frame <- function(data, mf, columns, calls, arguments, env) {
+  values <- function(x) if (is.factor(x)) as.character(x) else x
+  same <- function(old, new) {
+    if (is.factor(old) && is.factor(new) && !identical(levels(droplevels(old)), levels(droplevels(new)))) {
+      return(FALSE)
+    }
+    isTRUE(all.equal(values(old), values(new), check.attributes = FALSE))
+  }
+  tryCatch({
+    text <- function(e) paste(deparse(e, width.cutoff = 500L), collapse = " ")
+    terms <- attr(mf, "terms")
+    known <- stats::setNames(as.list(attr(terms, "predvars")), vapply(as.list(attr(terms, "variables")), text, character(1)))
+    parts <- lapply(columns, function(v) if (!v %in% calls) as.name(v) else if (is.null(known[[v]])) str2lang(v) else known[[v]])
+    formula <- stats::as.formula(call("~", Reduce(function(a, b) call("+", a, b), parts)), env)
+    arguments <- c(list(formula = formula, data = data, drop.unused.levels = TRUE), Filter(Negate(is.null), arguments))
+    new <- suppressWarnings(eval(as.call(c(list(quote(stats::model.frame)), arguments)), env))
+    if (setequal(rownames(new), rownames(mf))) new <- new[rownames(mf), , drop = FALSE]
+    nrow(new) == nrow(mf) && all(mapply(same, mf[columns], new[seq_along(columns)]))
+  }, error = function(e) FALSE)
 }
 
 .model_contrasts <- function(model) {
@@ -2688,6 +2785,7 @@ print.colley_recommendation <- function(x, ...) {
 # intervals of scale(x).
 .re_table <- function(model) {
   v <- .re_covariances(model)
+  z <- .re_designs(model)
   tab <- do.call(rbind, lapply(seq_along(v), function(i) {
     sds <- sqrt(diag(v[[i]])) * .re_scale(model)
     r <- stats::cov2cor(v[[i]])
@@ -2697,6 +2795,7 @@ print.colley_recommendation <- function(x, ...) {
       kind = rep(c("SD", "correlation"), c(length(sds), nrow(k))),
       name = c(nm, sprintf("%s and %s", nm[k[, 2L]], nm[k[, 1L]])),
       group = names(v)[[i]], value = c(sds, r[k]), low = NA_real_, high = NA_real_,
+      size = c(sds * sqrt(colMeans(z[[i]]^2)), rep(NA, nrow(k))), # in the unit of the predictions
       valid = rep(c(TRUE, length(sds) == 2L), c(length(sds), nrow(k)))
     )
   }))
@@ -2711,13 +2810,9 @@ print.colley_recommendation <- function(x, ...) {
 
 
 # Internal: model-level reporting for mixed models: Nakagawa's marginal and
-# conditional R squared (performance::r2_nakagawa), the ICC
-# (performance::icc), random-effect SDs and correlations, and the number of
+# conditional R squared, the ICC, random-effect SDs and correlations, and the number of
 # observations and clusters. Each part is dropped silently when the package
-# cannot compute it for the model class. For count models insight refits the model
-# without predictors. When that fails, e.g. because the name of the cluster needs
-# backticks, it returns a residual variance of zero, so that both R squared and the
-# ICC are 1.
+# cannot compute it for the model class.
 .mixed_summary_sentences <- function(model, info) {
   if (!isTRUE(info$has_random)) {
     return(character(0))
@@ -2734,58 +2829,86 @@ print.colley_recommendation <- function(x, ...) {
     }
     out <- c(out, paste0("The model was based on ", .fmt_df(nobs), " observations", grp, "."))
   }
-  # performance warns and returns NA for singular fits; those parts are dropped.
+  # insight warns and returns no variance for singular fits; those parts are dropped.
   quiet <- function(expr) {
     out <- NULL
     utils::capture.output(utils::capture.output(
-      out <- tryCatch(suppressWarnings(suppressMessages(as.data.frame(expr))), error = function(e) NULL),
+      out <- tryCatch(suppressWarnings(suppressMessages(expr)), error = function(e) NULL),
       type = "message"
     ))
     out
   }
-  # R squared has no meaning when a coefficient is infinite.
-  separation <- .separation(model, info)
-  r2 <- if (is.null(separation) || !is.null(attr(separation, "why"))) quiet(performance::r2_nakagawa(model))
-  icc <- quiet(performance::icc(model))
-  if (!.has_valid_r2(model, info)) {
-    if (!is.null(r2) || !is.null(icc)) {
-      message("R squared and the ICC are not reported: 'insight' has no valid residual variance for this model (", info$family_desc, ").")
+  v <- quiet(.variances(model, info))
+  reason <- if (!is.null(v) && !.has_one_dispersion(model)) {
+    "the residual variance is not the same for all observations."
+  } else if (!is.null(v) && identical(info$family, "betabinomial")) {
+    "the residual variance of 'insight' is that of all trials of a row."
+  } else if (!is.null(v) && !.has_valid_r2(model, info)) {
+    paste0("'insight' has no valid residual variance for this model (", info$family_desc, ").")
+  } else if (isTRUE(v$residual < 1e-8 * v$random)) {
+    "'insight' could not compute the residual variance."
+  }
+  if (!is.null(reason)) {
+    message("R squared and the ICC are not reported: ", reason)
+  } else if (!is.null(v)) {
+    # R squared has no meaning when a coefficient is infinite.
+    separation <- .separation(model, info)
+    r2 <- if (is.null(separation) || !is.null(attr(separation, "why"))) {
+      share <- .fmt_bounded(c(v$fixed, v$fixed + v$random) / (v$fixed + v$random + v$residual))
+      paste0("marginal $R^2$ = ", share[[1L]], " and conditional $R^2$ = ", share[[2L]], " (Nakagawa's method)")
     }
-    r2 <- NULL
-    icc <- NULL
-  }
-  if (!is.null(r2$R2_conditional) && isTRUE(r2$R2_conditional[[1]] > 1 - 1e-8)) {
-    message("R squared and the ICC are not reported: 'insight' could not compute the residual variance.")
-    r2 <- NULL
-    icc <- NULL
-  }
-  fit_txt <- character(0)
-  if (!is.null(r2) && all(c("R2_marginal", "R2_conditional") %in% names(r2)) &&
-      !anyNA(c(r2$R2_marginal[[1]], r2$R2_conditional[[1]]))) {
-    fit_txt <- c(fit_txt, paste0(
-      "marginal $R^2$ = ", .fmt_bounded(r2$R2_marginal[[1]]),
-      " and conditional $R^2$ = ", .fmt_bounded(r2$R2_conditional[[1]]),
-      " (Nakagawa's method)"
-    ))
-  }
-  if (!is.null(icc) && "ICC_adjusted" %in% names(icc) && !is.na(icc$ICC_adjusted[[1]])) {
-    fit_txt <- c(fit_txt, paste0("an adjusted intraclass correlation of ", .fmt_bounded(icc$ICC_adjusted[[1]])))
-  }
-  if (length(fit_txt)) {
-    out <- c(out, paste0("The model had ", paste(fit_txt, collapse = " and "), "."))
+    icc <- paste0("an adjusted intraclass correlation of ", .fmt_bounded(v$random / (v$random + v$residual)))
+    out <- c(out, paste0("The model had ", paste(c(r2, icc), collapse = " and "), "."))
   }
   re <- quiet(.re_table(model))
   if (!is.null(re)) {
+    # The decimals of a standard deviation follow its interval, or the value without one. A
+    # variance of zero is often a small number.
+    residual <- if (identical(info$family, "gaussian")) stats::sigma(model) else 1
+    width <- ifelse(is.na(re$high - re$low), re$value, re$high - re$low)
+    digits <- ifelse(re$kind == "SD" & re$size > 1e-3 * residual, vapply(width, .decimals, numeric(1)), 2)
+    number <- function(x) ifelse(re$kind == "SD", .fmt_num(x, digits), .fmt_bounded(x))
     one <- paste0(
-      re$kind, " ", plain(re$name), " (", plain(re$group), ") = ", .fmt_num(re$value),
-      ifelse(is.na(re$low + re$high), "", paste0(", 95\\% CI $[", .fmt_num(re$low), ", ", .fmt_num(re$high), "]$"))
+      re$kind, " ", plain(re$name), " (", plain(re$group), ") = ", number(re$value),
+      ifelse(is.na(re$low + re$high), "", paste0(", 95\\% CI $[", number(re$low), ", ", number(re$high), "]$"))
     )
     if (identical(info$family, "gaussian") && .has_one_dispersion(model)) {
-      one <- c(one, paste0("SD of the residuals = ", .fmt_num(stats::sigma(model))))
+      one <- c(one, paste0("SD of the residuals = ", .fmt_num(residual, .decimals(residual))))
     }
     out <- c(out, paste0("The random effects had ", paste(one, collapse = "; "), "."))
   }
   out
+}
+
+
+# Internal: the variances of the fixed effects, the random effects and the residuals on the
+# scale of the linear predictor, for R squared and the ICC (Nakagawa et al., 2017). The first
+# and the last one come from 'insight'. Its variance of the random effects is not used, because
+# 'insight' 1.8.0 needs a fixed effect of the same name for each random one. It returned .16
+# instead of .47 for (0 + a | id), and 0 for the structures of 'glmmTMB' such as ar1(). The
+# value here is the mean of z' V z over the observations (Johnson, 2014), as in pull request
+# 1461 of 'insight'. Random effects with one level per observation are part of the residual
+# variance.
+#
+# For successes and failures in two columns, 'insight' divides the residual variance by the
+# number of trials. Here it is always that of one trial, as for the same model of single trials.
+#
+# For count models 'insight' fits a model without predictors. When that fails, e.g. because
+# the name of the cluster needs backticks, the residual variance is zero.
+.variances <- function(model, info) {
+  v <- insight::get_variance(model)
+  # A part is missing for a singular fit and for a fixed effect without a coefficient.
+  if (is.null(v$var.fixed) || is.null(v$var.random) || is.null(v$var.residual)) {
+    return(NULL)
+  }
+  covariances <- .re_covariances(model)
+  random <- unlist(Map(function(z, s) mean(rowSums((z %*% s) * z)), .re_designs(model), covariances))
+  several <- .re_group_sizes(model)[names(covariances)] < stats::nobs(model)
+  trial <- if (identical(info$family, "binomial")) list(logit = pi^2 / 3, probit = 1, cloglog = pi^2 / 6)[[info$link]]
+  list(
+    fixed = v$var.fixed, random = sum(random[several]) * .re_scale(model)^2,
+    residual = if (is.null(trial)) v$var.residual else trial + sum(random[!several])
+  )
 }
 
 
@@ -2795,13 +2918,11 @@ print.colley_recommendation <- function(x, ...) {
 # the families and links below. It was wrong, and could depend on the unit of the outcome, for
 # nbinom1, nbinom12, truncated_genpois, ordbeta and t, for a negative binomial model with a
 # square-root link, and for an identity or inverse link of other families. With a part for
-# additional zeros, it was within 3% for counts and wrong for Gamma and lognormal. 'insight'
-# also ignores a formula for the dispersion.
+# additional zeros, it was within 3% for counts and wrong for Gamma and lognormal.
 .has_valid_r2 <- function(model, info) {
   zeros <- .has_zero_part(model)
-  if (!.has_one_dispersion(model)) return(FALSE)
   if (!zeros && isTRUE(info$gaussian)) return(TRUE)
-  if (!zeros && info$link %in% c("logit", "probit", "cloglog")) return(!identical(info$family, "ordbeta"))
+  if (!zeros && info$link %in% c("logit", "probit", "cloglog")) return(info$family != "ordbeta")
   counts <- "poisson|negative binomial( .NB2.)?|genpois|truncated_(poisson|nbinom[12])"
   families <- switch(as.character(info$link),
     log = if (zeros) counts else paste0(counts, "|compois|Gamma|lognormal|tweedie"),
@@ -2812,8 +2933,12 @@ print.colley_recommendation <- function(x, ...) {
 
 
 # Internal: do all observations have the same dispersion, for example the same residual
-# variance? A formula of glmmTMB() can change it.
+# variance? A formula of glmmTMB() and weights of lme4 change it. The unit of the weights
+# changes sigma(), too.
 .has_one_dispersion <- function(model) {
+  if (inherits(model, "merMod")) {
+    return(model@devcomp$dims[["useSc"]] == 0L || all(stats::weights(model) == 1))
+  }
   !inherits(model, "glmmTMB") || deparse(model$modelInfo$allForm$dispformula)[[1L]] %in% c("~1", "~0")
 }
 
@@ -2821,6 +2946,47 @@ print.colley_recommendation <- function(x, ...) {
 # Internal: does a model of glmmTMB() have a part for additional zeros?
 .has_zero_part <- function(model) {
   inherits(model, "glmmTMB") && !identical(deparse(model$modelInfo$allForm$ziformula), "~0")
+}
+
+
+# Internal: another value, such as "LRT", would leave out the tests without a word.
+.check_omnibus <- function(omnibus) {
+  if (!isTRUE(omnibus) && !isFALSE(omnibus)) {
+    stop(
+      "`omnibus` must be TRUE or FALSE. `fit_recommended(omnibus_test = \"LRT\")` has likelihood-ratio tests.",
+      call. = FALSE
+    )
+  }
+}
+
+
+# Internal: load the package of the model. Its methods are missing when the model was read from
+# a file in a new session.
+.load_methods <- function(model) {
+  package <- c(
+    lmerMod = "lme4", lmerModLmerTest = "lmerTest", glmerMod = "lme4", glmmTMB = "glmmTMB",
+    clm = "ordinal", clmm = "ordinal", clm2 = "ordinal", clmm2 = "ordinal"
+  )[class(model)[[1L]]]
+  if (!is.na(package) && !requireNamespace(package, quietly = TRUE)) {
+    stop("Package '", package, "' is required to report this model. Please install it.", call. = FALSE)
+  }
+}
+
+
+# Internal: stop for a factor in a model without an intercept. One coefficient per level is the
+# mean of this level then, and the test of the factor compares all means with zero.
+.check_intercept <- function(model) {
+  terms <- .fixed_terms(model)
+  mf <- .model_frame(model)
+  used <- gsub("^`|`$", "", rownames(attr(terms, "factors"))[rowSums(as.matrix(attr(terms, "factors"))) > 0])
+  factors <- Filter(function(v) is.factor(mf[[v]]) || is.character(mf[[v]]) || is.logical(mf[[v]]), used)
+  if (attr(terms, "intercept") == 0L && length(factors) > 0L) {
+    stop(
+      "This model has no intercept, so its tests compare the levels of ", .and_list(paste0("`", factors, "`")), " with zero and not ",
+      "with each other. Remove `0 +` or `- 1` from the formula, and fit the model again.",
+      call. = FALSE
+    )
+  }
 }
 
 
@@ -2834,6 +3000,7 @@ print.colley_recommendation <- function(x, ...) {
   if (!requireNamespace("parameters", quietly = TRUE)) {
     stop("Package 'parameters' is required to report a mixed model. Please install it.", call. = FALSE)
   }
+  model <- .with_data(model)
   ci_method <- .coef_ci_method(model, info)
   eff <- .mixed_fixed_effects(
     model,
@@ -2897,7 +3064,7 @@ print.colley_recommendation <- function(x, ...) {
     return(invisible(intro))
   }
 
-  ci_pct <- format(round(conf_level * 100))
+  ci_pct <- .fmt_percent(conf_level)
   sentences <- .omnibus_sentences(omni, dv_tex, alpha)
   coding <- lapply(eff$Parameter, .var_coding, mf = .model_frame(model), contrasts = list())
   if (!isTRUE(coefficients)) {
@@ -2983,24 +3150,33 @@ print.colley_recommendation <- function(x, ...) {
 #' b1)", "the slope of age (at cond = A)". Wald tests are not valid when a condition
 #' of a model for a binary, count or ordinal outcome has only the lowest or only the
 #' highest value. All tests are then likelihood-ratio tests, and the text says why;
-#' see "Conditions in which all values are equal" in [fit_recommended()].
+#' see "Conditions in which all values are equal" in [fit_recommended()]. The reports stop
+#' for a model with a factor and without an intercept, such as \code{y ~ 0 + a}. Its tests
+#' compare each level with zero.
+#'
+#' \strong{Data of the model.} Other packages read the data of a model again from the object
+#' that its call names. The reports use the data of the fit when this object has changed, is
+#' gone, or belongs to another analysis. They stop when a test needs the values of a predictor
+#' in a function, such as \code{log(age)}, and these values are gone.
 #'
 #' \strong{Quadrature.} Fit a \code{glmer()} with one random intercept and few
 #' observations per participant with \code{nAGQ = 20}. The default of \pkg{lme4}, the
 #' Laplace approximation of the likelihood, is far off for few binary observations.
 #' Likelihood-ratio tests use quadrature for such a model in any case. A warning says when
 #' the Wald tests of a model without quadrature are not valid, because participants differ
-#' too much.
+#' too much. With \code{nAGQ = 0}, the estimates of \code{glmer()} are not those with the highest
+#' likelihood. The reports stop when they differ from the right ones as described in the next
+#' paragraph.
 #'
 #' \strong{Numeric predictors.} Standardize them with \code{scale()} before you fit a
 #' generalized mixed model. \code{glmer()}, \code{glmmTMB()} and \code{ordinal::clmm()} have
 #' numerical errors when a predictor has very large values, very small values, or a mean far
-#' from zero. Examples are times in milliseconds and a year. In 600 simulated data sets without
+#' from zero. Examples are times in milliseconds and a year. In 1000 simulated data sets without
 #' an effect (20 participants, the years 2016 to 2025), 74% of the Wald tests of \code{year} in
-#' a logistic \code{glmer()} were significant, and 3% of those of \code{scale(year)}. The
+#' a logistic \code{glmer()} were significant, and 4% of those of \code{scale(year)}. The
 #' reports check such models with a second calculation. They stop when an estimate is wrong by
 #' a quarter of its standard error, or a standard error by 25%. A warning says when no check is
-#' possible, for example for a random slope of a year. The reports also stop for models with
+#' possible. The reports also stop for models with
 #' \code{autoscale = TRUE}, because \pkg{lme4} 2.1-0 does not convert all results into the
 #' units of the data.
 #'
@@ -3012,9 +3188,16 @@ print.colley_recommendation <- function(x, ...) {
 #' participants were significant. \code{reportGLMM()} stops for such models. Use seconds, or
 #' \code{lme4::lmer()}.
 #'
-#' \strong{Random slopes.} When the variance of a random slope is almost zero, or a correlation
-#' almost 1, the standard errors of \code{glmer()} and \code{glmmTMB()} can be wrong, and
-#' \code{glmer()} can stop at a local maximum of the likelihood. \code{reportGLMM()} stops for
+#' \strong{Random slopes.} Standardize the predictor of a random slope in a linear mixed model,
+#' too. In \code{(year | id)}, the intercept describes the year 0. Its variance is huge, and its
+#' correlation with the slope is almost -1. \code{lme4::lmer()} and \code{glmmTMB()} with
+#' \code{REML = TRUE} often stop before the maximum of the likelihood then. In 1000 simulated
+#' data sets without an effect on average, 17% of the tests of \code{year} were significant with
+#' \code{lmer()}, and 5% of those of \code{scale(year)}. The reports fit the same model with
+#' standardized predictors. They stop when its log-likelihood is more than 0.1 higher, or when
+#' its results differ as described above. When the variance of a random slope is almost zero, or
+#' a correlation almost 1, the standard errors of \code{glmer()} and \code{glmmTMB()} can be wrong,
+#' and \code{glmer()} can stop at a local maximum of the likelihood. \code{reportGLMM()} stops for
 #' such a model when its results are wrong. Simplify the random effects then, as
 #' [fit_recommended()] does.
 #'
@@ -3023,16 +3206,22 @@ print.colley_recommendation <- function(x, ...) {
 #' small. The reasons are an identity link and times in milliseconds, a numeric predictor as
 #' described above, a random effect without variance, 10,000 or more observations, and the
 #' settings \code{nAGQ = 0} and \code{calc.derivs = FALSE}. In simulated times in
-#' milliseconds without an effect and with an identity link, 24% of the Wald tests of Gamma
-#' models and 37% of those of inverse Gaussian models were significant. \code{reportGLMM()}
-#' uses the standard errors for known variances of the random effects then (4% and 8%), and a
+#' milliseconds without an effect and with an identity link, 12% of the Wald tests of Gamma
+#' models and 32% of those of inverse Gaussian models were significant. \code{reportGLMM()}
+#' uses the standard errors for known variances of the random effects then (3% and 5%), and a
 #' warning and the text say so.
 #'
-#' \strong{R squared and ICC.} They are left out with a message when \pkg{insight} 1.8.0 has no
-#' valid residual variance for the family and link of the model. Examples are an identity or
-#' inverse link of a Gamma model, the inverse Gaussian family, \code{nbinom1()}, a formula
-#' for the dispersion, and the zeros in a model of a continuous outcome. They would depend on
-#' the unit of the outcome or differ much from the variance of simulated values.
+#' \strong{R squared and ICC.} The variances of the fixed effects and of the residuals come from
+#' \pkg{insight} (Nakagawa et al., 2017). The variance of the random effects is its mean over the
+#' observations (Johnson, 2014), also for random slopes and autocorrelated trials. The residual
+#' variance of a model of proportions is that of one trial, so the same model of single trials has
+#' the same values. R squared and the ICC are left out with a message for beta-binomial models, and
+#' when the residual variance differs between observations, as with \code{weights} in
+#' \code{lmer()} or a formula for the dispersion. They are also left out when \pkg{insight} 1.8.0
+#' has no valid residual variance for the family and link of the model. Examples are an identity
+#' or inverse link of a Gamma model, the inverse Gaussian family, \code{nbinom1()}, and the zeros
+#' in a model of a continuous outcome. The values would depend on the unit of the outcome or
+#' differ much from the variance of simulated values.
 #'
 #' \strong{Settings of \code{glmer()}.} With the defaults of \pkg{lme4}, the fit can stop
 #' below the maximum of the likelihood, and the standard errors can be far too small, both
@@ -3083,6 +3272,14 @@ print.colley_recommendation <- function(x, ...) {
 #'
 #' @return Invisibly returns the reported sentence(s) as a character vector; the
 #'   text is also emitted via \code{message()}.
+#' @references Johnson, P. C. D. (2014). Extension of Nakagawa & Schielzeth's R2GLMM to
+#'   random slopes models. \emph{Methods in Ecology and Evolution}, 5(9), 944--946.
+#'   \doi{10.1111/2041-210X.12225}
+#'
+#'   Nakagawa, S., Johnson, P. C. D., & Schielzeth, H. (2017). The coefficient of
+#'   determination R2 and intra-class correlation coefficient from generalized linear
+#'   mixed-effects models revisited and expanded. \emph{Journal of the Royal Society
+#'   Interface}, 14(134), 20170213. \doi{10.1098/rsif.2017.0213}
 #' @export
 #'
 #' @examples
@@ -3100,6 +3297,7 @@ reportGLMM <- function(model, dv = "Testdependentvariable", exponentiate = "auto
   not_empty(model)
   not_empty(dv)
   .check_alpha(alpha)
+  .check_omnibus(omnibus)
 
   if (inherits(model, "aovlist")) {
     stop(
@@ -3114,8 +3312,10 @@ reportGLMM <- function(model, dv = "Testdependentvariable", exponentiate = "auto
     warning("`reportGLMM()` does not know the class \"", class(model)[[1]], "\". Check the description of the model and all tests.", call. = FALSE)
   }
 
+  .load_methods(model)
   info <- .mixed_model_info(model)
   exp <- if (identical(exponentiate, "auto")) info$exponentiate else isTRUE(exponentiate)
+  .check_intercept(model)
   .check_autoscale(model)
   .check_estimates(model, info)
   corrected <- .corrected_glmer(model)
@@ -3180,8 +3380,9 @@ reportGLMM <- function(model, dv = "Testdependentvariable", exponentiate = "auto
 #'   by more than 25%. When the SD of the random intercepts is above 5, these standard
 #'   errors are not reliable either, and all tests are likelihood-ratio tests.
 #'
-#'   Standardize numeric predictors with \code{scale()}, see "Numeric predictors" in
-#'   [reportGLMM()].
+#'   Standardize numeric predictors with \code{scale()}. The sections "Numeric predictors",
+#'   "Random slopes", "Data of the model" and "R squared and ICC" of [reportGLMM()] also
+#'   apply here.
 #'
 #' @return Invisibly returns the reported sentence(s) as a character vector; the
 #'   text is also emitted via \code{message()}.
@@ -3202,6 +3403,7 @@ reportCLMM <- function(model, dv = "Testdependentvariable", exponentiate = "auto
   not_empty(model)
   not_empty(dv)
   .check_alpha(alpha)
+  .check_omnibus(omnibus)
   if (!inherits(model, c("clmm", "clm", "clmm2"))) {
     stop(
       "reportCLMM() expects an ordinal::clmm or ordinal::clm model; ",
@@ -3211,8 +3413,10 @@ reportCLMM <- function(model, dv = "Testdependentvariable", exponentiate = "auto
     )
   }
 
+  .load_methods(model)
   info <- .mixed_model_info(model)
   exp <- if (identical(exponentiate, "auto")) info$exponentiate else isTRUE(exponentiate)
+  .check_intercept(model)
   if (inherits(model, "clmm")) model <- .without_flat_directions(model)
   .check_estimates(model, info)
   if (inherits(model, "clmm")) .warn_extreme_sd(model)

@@ -1,10 +1,11 @@
-# False positives of mixed models whose units or settings 'lme4' and 'glmmTMB' cannot handle.
+# False positives of mixed models that 'lme4', 'glmmTMB' and 'ordinal' cannot handle.
 #
-# The help page of reportGLMM() and NEWS.md name such error rates. This script repeats the
-# simulations. No predictor has an effect, so about 5% of the tests should be significant.
+# The help pages of reportGLMM() and reportCLMM() and NEWS.md name such error rates. This
+# script repeats the simulations. No predictor has an effect, so about 5% of the tests should be significant.
 # Each model is fitted to the raw values (`raw`) and with the advice of the help page
 # (`advice`). `report` has the tests of reportGLMM() for the raw model. It stops for models
-# with wrong results, and it corrects the standard errors of Gamma and inverse Gaussian models.
+# with wrong results and for all models of clmm2(), and it corrects the standard errors of
+# Gamma and inverse Gaussian models.
 #
 #   Rscript data-raw/model_errors.R [data sets per design] [workers] [designs ...]
 #
@@ -40,6 +41,13 @@ groups <- function() {
 positive <- function(draw) {
   d <- expand.grid(trial = 1:4, ui = c("a", "b"), id = factor(1:24))
   d$ms <- draw(pmax(700 * (1 + 0.2 * rnorm(24)[d$id] + 0.1 * rnorm(48)[interaction(d$id, d$ui)]), 50))
+  d
+}
+# One rating of 40 participants in three conditions. The ratings vary more in c.
+ratings <- function() {
+  d <- expand.grid(ui = factor(c("a", "b", "c")), id = factor(1:40))
+  latent <- rnorm(40)[d$id] + rlogis(120) * c(1, 1, 2.5)[d$ui]
+  d$y <- cut(latent, c(-Inf, -2, -0.7, 0.7, 2, Inf), ordered_result = TRUE)
   d
 }
 inverse_gaussian <- function(mu, shape = 4) { # Michael, Schucany and Haas (1976)
@@ -78,12 +86,17 @@ designs <- list(
   inverse_gaussian_identity = list(
     function() positive(inverse_gaussian),
     quote(lme4::glmer(ms ~ ui + (1 | id) + (1 | id:ui), d, inverse.gaussian("identity"))), NULL
+  ),
+  clmm2_scale = list(
+    ratings,
+    quote(withr::with_package("ordinal", clmm2(y ~ ui, scale = ~ui, random = id, data = d, Hess = TRUE))), NULL
   )
 )
 
 # The p-value of the second coefficient, with Satterthwaite's degrees of freedom for lmer()
 p_value <- function(m) {
   if (inherits(m, "lmerMod")) return(coef(summary(lmerTest::as_lmerModLmerTest(m)))[2, 5])
+  if (inherits(m, "clmm2")) return(coef(summary(m))["uib", 4])
   b <- if (isS4(m)) lme4::fixef(m) else glmmTMB::fixef(m)$cond
   V <- if (isS4(m)) vcov(m) else vcov(m)$cond
   2 * pnorm(-abs(b[[2]] / sqrt(V[2, 2])))
@@ -107,8 +120,8 @@ chosen <- if (length(arguments) > 2) arguments[-(1:2)] else names(designs)
 stopifnot("Unknown design" = chosen %in% names(designs))
 cluster <- parallel::makePSOCKcluster(workers)
 invisible(parallel::clusterCall(cluster, function(paths) .libPaths(paths), .libPaths()))
-parallel::clusterExport(cluster, c("trials", "slopes", "groups", "positive", "inverse_gaussian", "p_value"))
-versions <- c("colleyRstats", "lme4", "glmmTMB")
+parallel::clusterExport(cluster, c("trials", "slopes", "groups", "positive", "ratings", "inverse_gaussian", "p_value"))
+versions <- c("colleyRstats", "lme4", "glmmTMB", "ordinal")
 cat(paste(versions, vapply(versions, function(v) format(utils::packageVersion(v)), "")), sep = ", ")
 cat("\nShares of p < .05 with a 95% confidence interval\n")
 for (name in chosen) {

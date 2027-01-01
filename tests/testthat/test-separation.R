@@ -312,16 +312,6 @@ test_that("infinite coefficients are not tested without a likelihood", {
   expect_match(s[1], "Such coefficients are not tested.", fixed = TRUE)
   expect_match(s[2], "$IRR = 1.29$, 95\\% CI $[", fixed = TRUE)
   expect_match(s[3], "on y could not be assessed ($IRR = 0$, $p$ = NA).", fixed = TRUE)
-
-  skip_if_not_installed("ordinal")
-  d$rating <- factor(ifelse(d$g == "c", 5, 1 + d$x %% 5), ordered = TRUE)
-  d$id <- factor(rep(1:15, 3))
-  # The functions of 'ordinal' find each other only when the package is attached.
-  suppressPackageStartupMessages(withr::local_package("ordinal"))
-  m <- quiet(ordinal::clmm2(rating ~ g, random = id, data = d, Hess = TRUE))
-  s <- quiet(reportCLMM(m, dv = "rating"))
-  expect_match(s[2], "The contrast \\textit{b} vs.\\ \\textit{a} of \\textit{g} on rating was not significant ($OR = ", fixed = TRUE)
-  expect_match(s[3], "on rating could not be assessed ($OR = \\infty$, $p$ = NA).", fixed = TRUE)
 })
 
 

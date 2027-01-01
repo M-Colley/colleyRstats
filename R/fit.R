@@ -1162,9 +1162,12 @@
       "(`ordinal::nominal_test()` for non-proportional odds and `ordinal::scale_test()` for scale effects).",
       describe(tests$nominal, "non-proportional odds"), describe(tests$scale, "scale effects"),
       if (length(args) > 0L) paste0(
-        " The proportional-odds model may misdescribe these data. Consider a model that allows for these effects (`",
-        if (is.null(cluster)) "ordinal::clm()" else "ordinal::clmm2()", "` with ", .and_list(args), ")",
-        if (!is.null(cluster)) " or a rank-based analysis (nparLD)", "."
+        " The proportional-odds model may misdescribe these data. Consider ",
+        if (is.null(cluster)) {
+          paste0("a model that allows for these effects (`ordinal::clm()` with ", .and_list(args), ").")
+        } else {
+          "a rank-based analysis (nparLD)." # ordinal::clmm2() is not reliable, see .refuse_clmm2()
+        }
       )
     ),
     violated = if (any(p < alpha, na.rm = TRUE)) TRUE else if (anyNA(p)) NA else FALSE,

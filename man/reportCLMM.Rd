@@ -79,7 +79,15 @@ Only the location coefficients are reported: the thresholds
 (cut-points, including the \code{threshold.1}/\code{spacing} parameters of
 equidistant thresholds), scale effects and nominal effects are not
 predictor effects on the location, so unlike \code{\link[=reportGLMM]{reportGLMM()}} this reporter
-has no \code{include_intercept} argument.
+has no \code{include_intercept} argument. The text names the scale and nominal effects.
+With scale effects, the odds ratio of a condition differs between the ratings, so the
+coefficients are then on the logit scale.
+
+Models of \code{ordinal::clmm2()}, the older version of \code{clmm()}, are refused, because
+their standard errors can be far too small. In simulated ratings of 40 participants in
+three conditions, with scale effects but no other effect, 62\% of the tests were
+significant. \pkg{ordinal} gave a warning for 98\% of the wrong models. Fit the same model
+with \code{clmm()}.
 
 Fit a \code{clmm()} with one random intercept with \code{nAGQ = 20}. Without
 quadrature, \pkg{ordinal} can return standard errors that are far too small,

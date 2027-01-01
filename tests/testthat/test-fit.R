@@ -1806,7 +1806,7 @@ test_that("CLMM fits check the proportional-odds assumption (C12)", {
   names(v)[2] <- "my cond"
   po2 <- colleyRstats:::.po_check(v, "rating", "my cond", TRUE, cluster = "id")
   expect_equal(po2$scale, po$scale, ignore_attr = TRUE)
-  expect_match(po2$note, "`ordinal::clmm2\\(\\)` with .*`scale = ~ `my cond``\\) or a rank-based analysis \\(nparLD\\)")
+  expect_match(po2$note, "scale effects for `my cond` .*Consider a rank-based analysis \\(nparLD\\)[.]$")
 })
 
 test_that("the text says which tests of proportional odds could not be computed", {

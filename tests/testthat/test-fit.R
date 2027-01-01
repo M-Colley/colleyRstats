@@ -1261,7 +1261,6 @@ test_that("a multinomial mixed model that is not estimable has no tests", {
 test_that("the predictors of a nominal outcome are tested", {
   skip_on_cran() # slow
   skip_if_not_installed("nnet")
-  skip_if_not_installed("car")
   set.seed(3)
   d <- expand.grid(rep = 1:3, "my g" = c("a", "b", "c"), id = factor(1:20))
   d$age <- round(stats::runif(20, 20, 60))[d$id]
@@ -1284,6 +1283,7 @@ test_that("the predictors of a nominal outcome are tested", {
   expect_identical(fit$anova$term, c("my g", "age", "my g:age"))
   expect_equal(fit$anova$statistic, lr, tolerance = 1e-3)
   expect_equal(fit$anova$p, stats::pchisq(lr, c(4, 2, 4), lower.tail = FALSE), tolerance = 1e-3)
+  expect_null(fit$separation)
   expect_match(fit$text[1], "Model terms were tested with Type III likelihood-ratio $\\chi^2$ tests.", fixed = TRUE)
   expect_match(fit$text[2], "^The main effect of \\\\textit\\{my g\\} on pick was (not )?significant \\(\\$\\\\chi\\^2\\(4\\)")
 

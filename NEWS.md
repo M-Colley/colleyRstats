@@ -153,7 +153,8 @@ corrections under "Wrong or missing results" apply to every setting.
   Wald chi-square tests of mixed models are liberal with few clusters.
 - The texts say when a binary outcome with likelihood-ratio tests has fewer than 10
   successes or fewer than 10 failures, because these tests can find effects too often then.
-  They also say when a category of a clustered nominal outcome has fewer than 15 answers.
+  They also say when a category of a nominal outcome has few answers: fewer than 15 with a
+  cluster, and fewer than five per coefficient without one.
 - `fit_recommended()` checks the proportional-odds assumption of cumulative link
   models with `ordinal::nominal_test()` and `ordinal::scale_test()` on the
   fixed-effects model. The result is in `$methods` and `$proportional_odds`. The text
@@ -327,6 +328,11 @@ corrections under "Wrong or missing results" apply to every setting.
   the fitted model without any test or sentence. Independent observations get
   likelihood-ratio tests, a single condition that varies within participants gets a
   permutation test, and mixed models get Wald tests.
+- The likelihood-ratio tests of a multinomial regression do not come from `car::Anova()`.
+  'car' 3.1-5 stops the models without a term after 100 iterations. In simulated data with a
+  numeric predictor, 2% to 8% of these models needed more, and the p-values were wrong by up
+  to .07. 'car' also counts effects on a category that never occurs in a condition. They are
+  not defined there and have no degree of freedom now.
 - The mixed model for a nominal outcome is fitted with 'glmmTMB' instead of 'mclogit'.
   'mclogit' 0.9.15 did not reach the optimum for three or more categories and warned
   about "false convergence" for every model. With its numeric gradient, it reported

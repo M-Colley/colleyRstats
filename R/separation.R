@@ -64,6 +64,14 @@
 }
 
 
+# Internal: the conditions `cells` as a part of a sentence. With more than five of them, the
+# first four are named.
+.name_cells <- function(cells, nominal) {
+  if (length(cells) > 5L) cells <- c(cells[1:4], paste(length(cells) - 4L, "other combinations"))
+  paste(cells, collapse = if (nominal) ", and none with " else ", and also with ")
+}
+
+
 # Internal: why the tests of a model are likelihood-ratio tests, for $methods and the
 # reports. `cells` is the value of .separation().
 .separation_text <- function(cells, outcome, nominal = FALSE) {
@@ -73,12 +81,12 @@
   paste0(
     if (length(cells) > 0L && nominal) {
       paste0(
-        "There is no observation with ", paste(cells, collapse = ", and none with "),
+        "There is no observation with ", .name_cells(cells, nominal),
         ", so a coefficient of the model is infinite (separation). "
       )
     } else if (length(cells) > 0L) {
       paste0(
-        "With ", paste(cells, collapse = ", and also with "), ", `", outcome,
+        "With ", .name_cells(cells, nominal), ", `", outcome,
         "` has only one value, so a coefficient of the model is infinite (separation). "
       )
     } else {
@@ -100,6 +108,9 @@
 # categories), 11% to 15% of the tests of the factor with three levels and of the interaction
 # were significant with 3 to 14 answers in the rarest category, and 7% to 9% with more. When
 # this category never occurred with one level of the factor, it was 29% (115 data sets).
+# For independent observations, the limit is five answers per coefficient of a category. In
+# simulated data without an effect (60 to 144 observations, two or three predictors), 10% of
+# the tests were significant with fewer answers and 7% with more.
 .few_events_text <- function(model, outcome, categories = NULL) {
   often <- function(n, limit) {
     paste0(
@@ -108,8 +119,9 @@
     )
   }
   if (!is.null(categories)) {
+    limit <- if (inherits(model, "multinom")) 5 * ncol(stats::coef(model)) else 15
     n <- sort(table(droplevels(categories)))[1L]
-    return(if (n < 15) paste0("The value `", names(n), "` of `", outcome, "`", often(n[[1L]], 15)))
+    return(if (n < limit) paste0("The value `", names(n), "` of `", outcome, "`", often(n[[1L]], limit)))
   }
   if (!grepl("^(quasi|beta)?binomial", .mixed_model_info(model)$family)) {
     return(NULL)
@@ -668,17 +680,98 @@
     } else if (rank(rbind(constant, L)) == rank(constant)) {
       0 # It compares only conditions with the same single value.
     } else {
-      .result_warning(
-        "All values are equal with ", paste(names(cells), collapse = ", and also with "), ", so the effects of ",
-        "other variables are not defined there. An average or comparison that includes them has no test. Leave ",
-        "out the interaction (`interaction = FALSE`) or these conditions."
-      )
+      .result_warning(.undefined_text(names(cells), .is_nominal_mixed(model)))
       NA_real_
     }
     if (df == 0L) df <- q$rank
     data.frame(chisq = chisq, df = df, p = stats::pchisq(chisq, df, lower.tail = FALSE))
   }))
 }
+
+
+# Internal: why an effect has no test. `cells` are conditions with one value, or conditions
+# and categories of a nominal outcome without an observation.
+.undefined_text <- function(cells, nominal = FALSE) {
+  paste0(
+    if (nominal) "There is no observation with " else "All values are equal with ", .name_cells(cells, nominal),
+    ", so the effects of other variables are not defined there. An average or comparison that includes them ",
+    "has no test. ", if (nominal) "Combine categories, or leave" else "Leave",
+    " out the interaction (`interaction = FALSE`) or these conditions."
+  )
+}
+
+
+# Internal: the conditions in which a category of a nominal outcome never occurs: the `rows` of
+# the model frame `mf` for each of them, with names such as "`choice` = left and `ui` = gaze",
+# and the number of the `category`.
+.missing_categories <- function(mf, outcome) {
+  y <- mf[[1L]]
+  rows <- lapply(levels(y), function(v) {
+    cells <- .cells_where(mf, attr(mf, "terms"), function(i) all(y[i] != v))
+    if (length(cells) > 0L) stats::setNames(cells, sprintf("`%s` = %s and %s", outcome, v, names(cells)))
+  })
+  list(rows = unlist(rows, recursive = FALSE), category = rep(seq_along(rows), lengths(rows)))
+}
+
+
+# Internal: Type III likelihood-ratio tests of a multinomial regression for independent
+# observations. All factors in the model frame `mf` have sum-to-zero contrasts. car::Anova()
+# has these tests, too, but
+#   * car 3.1-5 stops the fits under the null hypotheses after 100 iterations. In simulated
+#     designs with a numeric predictor, 2% to 8% of them needed more, and chi-squared was up
+#     to 3.1 too large.
+#   * When a category never occurs in a condition, the effects of other variables on it are
+#     not defined there. car counts them in the degrees of freedom, so p is too large, and 1
+#     if nothing else is left.
+# The degrees of freedom are those of .lrt(). They agree with those of the equivalent Poisson
+# model that has one parameter per observation.
+.lrt_multinom <- function(mf, outcome) {
+  X <- stats::model.matrix(attr(mf, "terms"), mf)
+  term <- attr(X, "assign")
+  y <- mf[[1L]]
+  k <- nlevels(y)
+  deviance <- function(use) {
+    stats::deviance(nnet::multinom(y ~ 0 + X[, use, drop = FALSE], trace = FALSE, maxit = 1e4, reltol = 1e-12))
+  }
+  # The coefficients of all categories stand one after the other. Where a category never
+  # occurs, its linear predictor goes to minus infinity, in the direction `D`.
+  none <- .missing_categories(mf, outcome)
+  inverse <- qr(X)
+  D <- vapply(seq_along(none$rows), function(j) {
+    d <- qr.coef(inverse, as.numeric(seq_along(y) %in% none$rows[[j]]))
+    as.numeric(outer(-d, seq_len(k) == none$category[[j]]))
+  }, numeric(k * ncol(X)))
+  # One row for each observation and each category that was not observed: the difference
+  # between the linear predictors of the two categories
+  pair <- which(outer(as.integer(y), seq_len(k), `!=`), arr.ind = TRUE)
+  sign <- diag(k)[pair[, 2L], ] - diag(k)[as.integer(y)[pair[, 1L]], ]
+  rank <- function(use, keep) {
+    x <- X[pair[keep, 1L], use, drop = FALSE]
+    qr(x[, rep(seq_len(ncol(x)), k)] * sign[keep, rep(seq_len(k), each = ncol(x))])$rank
+  }
+  full <- deviance(TRUE)
+  do.call(rbind, lapply(seq_len(max(term)), function(t) {
+    # Under the null hypothesis, all categories have the same coefficients of this term.
+    L <- kronecker(cbind(-1, diag(k - 1L)), diag(ncol(X))[term == t, , drop = FALSE])
+    left_out <- which(.can_cancel(L, D))
+    keep <- rep(TRUE, nrow(pair))
+    for (j in left_out) keep[pair[, 1L] %in% none$rows[[j]] & pair[, 2L] == none$category[[j]]] <- FALSE
+    df <- rank(TRUE, keep) - rank(term != t, keep)
+    chisq <- if (df > 0L) max(0, deviance(term != t) - full) else NA_real_
+    if (df == 0L) {
+      .result_warning(.undefined_text(names(none$rows)[left_out], nominal = TRUE))
+      df <- nrow(L)
+    }
+    data.frame(
+      term = attr(attr(mf, "terms"), "term.labels")[[t]], df1 = df, df2 = Inf, statistic = chisq,
+      stat_name = "chisq", p = stats::pchisq(chisq, df, lower.tail = FALSE), method = "LRT", stringsAsFactors = FALSE
+    )
+  }))
+}
+
+
+# Internal: is this the Poisson model of a clustered nominal outcome, see .nominal_mixed()?
+.is_nominal_mixed <- function(model) inherits(model, "glmmTMB") && !is.null(model$modelInfo$map$theta)
 
 
 # Internal: the largest SD of the random effects in a .nominal_mixed(), 0 for other models.
@@ -689,7 +782,7 @@
 # trials, 1 of 148 data sets had such an SD, and 1% of the 98 tests with an SD from 5 to 20
 # were significant.
 .nominal_sd <- function(model) {
-  if (!inherits(model, "glmmTMB") || is.null(model$modelInfo$map$theta)) {
+  if (!.is_nominal_mixed(model)) {
     return(0)
   }
   max(0, unlist(lapply(glmmTMB::VarCorr(model)$cond[-1L], attr, "stddev")))

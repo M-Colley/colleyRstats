@@ -573,3 +573,60 @@ test_that("mixed nominal models get likelihood-ratio tests", {
   expect_null(run(d)$separation)
   expect_equal(run(d, omnibus_test = "LRT")$anova$statistic, expected(d), tolerance = 1e-3)
 })
+
+
+test_that("multinomial regression has converged tests with the right degrees of freedom", {
+  skip_if_not_installed("nnet")
+  # With car::Anova(), the p-values depended on the order of the categories (difference of
+  # .019), because it stops the null models after 100 iterations.
+  set.seed(101)
+  d <- expand.grid(i = 1:12, a = c("a1", "a2", "a3"), b = c("b1", "b2"))
+  d$x <- round(stats::rnorm(nrow(d), 30, 8))
+  d$pick <- factor(sample(c("bike", "bus", "car", "walk"), nrow(d), TRUE))
+  run <- function(d) quiet(fit_recommended(d, "pick", c("a", "b", "x"), verbose = FALSE))
+  f <- run(d)
+  expect_equal(run(transform(d, pick = factor(pick, rev(levels(pick)))))$anova$p, f$anova$p, tolerance = 1e-4)
+
+  # The equivalent Poisson model with one parameter per observation has the same tests.
+  X <- stats::model.matrix(~ a * b * scale(x), d, contrasts.arg = list(a = "contr.sum", b = "contr.sum"))
+  term <- attr(X, "assign")
+  deviance <- function(use) {
+    x <- cbind(kronecker(rep(1, 4), diag(72)), kronecker(stats::contr.sum(4), X[, use]))
+    y <- as.numeric(outer(d$pick, levels(d$pick), `==`))
+    quiet(stats::glm.fit(x, y, family = stats::poisson(), control = list(epsilon = 1e-12, maxit = 100)))$deviance
+  }
+  expected <- vapply(1:7, function(t) deviance(term != t), numeric(1)) - deviance(TRUE)
+  expect_equal(f$anova$statistic, expected, tolerance = 1e-4)
+
+  # "bus" never occurs with a3 and b1, so it has no slope of x there. Each effect of x loses
+  # one of its two or six degrees of freedom.
+  cell <- "`pick` = bus and `a` = a3 and `b` = b1"
+  expect_identical(f$anova$term, c("a", "b", "x", "a:b", "a:x", "b:x", "a:b:x"))
+  expect_equal(f$anova$df1, c(6, 3, 2, 6, 5, 2, 5))
+  expect_equal(f$anova$p, stats::pchisq(expected, c(6, 3, 2, 6, 5, 2, 5), lower.tail = FALSE), tolerance = 1e-4)
+  expect_identical(f$separation, cell)
+  expect_match(f$methods, paste0("There is no observation with ", cell, ", so a coefficient of the model is infinite"), fixed = TRUE)
+  expect_match(f$methods, "The value `bus` of `pick` occurs only 12 times. With fewer than 60 such values, ", fixed = TRUE)
+
+  # All answers with b are "bus", so there are no slopes of x with b.
+  d <- data.frame(ui = rep(c("a", "b"), c(18, 12)), pick = c(rep(c("bus", "car", "bike"), 6), rep("bus", 12)), x = (1:30 * 7) %% 31)
+  expect_warning(
+    f <- fit_recommended(d, "pick", c("ui", "x"), verbose = FALSE),
+    "There is no observation with `pick` = bike and `ui` = b, and none with `pick` = car and `ui` = b, so the effects of other variables",
+    fixed = TRUE
+  )
+  expect_identical(is.na(f$anova$p), c(FALSE, TRUE, TRUE))
+  expect_match(f$text, "The main effect of \\textit{x} on pick could not be assessed", fixed = TRUE, all = FALSE)
+})
+
+
+test_that("the texts name five conditions at most", {
+  cells <- paste("`g` =", letters[1:6])
+  separation <- colleyRstats:::.separation_text
+  expect_match(separation(cells[1:5], "y"), "^With `g` = a, and also with .* with `g` = e, `y` has only one value")
+  expect_match(separation(cells, "y"), "and also with `g` = d, and also with 2 other combinations, `y` has only one value", fixed = TRUE)
+  expect_match(
+    colleyRstats:::.undefined_text(cells, nominal = TRUE),
+    "and none with `g` = d, and none with 2 other combinations, so the effects", fixed = TRUE
+  )
+})

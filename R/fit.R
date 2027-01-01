@@ -1905,10 +1905,11 @@
     "nnet::multinom" = {
       .fit_need("nnet", "a multinomial logistic regression")
       r <- .fit_eval(quote(nnet::multinom), no_re_scaled, data, trace = FALSE, maxit = 1000)
-      result(
-        r$model, "multinom", NA_character_, "nnet::multinom", .call_string("nnet::multinom", no_re_scaled),
+      mf <- stats::model.frame(no_re_scaled, data, drop.unused.levels = TRUE)
+      c(result(
+        r$model, "multinom", NA_character_, "nnet::multinom", .call_string("nnet::multinom", no_re_scaled, "maxit = 1000"),
         warnings = r$warnings, messages = r$messages, scaled = scaled
-      )
+      ), list(separation = names(.missing_categories(mf, outcome)$rows)))
     },
     stop(
       "fit_recommended() cannot yet fit '", rec$model_function,
@@ -1968,8 +1969,8 @@
 
 # Internal: Type III omnibus tests of a multinomial model. The test of a term covers
 # its coefficients in all comparisons with the reference category.
-#   * nnet::multinom(): likelihood-ratio tests. car::Anova() needs sum-to-zero
-#     contrasts, so the model is refitted. scale() centres the covariates.
+#   * nnet::multinom(): likelihood-ratio tests. They need sum-to-zero contrasts. scale()
+#     centres the covariates.
 #   * .nominal_mixed(): the tests of the interactions with the outcome.
 .omnibus_nominal <- function(fit, rec, data, lrt) {
   if (identical(fit$engine, "multinom_mixed")) {
@@ -1979,17 +1980,10 @@
     tab <- .omnibus_table(fit$model, response = rec$outcome, lrt = lrt)
     return(if (nrow(tab) > 0L) tab)
   }
-  if (!requireNamespace("car", quietly = TRUE)) {
-    stop("the 'car' package is needed for omnibus tests of this model class", call. = FALSE)
-  }
-  data[[rec$outcome]] <- droplevels(data[[rec$outcome]])
   for (v in setdiff(rec$predictors, fit$scaled)) stats::contrasts(data[[v]]) <- "contr.sum"
-  model <- .fit_eval(quote(nnet::multinom), stats::formula(fit$model), data, trace = FALSE, maxit = 1000)$model
-  tab <- car::Anova(model, type = 3, trace = FALSE)
-  data.frame(
-    term = .unscaled_terms(rownames(tab)), df1 = tab$Df, df2 = Inf, statistic = tab$`LR Chisq`,
-    stat_name = "chisq", p = tab$`Pr(>Chisq)`, method = "LRT", stringsAsFactors = FALSE
-  )
+  tab <- .lrt_multinom(stats::model.frame(stats::formula(fit$model), data, drop.unused.levels = TRUE), rec$outcome)
+  tab$term <- .unscaled_terms(tab$term)
+  tab
 }
 
 
@@ -2755,7 +2749,8 @@
 #' factors without an effect, 25% of the tests of the main effects were significant with 3
 #' or 4 successes, and 10% with 5 to 8. For a nominal outcome with a \code{cluster}, it was
 #' 11% to 15% with 3 to 14 answers in the rarest category, and 29% when this category never
-#' occurred in a condition. Combine rare categories if this makes sense for your question.
+#' occurred in a condition. Without a cluster, it was 10% with fewer than five such answers per
+#' coefficient, and 7% with more. Combine rare categories if this makes sense for your question.
 #'
 #' In a model with interactions, a main effect is an average over all conditions. When
 #' all levels of the factor have the same single value in one condition, their
@@ -2763,8 +2758,8 @@
 #' warning says so. The slope of a numeric predictor is not defined in such a condition,
 #' either. Use \code{interaction = FALSE} or leave this condition out. The interaction is
 #' tested with the other conditions and has fewer degrees of freedom.
-#' The same happens in a model of a nominal outcome with a \code{cluster} when a category
-#' never occurs in a condition.
+#' The same happens in a model of a nominal outcome when a category never occurs in a
+#' condition.
 #'
 #' @section Quadrature:
 #' The likelihood of a mixed model for a binary, count or ordinal outcome is an integral
@@ -2793,8 +2788,7 @@
 #' @section Nominal outcomes:
 #' A multinomial model compares each category with a reference category, and the
 #' test of a predictor covers all of these comparisons. Independent observations
-#' get Type III likelihood-ratio tests (\code{car::Anova()}). An outcome with two
-#' categories is binary.
+#' get Type III likelihood-ratio tests. An outcome with two categories is binary.
 #'
 #' When the only predictor is a condition that varies within participants, a permutation test
 #' compares the answers of each participant. With one answer per condition, this is the
@@ -3200,9 +3194,9 @@ fit_recommended <- function(data, outcome, predictors = NULL, cluster = NULL,
   by_likelihood <- fit$engine %in% c("glm", "glmnb", "clm", "glmer", "glmmtmb", "clmm", "multinom_mixed")
   if (by_likelihood && !nominal) fit$separation <- .separation(fit$model)
   separated <- !is.null(fit$separation)
-  lrt <- by_likelihood && (separated || identical(omnibus_test, "LRT"))
+  lrt <- identical(fit$engine, "multinom") || (by_likelihood && (separated || identical(omnibus_test, "LRT")))
   few_events <- if (lrt) .few_events_text(fit$model, outcome, if (nominal) data[[outcome]])
-  if (identical(omnibus_test, "LRT") && !lrt && !identical(fit$engine, "multinom") && isTRUE(verbose)) {
+  if (identical(omnibus_test, "LRT") && !lrt && isTRUE(verbose)) {
     message("`omnibus_test = \"LRT\"` applies to regression models of binary, count, ordinal and nominal outcomes. ",
             "The test is unchanged: ", rec$recommendation, ".")
   }
@@ -3267,7 +3261,7 @@ fit_recommended <- function(data, outcome, predictors = NULL, cluster = NULL,
 
   # Wald chi-square tests of mixed models are liberal with few clusters (Bolker et
   # al., 2009), so likelihood-ratio tests can be requested.
-  lrt_note <- if (lrt && nominal && !is.null(omni) && all(is.na(omni$p))) {
+  lrt_note <- if (lrt && identical(fit$engine, "multinom_mixed") && !is.null(omni) && all(is.na(omni$p))) {
     "The terms of this model have no tests, because its random effects are too large for a reliable likelihood (SD above 20)."
   } else if (lrt) {
     paste0(

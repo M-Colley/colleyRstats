@@ -60,8 +60,10 @@ corrections under "Wrong or missing results" apply to every setting.
   for a factor (complex random intercepts, Scandola & Tidoni, 2024,
   <doi:10.1177/25152459231214454>) and `(0 + scale(x) | id)` for a numeric
   predictor. Components that are practically zero are then removed one at a
-  time, the smallest first. The random intercept always stays. `$methods` and
-  the new `$random_effects_steps` record every step. The old rule dropped all
+  time, the smallest first. The random intercept is removed only when its variance
+  is zero and another component stays, because the standard errors of 'lme4' are
+  less accurate with a variance of zero. `$methods` and the new
+  `$random_effects_steps` record every step. The old rule dropped all
   slopes when one component was degenerate, and the test then had too small an
   error term. In simulated data without an effect, tests at the .05 level were
   significant in 16.8% (linear, 20 participants, 6 levels) and 19.5% (negative
@@ -79,7 +81,7 @@ corrections under "Wrong or missing results" apply to every setting.
   ordinal model by uncorrelated components when the random effects have a standard
   deviation above 5. Such a model can have p-values that are far too small. In an
   example with 15 and 13 successes in 40 trials, the odds ratio was 9260, p = .002. It is
-  1.76 now, p = .92. In simulated data with 2 or 3 trials per condition and an effect that
+  2.24 now, p = .66. In simulated data with 2 or 3 trials per condition and an effect that
   differs much between participants, but is zero on average, 16% of the tests with
   correlated slopes were significant, and 5% of those with uncorrelated components.
   `reportGLMM()` and `reportCLMM()` warn about such a model. **Re-run binary mixed models

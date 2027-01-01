@@ -2139,14 +2139,37 @@ test_that("a singular generalized mixed model is reduced to uncorrelated compone
     d, "z", "A", cluster = "id", verbose = FALSE, contrasts = FALSE, omnibus_test = "LRT"
   )))
   expect_identical(f$engine, "glmer")
-  expect_identical(f$random_effects_steps$random[1:2], c("(1 + A | id)", "(1 | id) + (1 | id:A)"))
-  expect_identical(f$random, "(1 | id) + (1 | id:A)")
-  expect_match(f$recommendation$fit_call, "lme4::glmer(z ~ A + (1 | id) + (1 | id:A)", fixed = TRUE)
+  expect_identical(f$random_effects_steps$random, c("(1 + A | id)", "(1 | id) + (1 | id:A)", "(1 | id:A)"))
+  expect_identical(f$random, "(1 | id:A)")
+  expect_match(f$recommendation$fit_call, "lme4::glmer(z ~ A + (1 | id:A), family = binomial, nAGQ = 20", fixed = TRUE)
   # The likelihood-ratio test uses the same random effects.
-  m1 <- suppressMessages(lme4::glmer(z ~ A + (1 | id) + (1 | id:A), data = d, family = stats::binomial()))
-  m0 <- suppressMessages(lme4::glmer(z ~ 1 + (1 | id) + (1 | id:A), data = d, family = stats::binomial()))
+  m1 <- suppressMessages(lme4::glmer(z ~ A + (1 | id:A), data = d, family = stats::binomial(), nAGQ = 20))
+  m0 <- suppressMessages(lme4::glmer(z ~ 1 + (1 | id:A), data = d, family = stats::binomial(), nAGQ = 20))
   expect_equal(f$anova$p, stats::anova(m0, m1)[["Pr(>Chisq)"]][[2]], tolerance = 1e-3)
   expect_true(length(f$text) > 0L)
+})
+
+
+test_that("a cluster without a variance of its own gets no random intercept", {
+  # lme4 2.1-0 computes no Hessian when a variance is zero. The test of `a` had p = .053 or
+  # .046, depending on the order of the levels; it is .053 with 'glmmTMB'.
+  skip_if_not_installed("lme4")
+  set.seed(112)
+  d <- expand.grid(trial = 1:4, a = c("A", "B", "C"), b = factor(c("s", "t")), id = factor(1:12), stringsAsFactors = FALSE)
+  eta <- 0.6 * stats::rnorm(36)[interaction(d$id, d$a)] + 0.45 * (d$b == "t")
+  d$y <- as.integer(eta + stats::rlogis(nrow(d)) > 0)
+  fit <- function(levels) {
+    d$a <- factor(d$a, levels)
+    suppressMessages(fit_recommended(d, "y", c("a", "b"), "id", outcome_type = "binary", contrasts = FALSE, verbose = FALSE))
+  }
+  abc <- fit(c("A", "B", "C"))
+  bca <- fit(c("B", "C", "A"))
+  expect_identical(abc$random, "(1 | id:a) + (1 | id:a:b)")
+  expect_equal(abc$anova$p, bca$anova$p, tolerance = 1e-3)
+  expect_equal(abc$anova$p[[1]], 0.0533, tolerance = 1e-3)
+  steps <- abc$random_effects_steps
+  expect_match(steps$step[[nrow(steps)]], "removed the intercept (SD 0.0", fixed = TRUE)
+  expect_match(abc$methods, "`(1 | id:a) + (1 | id:a:b)` converged without a singular fit", fixed = TRUE)
 })
 
 
@@ -2159,8 +2182,9 @@ test_that("correlated slopes with an extreme SD are replaced by uncorrelated com
   d <- expand.grid(trial = 1:2, id = factor(1:20), ui = c("a", "b"))
   d$hit <- as.integer(d$trial <= rep(hits, each = 2))
   fit <- suppressWarnings(fit_recommended(d, "hit", "ui", cluster = "id", verbose = FALSE))
-  expect_identical(fit$random_effects_steps$random, c("(1 + ui | id)", "(1 | id) + (1 | id:ui)"))
-  expect_gt(fit$anova$p, 0.5)
+  expect_identical(fit$random_effects_steps$random, c("(1 + ui | id)", "(1 | id) + (1 | id:ui)", "(1 | id:ui)"))
+  # The likelihood of one random intercept is computed by quadrature (p = .661 with 100 points).
+  expect_equal(fit$anova$p, 0.661, tolerance = 1e-3)
   expect_match(fit$methods, "but the fit was not reliable (correlated slopes with a standard deviation above 5", fixed = TRUE)
   expect_match(fit$methods, "or correlated slopes with one above 5): full model, `(1 + ui | id)` was singular;", fixed = TRUE)
 

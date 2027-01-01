@@ -450,9 +450,16 @@
 # singular or does not converge, uncorrelated components replace it, and components
 # that are practically zero are removed one at a time, the smallest first. A component
 # with a positive variance stays: without it, the test of its fixed effect has too
-# small an error term. The random intercept of the cluster is never removed. Returns
-# what .fit_mixed() returns plus `steps` (one row per structure), the terms kept
-# (`slopes`) and the call string of the final model.
+# small an error term. Returns what .fit_mixed() returns plus `steps` (one row per
+# structure), the terms kept (`slopes`) and the call string of the final model.
+#
+# The random intercept of the cluster is the last one to be removed, when its variance
+# is zero and another component stays. That does not change the model, but it does change
+# the standard errors of a binary outcome: lme4 2.1-0 computes no Hessian when a variance
+# is zero, and then ignores the uncertainty of the random effects. In 29 simulated data
+# sets, the p-values differed by up to .03 from those of 'glmmTMB', and by less than .0001
+# without this term. The order of the factor levels could decide about the Hessian. The
+# likelihood of a single remaining component can also be computed by quadrature.
 #
 # A convergence warning can be a false alarm, and a singular fit with correlated
 # slopes can be a local optimum. The optimizers in `controls` then compete with the
@@ -534,6 +541,10 @@
     res
   }
 
+  removed <- function(what, fit, sd) {
+    if (inherits(fit$model, "merMod")) sd <- sd * stats::sigma(fit$model)
+    paste0("removed ", what, " (SD ", .fmt_num(sd, 3), ")")
+  }
   keep <- re$components
   final <- NULL
   if (!uncorrelated) {
@@ -547,12 +558,14 @@
     # A cluster without a variance of its own is no reason to remove a component.
     if (is.null(fit$error) && fit$converged && !any(sds < .re_singular_tol)) final <- fit
     if (!is.null(final) || length(keep) == 0L) break
-    drop <- length(keep)
-    if (!is.null(sds)) drop <- max(which(sds == min(sds)))
-    step <- paste0("removed ", names(keep)[[drop]],
-      if (!is.null(sds)) paste0(" (SD ", .fmt_num(sds[[drop]] * if (inherits(fit$model, "merMod")) stats::sigma(fit$model) else 1, 3), ")")
-    )
+    drop <- if (is.null(sds)) length(keep) else max(which(sds == min(sds)))
+    step <- if (is.null(sds)) paste("removed", names(keep)[[drop]]) else removed(names(keep)[[drop]], fit, sds[[drop]])
     keep <- keep[-drop]
+  }
+  if (isTRUE(final$singular) && length(keep) > 0L) {
+    sd <- .re_component_sds(final$model, re$intercept)
+    fit <- try_fit(removed("the intercept", final, sd), keep, names(keep))
+    if (is.null(fit$error) && fit$converged && !fit$singular) final <- fit
   }
 
   ok <- Filter(function(a) is.null(a$error), attempts)
@@ -2898,7 +2911,9 @@
 #'   fewer than five clusters per random coefficient gets these components from the
 #'   start, because its tests with correlated slopes find effects too often. Components
 #'   that are practically zero are then removed one at a time, the smallest first.
-#'   The random intercept of the cluster always stays. Every step is recorded in
+#'   The random intercept of the cluster is removed only when its variance is zero and
+#'   another component stays. This does not change the model, but the standard errors
+#'   of \pkg{lme4} are less accurate with a variance of zero. Every step is recorded in
 #'   \code{$random_effects_steps} and \code{$methods}. A fit counts as singular when
 #'   a component of the random effects has a standard deviation below 1% of the
 #'   residual one, or below 0.01 on the scale of the linear predictor in a

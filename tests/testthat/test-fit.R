@@ -2322,10 +2322,12 @@ test_that("one value per participant and condition is compared when a model has 
   expect_message(fit <- suppressWarnings(fit_recommended(raw, "hit", "ui", "user id")), "summarise(hit = mean(hit == \"yes\")", fixed = TRUE)
   again <- suppressMessages(eval(str2lang(fit$recommendation$fit_call), list(your_data = raw)))
   expect_equal(again$anova_table[["Pr(>F)"]], fit$anova$p)
-  # Codes with more than 15 digits
-  raw$hit <- ifelse(raw$hit == "yes", 2 / 3, 1 / 3)
-  fit <- suppressWarnings(fit_recommended(raw, "hit", "ui", "user id", outcome_type = "binary", verbose = FALSE))
-  again <- suppressMessages(eval(str2lang(fit$recommendation$fit_call), list(your_data = dplyr::group_by(raw, ui))))
+  # Codes with more than 15 digits. 2 / 3 and 1 - 1 / 3 differ by a rounding error.
+  raw <- raw[raw$hit %in% c("yes", "no"), ]
+  raw$hit <- ifelse(raw$hit == "yes", ifelse(raw$`user id` %in% 1:6, 2 / 3, 1 - 1 / 3), 1 / 3)
+  coded <- suppressWarnings(fit_recommended(raw, "hit", "ui", "user id", outcome_type = "binary", verbose = FALSE))
+  expect_equal(coded$anova$p, fit$anova$p)
+  again <- suppressMessages(eval(str2lang(coded$recommendation$fit_call), list(your_data = dplyr::group_by(raw, ui))))
   expect_equal(again$anova_table[["Pr(>F)"]], fit$anova$p)
   d$hit[5] <- NA
 

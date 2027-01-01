@@ -282,9 +282,18 @@
 .re_singular_tol <- 0.01
 .re_extreme_sd <- 5
 .re_sds <- function(m) {
-  v <- .re_covariances(m)
+  sds <- Map(function(x, v) {
+    e <- eigen(v, symmetric = TRUE)
+    svd(x %*% (e$vectors %*% diag(sqrt(pmax(e$values, 0)), ncol(x))), 0L, 0L)$d / sqrt(nrow(x))
+  }, .re_designs(m), .re_covariances(m))
+  c(smallest = min(unlist(sds)), sum = sqrt(sum(unlist(sds)^2)))
+}
+
+
+# Internal: the design matrix of each random-effects term, with one column per coefficient.
+.re_designs <- function(m) {
   if (inherits(m, "clmm")) {
-    if (is.null(m$Zt)) return(c(smallest = 1, sum = 1) * sqrt(v[[1L]][[1L]])) # only (1 | cluster)
+    if (is.null(m$Zt)) return(list(matrix(1, stats::nobs(m)))) # only (1 | cluster)
     z <- Matrix::t(m$Zt)
     clusters <- m$dims$nlev.re
   } else {
@@ -293,20 +302,17 @@
     clusters <- vapply(f, nlevels, integer(1))[attr(f, "assign")]
   }
   # One column per term, cluster and coefficient. clmm() sorts them by coefficient, then cluster.
-  size <- vapply(v, nrow, integer(1))
+  size <- vapply(.re_covariances(m), nrow, integer(1))
   before <- cumsum(size * clusters) - size * clusters
-  sds <- lapply(seq_along(v), function(i) {
+  lapply(seq_along(size), function(i) {
     p <- size[[i]]
     columns <- before[[i]] + if (inherits(m, "clmm")) {
       matrix(seq_len(p * clusters[[i]]), nrow = p, byrow = TRUE)
     } else {
       matrix(seq_len(p * clusters[[i]]), nrow = p)
     }
-    x <- vapply(seq_len(p), function(k) Matrix::rowSums(z[, columns[k, ], drop = FALSE]), numeric(nrow(z)))
-    e <- eigen(v[[i]], symmetric = TRUE)
-    svd(x %*% (e$vectors %*% diag(sqrt(pmax(e$values, 0)), p)), 0L, 0L)$d / sqrt(nrow(z))
+    vapply(seq_len(p), function(k) Matrix::rowSums(z[, columns[k, ], drop = FALSE]), numeric(nrow(z)))
   })
-  c(smallest = min(unlist(sds)), sum = sqrt(sum(unlist(sds)^2)))
 }
 
 
@@ -315,19 +321,26 @@
 
 
 # Internal: the covariance matrix of each random-effects term relative to the
-# residual variance, named by grouping factor.
+# variance .re_scale(m)^2, named by grouping factor.
 .re_covariances <- function(m) {
   if (inherits(m, "clmm")) {
-    return(lapply(ordinal::VarCorr(m), as.matrix))
-  }
-  if (inherits(m, "glmmTMB")) {
+    v <- ordinal::VarCorr(m)
+  } else if (inherits(m, "glmmTMB")) {
     v <- glmmTMB::VarCorr(m)$cond
     names(v) <- names(m$modelInfo$reTrms$cond$cnms)
-    return(lapply(v, as.matrix))
+  } else {
+    v <- lme4::VarCorr(m)
+    names(v) <- names(lme4::getME(m, "cnms"))
   }
-  v <- lme4::VarCorr(m)
-  names(v) <- names(lme4::getME(m, "cnms"))
-  lapply(v, function(x) as.matrix(x) / stats::sigma(m)^2)
+  lapply(v, function(x) as.matrix(x) / .re_scale(m)^2)
+}
+
+
+# Internal: the standard deviation of the residuals of a linear mixed model. The models of
+# lme4 have this scale, and it is 1 for a binary, count or ordinal outcome.
+.re_scale <- function(m) {
+  linear <- inherits(m, "glmmTMB") && stats::family(m)$family == "gaussian" && .has_one_dispersion(m)
+  if (linear || inherits(m, "merMod")) stats::sigma(m) else 1
 }
 
 
@@ -693,10 +706,13 @@
     values <- levels(factor(x))
     two <- length(values) == 2L
     event <- values[[if (two) 2L else 1L]]
-    code <- sort(unique(x))[[if (two) 2L else 1L]]
-    # Codes such as 2/3 need more than 15 digits.
-    exact <- if (is.numeric(x) && as.numeric(event) != code) deparse(as.numeric(code), control = "digits17") else event
-    value <- paste(y, if (two) "==" else "!=", if (is.numeric(x) || is.logical(x)) exact else deparse(event))
+    # The printed value of a code such as 2/3 is rounded.
+    rounded <- is.numeric(x) && any(x[as.character(x) == event] != as.numeric(event))
+    value <- paste(
+      if (rounded) paste0("as.character(", y, ")") else y,
+      if (two) "==" else "!=",
+      if (is.logical(x) || (is.numeric(x) && !rounded)) event else deparse(event)
+    )
     what <- paste0("share of `", rec$outcome, "` ", if (two) "= " else "other than ", event)
   } else {
     value <- if (is.numeric(x)) y else paste0("as.integer(", if (is.factor(x)) y else paste0("factor(", y, ")"), ")")

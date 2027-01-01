@@ -852,10 +852,12 @@ test_that("wrong results because of the values of a predictor are found", {
   z <- function(text) sub(".*([$]z = [^$]+[$]).*", "\\1", grep("The slope of", text, value = TRUE))
 
   expect_error(report(glmer(hit ~ year + (1 | id))), "standard errors of this `glmer[(][)]` model are wrong, for example 0[.]0\\d+ instead of 0[.]0\\d+ for `year`")
-  expect_error(report(tmb(hit ~ ms + (1 | id))), "standard errors of this `glmmTMB[(][)]` model are wrong, .* for `ms`.* Standardize numeric predictors with `scale[(][)]`, and fit the model again[.]$")
-  # No comparison is possible with a penalized likelihood.
-  prior <- data.frame(prior = "normal(0, 3)", class = "fixef")
-  expect_warning(report(tmb(hit ~ ms + (1 | id), priors = prior)), "The results of this model can be wrong. 'glmmTMB' has numerical errors", fixed = TRUE)
+  expect_error(report(tmb(hit ~ ms + (1 | id))), "standard errors of this `glmmTMB[(][)]` model are wrong, .* for `ms`.* Standardize the predictors with `scale[(][)]`, and fit the model again[.]$")
+  # Random slopes and the other parts of the model have such errors, too.
+  expect_warning(report(glmer(hit ~ x + (year | id))), "The results of this model can be wrong. Errors of 'lme4' can", fixed = TRUE)
+  d$n <- stats::rnbinom(200, mu = exp(1 + eta / 2), size = 3) * stats::rbinom(200, 1, 0.7)
+  zero <- suppressWarnings(glmmTMB::glmmTMB(n ~ x + (1 | id), d, family = glmmTMB::nbinom2(), ziformula = ~year))
+  expect_error(report(zero), "of this `glmmTMB()` model are wrong", fixed = TRUE)
   # These results are right.
   right <- z(report(glmer(hit ~ x + (1 | id))))
   expect_match(right, "^[$]z = -?[0-9.]+[$]$")
@@ -866,7 +868,111 @@ test_that("wrong results because of the values of a predictor are found", {
   skip_if_not_installed("ordinal")
   d$rating <- cut(eta + stats::rlogis(200), c(-Inf, -1, 0, 1, Inf), ordered_result = TRUE)
   m <- suppressWarnings(ordinal::clmm(rating ~ year + (1 | id), data = d, nAGQ = 20))
-  expect_error(suppressMessages(reportCLMM(m, "rating")), "of this `clmm[(][)]` model are wrong, .* for `year`.* Standardize numeric predictors")
+  expect_error(suppressMessages(reportCLMM(m, "rating")), "of this `clmm[(][)]` model are wrong, .* for `year`.* Standardize the predictors")
+  suppressPackageStartupMessages(withr::local_package("ordinal")) # clmm2() looks for clm2() in the search path.
+  m <- suppressWarnings(clmm2(rating ~ year, random = id, data = d, Hess = TRUE))
+  expect_warning(suppressMessages(reportCLMM(m, "rating")), "The results of this model can be wrong", fixed = TRUE)
+  d$age <- 65 + 5 * d$x
+  m <- suppressWarnings(clmm2(rating ~ age, random = id, data = d, Hess = TRUE))
+  expect_no_warning(suppressMessages(reportCLMM(m, "rating")))
+})
+
+test_that("right results with an age as a predictor are reported", {
+  skip_on_cran() # slow
+  skip_if_not_installed("glmmTMB")
+  skip_if_not_installed("ordinal")
+  set.seed(3)
+  d <- expand.grid(trial = 1:8, id = factor(1:16))
+  d$ui <- c("a", "b", "c", "a")[d$trial %% 4 + 1]
+  d$age <- round(65 + 5 * stats::rnorm(16))[d$id]
+  eta <- stats::rnorm(16)[d$id]
+  d$hit <- stats::rbinom(128, 1, stats::plogis(eta))
+  d$n <- stats::rnbinom(128, mu = exp(1 + eta / 2), size = 1)
+  tmb <- function(f, ...) suppressWarnings(glmmTMB::glmmTMB(f, d, family = stats::binomial(), ...))
+  reported <- function(m, report = reportGLMM) {
+    expect_no_warning(text <- suppressMessages(report(m, "outcome")), message = "can be wrong")
+    expect_match(text, "slope of \\textit{age} on outcome was", fixed = TRUE, all = FALSE)
+  }
+
+  reported(tmb(hit ~ age + (1 | id), REML = TRUE))
+  reported(tmb(hit ~ ui + age + (1 | id), map = list(theta = factor(NA)), start = list(theta = 0)))
+  # Nobody succeeds in condition c.
+  d$hit[d$ui == "c"] <- 0
+  reported(tmb(hit ~ ui + age + (1 | id)))
+  # The offset of a clmm() is a part of its formula.
+  d$shift <- d$trial / 10
+  d$rating <- cut(eta + d$shift + stats::rlogis(128), c(-Inf, -1, 0, 1, Inf), ordered_result = TRUE)
+  reported(suppressWarnings(ordinal::clmm(rating ~ age + offset(shift) + (1 | id), data = d, nAGQ = 20)), reportCLMM)
+  # The dispersion is given.
+  skip_if_not_installed("MASS")
+  skip_if_not_installed("lme4")
+  reported(suppressWarnings(lme4::glmer(n ~ age + (1 | id), d, MASS::negative.binomial(1))))
+})
+
+test_that("glmmTMB() models of times in milliseconds that stopped too early are found", {
+  skip_on_cran() # slow
+  skip_if_not_installed("glmmTMB")
+  skip_if_not_installed("lme4")
+  times <- function(seed) {
+    set.seed(seed)
+    d <- expand.grid(trial = 1:6, id = factor(1:12))
+    d$ui <- c("a", "b")[as.integer(d$id) %% 2 + 1]
+    d$ms <- 800 + 150 * stats::rnorm(12)[d$id] + 250 * stats::rnorm(72)
+    d$s <- d$ms / 1000
+    d
+  }
+  fit <- function(f, d, ...) suppressWarnings(glmmTMB::glmmTMB(f, d, ...))
+  report <- function(m) suppressMessages(reportGLMM(m, "time"))
+  for (reml in c(FALSE, TRUE)) {
+    d <- times(5)
+    m <- fit(ms ~ ui + (1 | id), d, REML = reml)
+    # 'lme4' finds the maximum.
+    missing <- as.numeric(stats::logLik(lme4::lmer(ms ~ ui + (1 | id), d, REML = reml))) + m$fit$objective
+    expect_gt(missing, 1)
+    expect_error(report(m), paste("Its log-likelihood is", signif(missing, 2), "too low"), fixed = TRUE)
+    expect_no_error(report(fit(s ~ ui + (1 | id), d, REML = reml)))
+  }
+  # The model of a hypothesis has the same problem.
+  d <- times(8)
+  m <- fit(ms ~ ui + (1 | id), d)
+  expect_no_error(report(m))
+  chisq <- function(m) colleyRstats:::.lrt(m, list(cbind("(Intercept)" = 0, uib = 1)))$chisq
+  expect_equal(chisq(m), chisq(fit(s ~ ui + (1 | id), d)), tolerance = 1e-4)
+})
+
+test_that("almost singular random slopes with wrong results are found", {
+  skip_on_cran() # slow
+  skip_if_not_installed("lme4")
+  skip_if_not_installed("glmmTMB")
+  counts <- function(seed) {
+    set.seed(seed)
+    d <- expand.grid(trial = 1:5, ui = c("a", "b"), id = factor(1:12))
+    d$z <- stats::rnorm(120)
+    d$n <- stats::rpois(120, exp(1 + 0.5 * stats::rnorm(12)[d$id]))
+    d
+  }
+  glmer <- function(f, d) suppressWarnings(suppressMessages(lme4::glmer(f, d, stats::poisson())))
+  tmb <- function(f, d) suppressWarnings(glmmTMB::glmmTMB(f, d, family = stats::poisson()))
+  report <- function(m) suppressMessages(reportGLMM(m, "errors"))
+  exact <- function(m) unname(colleyRstats:::.exact_estimates(m)[, c("b", "se")])
+  estimates <- function(m) unname(cbind(glmmTMB::fixef(m)$cond, sqrt(diag(stats::vcov(m)$cond))))
+
+  # 'lme4' returns the standard errors for known variances.
+  d <- counts(49)
+  m <- glmer(n ~ z + (1 + z | id), d)
+  expect_error(report(m), "standard errors of this `glmer[(][)]` model are wrong, for example 0.047 instead of 0.068 for `z`.* Simplify the random effects")
+  right <- tmb(n ~ z + (1 + z | id), d)
+  expect_equal(exact(m), estimates(right), tolerance = 0.01)
+  expect_no_error(report(right))
+  expect_no_error(report(glmer(n ~ z + (1 | id), d)))
+
+  # Its optimizer stops at a local maximum with a variance of zero.
+  d <- counts(6)
+  m <- glmer(n ~ ui + (1 + ui | id), d)
+  right <- tmb(n ~ ui + (1 + ui | id), d)
+  skip_if(stats::logLik(right) - stats::logLik(m) < 1, "'lme4' found the maximum")
+  expect_error(report(m), "estimates of this `glmer()` model are wrong, for example 0.068 instead of 0.1 for `uib`", fixed = TRUE)
+  expect_equal(exact(m), estimates(right), tolerance = 0.01)
 })
 
 test_that("a model with `autoscale = TRUE` is refused", {
@@ -894,11 +1000,15 @@ test_that("the R squared and the ICC are left out without a valid residual varia
 
   expect_true(has_r2(stats::poisson()))
   expect_true(has_r2(glmmTMB::nbinom2()))
+  expect_true(has_r2(stats::poisson(), ziformula = ~1))
   # 'insight' 1.8.0 returns an ICC of .02 for nbinom1 and .00 for the square-root link, and
   # ignores the formula for the dispersion.
   expect_false(has_r2(glmmTMB::nbinom1()))
   expect_false(has_r2(glmmTMB::nbinom2("sqrt")))
   expect_false(has_r2(glmmTMB::nbinom2(), dispformula = ~ui))
+  # It ignores the zeros of a continuous outcome.
+  d$n <- d$n * stats::rgamma(360, 5, 5)
+  expect_false(has_r2(glmmTMB::ziGamma("log"), ziformula = ~1))
 })
 
 test_that("names of families and links are valid LaTeX", {
@@ -932,6 +1042,8 @@ test_that("reportGLMM accepts aov() and warns about an unknown class", {
   d <- data.frame(ui = factor(rep(c("a", "b", "c"), 10)), y = as.numeric(datasets::women$height[rep(1:15, 2)]))
   report <- function(m) suppressMessages(reportGLMM(m, "y"))
   expect_identical(report(stats::aov(y ~ ui, d)), report(stats::lm(y ~ ui, d)))
+  d$id <- factor(rep(1:10, each = 3))
+  expect_error(report(stats::aov(y ~ ui + Error(id / ui), d)), "cannot report a model of `aov()` with `Error()`", fixed = TRUE)
 
   skip_if_not_installed("MASS")
   d$rating <- factor(rep(1:3, c(8, 10, 12)), ordered = TRUE)

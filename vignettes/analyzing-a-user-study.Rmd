@@ -106,6 +106,9 @@ battery <- report_all(
 battery$summary
 ```
 
+The warning names `trust`, because it is a rating with few levels. An ordinal model suits
+such an outcome better, see `vignette("choosing-a-test")`.
+
 ## Step by step, if you prefer control
 
 ### 1. Check the assumptions

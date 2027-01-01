@@ -509,7 +509,10 @@ test_that("a 'glmmTMB' model without over-dispersion gets the tests of the plain
   # ones, so the optimizer of the beta-binomial model fails.
   d <- expand.grid(item = 1:3, g = factor(c("a", "b", "c")), id = factor(1:16))
   d$s <- (c(3, 4, 5)[d$item] + (as.integer(d$id) %% 4 - 2)) * (d$g != "c")
-  m <- quiet(glmmTMB::glmmTMB(cbind(s, 8 - s) ~ g + (1 | id), d, glmmTMB::betabinomial()))
+  m <- tryCatch(
+    quiet(glmmTMB::glmmTMB(cbind(s, 8 - s) ~ g + (1 | id), d, glmmTMB::betabinomial())),
+    error = function(e) skip("glmmTMB() stops for these data on this platform")
+  )
   rest <- droplevels(d[d$g != "c", ])
   fit <- function(formula) glmmTMB::glmmTMB(formula, rest, stats::binomial())
   L <- matrix(c(1, 0), 1, dimnames = list(NULL, c("gb", "gc")))

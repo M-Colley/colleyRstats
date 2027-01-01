@@ -32,8 +32,9 @@ add_pareto_moocore_column(data, objectives, maximise = FALSE)
   trust, acceptance, perceived safety and most other rating-scale
   outcomes – or a logical vector with one entry per objective for a
   mixed problem, e.g. `c(TRUE, TRUE, FALSE)` to maximise the first two
-  and minimise the third. This removes the need to pass negated copies
-  of your own columns.
+  and minimise the third. A vector with names is matched to `objectives`
+  by name. This removes the need to pass negated copies of your own
+  columns.
 
 ## Value
 

@@ -56,6 +56,7 @@ set.seed(123)
 
 main_df <- data.frame(
   Participant = factor(rep(1:20, each = 2)),
+  Experience = factor(rep(c("Expert", "Novice"), each = 20)),
   ConditionID = factor(rep(c("Control", "Treatment"), times = 20)),
   score = rnorm(40, mean = rep(c(50, 55), times = 20), sd = 8)
 )
@@ -95,18 +96,13 @@ adds the Brown-Forsythe test of equal variances.
 ``` r
 
 plot_effect(
-  data = transform(main_df, Group = ConditionID),
+  data = main_df,
   x = "ConditionID",
   y = "score",
-  fillColourGroup = "Group",
+  fillColourGroup = "Experience",
   ytext = "Score",
   xtext = "Condition"
 )
-#> Warning: Not every combination of 'ConditionID' and 'Group' has data; the
-#> main-effect line averages only the cells that do, so its levels are not based
-#> on the same groups.
-#> `geom_line()`: Each group consists of only one observation.
-#> ℹ Do you need to adjust the group aesthetic?
 ```
 
 ![](getting-started_files/figure-html/unnamed-chunk-5-1.png)

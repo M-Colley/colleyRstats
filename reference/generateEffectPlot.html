@@ -7,7 +7,7 @@
 
     <a class="navbar-brand me-2" href="../index.html">colleyRstats</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.3.2</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.4.0</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -52,8 +52,8 @@
 <span>  <span class="va">x</span>,</span>
 <span>  <span class="va">y</span>,</span>
 <span>  <span class="va">fillColourGroup</span>,</span>
-<span>  ytext <span class="op">=</span> <span class="st">"testylab"</span>,</span>
-<span>  xtext <span class="op">=</span> <span class="st">"testxlab"</span>,</span>
+<span>  ytext <span class="op">=</span> <span class="va">y</span>,</span>
+<span>  xtext <span class="op">=</span> <span class="va">x</span>,</span>
 <span>  legendPos <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="fl">0.1</span>, <span class="fl">0.23</span><span class="op">)</span>,</span>
 <span>  legendHeading <span class="op">=</span> <span class="cn">NULL</span>,</span>
 <span>  shownEffect <span class="op">=</span> <span class="st">"main"</span>,</span>
@@ -71,8 +71,8 @@
 <span>  <span class="va">x</span>,</span>
 <span>  <span class="va">y</span>,</span>
 <span>  <span class="va">fillColourGroup</span>,</span>
-<span>  ytext <span class="op">=</span> <span class="st">"testylab"</span>,</span>
-<span>  xtext <span class="op">=</span> <span class="st">"testxlab"</span>,</span>
+<span>  ytext <span class="op">=</span> <span class="va">y</span>,</span>
+<span>  xtext <span class="op">=</span> <span class="va">x</span>,</span>
 <span>  legendPos <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="fl">0.1</span>, <span class="fl">0.23</span><span class="op">)</span>,</span>
 <span>  legendHeading <span class="op">=</span> <span class="cn">NULL</span>,</span>
 <span>  shownEffect <span class="op">=</span> <span class="st">"main"</span>,</span>
@@ -103,15 +103,15 @@
 
 
 <dt id="arg-fillcolourgroup">fillColourGroup<a class="anchor" aria-label="anchor" href="#arg-fillcolourgroup"></a></dt>
-<dd><p>group to color</p></dd>
+<dd><p>group to color; numeric codes are treated as categories</p></dd>
 
 
 <dt id="arg-ytext">ytext<a class="anchor" aria-label="anchor" href="#arg-ytext"></a></dt>
-<dd><p>label for y-axis</p></dd>
+<dd><p>label for y-axis, by default the name of the column</p></dd>
 
 
 <dt id="arg-xtext">xtext<a class="anchor" aria-label="anchor" href="#arg-xtext"></a></dt>
-<dd><p>label for x-axis</p></dd>
+<dd><p>label for x-axis, by default the name of the column</p></dd>
 
 
 <dt id="arg-legendpos">legendPos<a class="anchor" aria-label="anchor" href="#arg-legendpos"></a></dt>
@@ -135,11 +135,13 @@
 
 
 <dt id="arg-xlabelsoverwrite">xLabelsOverwrite<a class="anchor" aria-label="anchor" href="#arg-xlabelsoverwrite"></a></dt>
-<dd><p>custom labels for x-axis</p></dd>
+<dd><p>custom labels for x-axis: one per level of <code>x</code>, in the
+order of the levels, or named by level, e.g. <code>c(a = "Baseline")</code></p></dd>
 
 
 <dt id="arg-uselatexmarkup">useLatexMarkup<a class="anchor" aria-label="anchor" href="#arg-uselatexmarkup"></a></dt>
-<dd><p>use latex font and markup</p></dd>
+<dd><p><code>TRUE</code>: read Markdown in the title of the y-axis, e.g.
+<code>"**Trust**"</code> (needs 'ggtext'), and draw all text in black</p></dd>
 
 
 <dt id="arg-numbercolors">numberColors<a class="anchor" aria-label="anchor" href="#arg-numbercolors"></a></dt>
@@ -174,7 +176,7 @@ level of <code>x</code>, the mean of the cell means across <code>fillColourGroup
 the quantity a main effect in a factorial ANOVA is about; the mean of the
 raw observations would weight each cell by its size and, in an unbalanced
 design, follow whichever group happens to be larger.</p>
-<p><strong>Error bars</strong> are 95\<!-- % confidence intervals of each cell mean: --></p><ul><li><p><code>subject = NULL</code> (default): nonparametric bootstrap intervals
+<p><strong>Error bars</strong> are 95% confidence intervals of each cell mean:</p><ul><li><p><code>subject = NULL</code> (default): nonparametric bootstrap intervals
 (<code><a href="https://ggplot2.tidyverse.org/reference/hmisc.html" class="external-link">ggplot2::mean_cl_boot()</a></code>, requires 'Hmisc'). These treat every
 observation as independent, i.e. they are <strong>between-subject</strong> intervals.
 That is right for between-subject factors, but for a factor that varies

@@ -81,5 +81,5 @@ R*. Sage.
 rFromNPAV(0.02, N = 180)
 #> Warning: `rFromNPAV()` was deprecated in colleyRstats 0.4.0.
 #> ℹ Please use `effectsize::rank_biserial()` instead.
-#> \effectsize{0.173}, Z=-2.33
+#> \effectsize{.173}, Z=-2.33
 ```

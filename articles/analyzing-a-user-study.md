@@ -38,7 +38,7 @@ main_df$trust <- pmin(7, pmax(1, round(3.5 +
   (main_df$ConditionID != "Baseline") * 0.9 + rnorm(nrow(main_df), sd = 1))))
 ```
 
-Two things matter before any analysis:
+Three things matter before any analysis:
 
 - the participant and condition columns must be **factors** (they are
   above);
@@ -53,11 +53,10 @@ Two things matter before any analysis:
 ## The quick route: one call per dependent variable
 
 [`analyze_and_report()`](https://m-colley.github.io/colleyRstats/reference/analyze_and_report.md)
-runs the whole per-DV pipeline: it checks the assumptions (and phrases
-the justification for the methods section), builds the matching
-`ggstatsplot` figure with automatic parametric/non-parametric selection,
-reports the omnibus test, and – for three or more groups – the
-significant post-hoc comparisons.
+runs the whole per-DV pipeline: it chooses the test that matches the
+design (and phrases the justification for the methods section), builds
+the `ggstatsplot` figure, reports the omnibus test and, for three or
+more groups, the post-hoc comparisons.
 
 ``` r
 
@@ -67,8 +66,8 @@ res <- analyze_and_report(
   design = "within", subject = "Participant",
   ylab = "Mental Demand (TLX)"
 )
-#> A Shapiro--Wilk test on the residuals of the additive model with participant and ConditionID as factors ($n = 72$) indicated no significant deviation from normality ($W = .98$, $p = .245$); therefore, parametric tests were used.
-#> An ANOVA estimation for factorial designs using 'afex' found a significant effect of \ConditionID{} on tlx\_mental (\F{1.92}{44.2}{5.75}, \p{.007}, $\omega_{p}^{2}$ = .11, lower bound of the one-sided 95\% CI: .00).
+#> The tests were chosen a priori from the measurement scale and the design, not from tests of the assumptions: repeated measures were analysed with a paired $t$-test (two conditions) or a repeated-measures ANOVA with Greenhouse--Geisser correction (more than two conditions). A Shapiro--Wilk test on the residuals of the additive model with participant and ConditionID as factors ($n = 72$) did not reject normality ($W = .98$, $p = .245$); this did not determine the test.
+#> An ANOVA estimation for factorial designs using 'afex' found a significant effect of \ConditionID{} on tlx\_mental (\F{1.92}{44.20}{5.75}, \p{.007}, $\omega_{p}^{2}$ = .11, lower bound of the one-sided 95\% CI: .00).
 #> A Student's t post-hoc test (Holm-adjusted) found that Baseline was significantly higher (\m{54.92}, \sd{11.10}) in terms of tlx\_mental compared to HUD (\m{45.88}, \sd{9.76}; \padj{.033}).
 #> A Student's t post-hoc test (Holm-adjusted) found that Baseline was significantly higher (\m{54.92}, \sd{11.10}) in terms of tlx\_mental compared to LED (\m{45.21}, \sd{12.51}; \padj{.015}).
 #> A Student's t post-hoc test (Holm-adjusted) found no significant difference for tlx\_mental between HUD (\m{45.88}, \sd{9.76}) and LED (\m{45.21}, \sd{12.51}; \padj{.823}).
@@ -87,10 +86,10 @@ res$plot
 ``` r
 
 res$methods  # for the Methods section
-#> [1] "A Shapiro--Wilk test on the residuals of the additive model with participant and ConditionID as factors ($n = 72$) indicated no significant deviation from normality ($W = .98$, $p = .245$); therefore, parametric tests were used."
+#> [1] "The tests were chosen a priori from the measurement scale and the design, not from tests of the assumptions: repeated measures were analysed with a paired $t$-test (two conditions) or a repeated-measures ANOVA with Greenhouse--Geisser correction (more than two conditions). A Shapiro--Wilk test on the residuals of the additive model with participant and ConditionID as factors ($n = 72$) did not reject normality ($W = .98$, $p = .245$); this did not determine the test."
 res$text     # the omnibus result
-#> [1] "An ANOVA estimation for factorial designs using 'afex' found a significant effect of \\ConditionID{} on tlx\\_mental (\\F{1.92}{44.2}{5.75}, \\p{.007}, $\\omega_{p}^{2}$ = .11, lower bound of the one-sided 95\\% CI: .00). "
-res$posthoc  # significant pairwise comparisons (NULL for 2 groups)
+#> [1] "An ANOVA estimation for factorial designs using 'afex' found a significant effect of \\ConditionID{} on tlx\\_mental (\\F{1.92}{44.20}{5.75}, \\p{.007}, $\\omega_{p}^{2}$ = .11, lower bound of the one-sided 95\\% CI: .00). "
+res$posthoc  # pairwise comparisons (NULL for 2 groups)
 #> [1] "A Student's t post-hoc test (Holm-adjusted) found that Baseline was significantly higher (\\m{54.92}, \\sd{11.10}) in terms of tlx\\_mental compared to HUD (\\m{45.88}, \\sd{9.76}; \\padj{.033}). " 
 #> [2] "A Student's t post-hoc test (Holm-adjusted) found that Baseline was significantly higher (\\m{54.92}, \\sd{11.10}) in terms of tlx\\_mental compared to LED (\\m{45.21}, \\sd{12.51}; \\padj{.015}). "
 #> [3] "A Student's t post-hoc test (Holm-adjusted) found no significant difference for tlx\\_mental between HUD (\\m{45.88}, \\sd{9.76}) and LED (\\m{45.21}, \\sd{12.51}; \\padj{.823}). "
@@ -110,12 +109,17 @@ battery <- report_all(
   design = "within", subject = "Participant",
   labels = c(tlx_mental = "Mental Demand", trust = "Trust")
 )
-#> A Shapiro--Wilk test on the residuals of the additive model with participant and ConditionID as factors ($n = 72$) indicated no significant deviation from normality ($W = .98$, $p = .245$); therefore, parametric tests were used.
-#> An ANOVA estimation for factorial designs using 'afex' found a significant effect of \ConditionID{} on tlx\_mental (\F{1.92}{44.2}{5.75}, \p{.007}, $\omega_{p}^{2}$ = .11, lower bound of the one-sided 95\% CI: .00).
+#> The tests were chosen a priori from the measurement scale and the design, not from tests of the assumptions: repeated measures were analysed with a paired $t$-test (two conditions) or a repeated-measures ANOVA with Greenhouse--Geisser correction (more than two conditions). A Shapiro--Wilk test on the residuals of the additive model with participant and ConditionID as factors ($n = 72$) did not reject normality ($W = .98$, $p = .245$); this did not determine the test.
+#> An ANOVA estimation for factorial designs using 'afex' found a significant effect of \ConditionID{} on tlx\_mental (\F{1.92}{44.20}{5.75}, \p{.007}, $\omega_{p}^{2}$ = .11, lower bound of the one-sided 95\% CI: .00).
 #> A Student's t post-hoc test (Holm-adjusted) found that Baseline was significantly higher (\m{54.92}, \sd{11.10}) in terms of tlx\_mental compared to HUD (\m{45.88}, \sd{9.76}; \padj{.033}).
 #> A Student's t post-hoc test (Holm-adjusted) found that Baseline was significantly higher (\m{54.92}, \sd{11.10}) in terms of tlx\_mental compared to LED (\m{45.21}, \sd{12.51}; \padj{.015}).
 #> A Student's t post-hoc test (Holm-adjusted) found no significant difference for tlx\_mental between HUD (\m{45.88}, \sd{9.76}) and LED (\m{45.21}, \sd{12.51}; \padj{.823}).
-#> A Shapiro--Wilk test on the residuals of the additive model with participant and ConditionID as factors ($n = 72$) indicated no significant deviation from normality ($W = .97$, $p = .089$); therefore, parametric tests were used.
+#> Warning: `trust` looks like an ordinal rating (few ordered levels). This
+#> pipeline tests it as a metric or rank-based variable, which can distort effect
+#> sizes and error rates (Liddell & Kruschke, 2018). For an ordinal model use
+#> fit_recommended(data, outcome = "trust", ..., outcome_type = "ordinal")
+#> (cumulative link model) and plot_fit() for the figure.
+#> The tests were chosen a priori from the measurement scale and the design, not from tests of the assumptions: repeated measures were analysed with a paired $t$-test (two conditions) or a repeated-measures ANOVA with Greenhouse--Geisser correction (more than two conditions). A Shapiro--Wilk test on the residuals of the additive model with participant and ConditionID as factors ($n = 72$) did not reject normality ($W = .97$, $p = .089$); this did not determine the test.
 #> An ANOVA estimation for factorial designs using 'afex' found a significant effect of \ConditionID{} on trust (\F{1.77}{40.77}{7.37}, \p{.003}, $\omega_{p}^{2}$ = .14, lower bound of the one-sided 95\% CI: .01).
 #> A Student's t post-hoc test (Holm-adjusted) found no significant difference for trust between Baseline (\m{3.42}, \sd{1.10}) and HUD (\m{4.12}, \sd{1.08}; \padj{.075}).
 #> A Student's t post-hoc test (Holm-adjusted) found that LED was significantly higher (\m{4.46}, \sd{0.78}) in terms of trust compared to Baseline (\m{3.42}, \sd{1.10}; \padj{.002}).
@@ -128,6 +132,10 @@ battery$summary
 #> 1 0.006577594 0.006577594
 #> 2 0.002635125 0.005270249
 ```
+
+The warning names `trust`, because it is a rating with few levels. An
+ordinal model suits such an outcome better, see
+[`vignette("choosing-a-test")`](https://m-colley.github.io/colleyRstats/articles/choosing-a-test.md).
 
 ## Step by step, if you prefer control
 
@@ -157,21 +165,25 @@ differences) – not the raw scores per condition, which also carry the
 spread between participants.
 
 [`assumption_methods_text()`](https://m-colley.github.io/colleyRstats/reference/assumption_methods_text.md)
-turns the same checks into the sentence reviewers expect next to the
-choice of test:
+writes the sentence that reviewers expect next to the choice of test. It
+states that the design determined the test and gives the result of the
+check as a diagnostic:
 
 ``` r
 
 assumption_methods_text(main_df, x = "ConditionID", y = "tlx_mental", subject = "Participant")
-#> A Shapiro--Wilk test on the residuals of the additive model with participant and ConditionID as factors ($n = 72$) indicated no significant deviation from normality ($W = .98$, $p = .245$); therefore, parametric tests were used.
+#> The tests were chosen a priori from the measurement scale and the design, not from tests of the assumptions: repeated measures were analysed with a paired $t$-test (two conditions) or a repeated-measures ANOVA with Greenhouse--Geisser correction (more than two conditions). A Shapiro--Wilk test on the residuals of the additive model with participant and ConditionID as factors ($n = 72$) did not reject normality ($W = .98$, $p = .245$); this did not determine the test.
 ```
 
-### 2. Plot with automatic test selection
+### 2. Plot the data with the test
 
-The `gg*WithPriorNormalityCheck*` wrappers run the normality check and
-pick the parametric or non-parametric variant for you. The `Asterisk`
-versions annotate significant pairwise comparisons with APA-style stars
-instead of p-values:
+[`plot_within_stats()`](https://m-colley.github.io/colleyRstats/reference/ggwithinstatsWithPriorNormalityCheck.md)
+and
+[`plot_between_stats()`](https://m-colley.github.io/colleyRstats/reference/ggbetweenstatsWithPriorNormalityCheck.md)
+draw the data together with the test that matches the design.
+`selection = "pretest"` lets a normality check choose between the
+parametric and the rank-based test. The `_asterisk` versions annotate
+significant pairwise comparisons with stars instead of p-values:
 
 ``` r
 
@@ -182,8 +194,6 @@ plot_within_stats_asterisk(
   xlabels = c("Baseline", "HUD", "LED"),
   subject = "Participant"
 )
-#> Scale for x is already present.
-#> Adding another scale for x, which will replace the existing scale.
 ```
 
 ![](analyzing-a-user-study_files/figure-html/unnamed-chunk-10-1.png)
@@ -195,8 +205,8 @@ is
 
 ### 3. Factorial designs: the Aligned Rank Transform
 
-When there is more than one factor and normality is violated, the
-standard non-parametric route is the Aligned Rank Transform (ARTool).
+The Aligned Rank Transform (ARTool) gives a rank-based analysis that
+also covers designs with more than one factor.
 [`reportART()`](https://m-colley.github.io/colleyRstats/reference/reportART.md)
 turns the ANOVA table into LaTeX sentences, and
 [`reportArtCon()`](https://m-colley.github.io/colleyRstats/reference/reportArtCon.md)
@@ -247,7 +257,7 @@ full-width 7 in):
 
 fig_path <- file.path(tempdir(), "tlx-mental.pdf")
 save_paper_figure(res$plot, fig_path, columns = 2)
-#> Saved figure to '/tmp/RtmpyaogYi/tlx-mental.pdf' (7 x 4.66666666666667 in, base font 9 pt).
+#> Saved figure to '/tmp/RtmpefgWrP/tlx-mental.pdf' (7 x 4.67 in, base font 9 pt).
 ```
 
 The LaTeX macros used by the reporters (`\F`, `\p`, `\m`, …) are defined

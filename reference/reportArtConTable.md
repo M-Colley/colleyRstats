@@ -158,7 +158,7 @@ if (requireNamespace("ARTool", quietly = TRUE) &&
 }
 #> NOTE: Results may be misleading due to involvement in interactions
 #> % latex table generated in R 4.6.2 by xtable 1.8-8 package
-#> % Wed Dec 30 17:28:55 2026
+#> % Fri Jan  1 23:22:42 2027
 #> \begin{table}[ht]
 #> \centering
 #> \caption{Post-hoc ART-C contrasts for independent variable \mode{} and dependent variable \score{}. Positive t-values mean that the first-named level is higher than the second-named on the aligned-rank scale; for negative t-values, the second-named level is. p-values are Holm-adjusted. Effect size reported as rank-biserial correlation (r) with a two-sided 95\% confidence interval.} 
@@ -169,8 +169,8 @@ if (requireNamespace("ARTool", quietly = TRUE) &&
 #> Comparison & t & df & p-adjusted & r & 95\% CI & Sig. \\ 
 #>   \hline
 #> Both - Eye & -6.64 & 36 & $<$.001 & .97 & [.92, .99] & yes \\ 
-#>   Both - Hand & -13.95 & 36 & $<$.001 & 1.00 & [1.00, 1.00] & yes \\ 
-#>   Eye - Hand & -7.31 & 36 & $<$.001 & 1.00 & [1.00, 1.00] & yes \\ 
+#>   Both - Hand & -13.95 & 36 & $<$.001 & 1.00 &  & yes \\ 
+#>   Eye - Hand & -7.31 & 36 & $<$.001 & 1.00 &  & yes \\ 
 #>    \hline
 #> \end{tabular}
 #> \endgroup

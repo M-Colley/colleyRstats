@@ -5,7 +5,7 @@
 | Status | Usage | Miscellaneous |
 |----|----|----|
 | [![R build status](https://github.com/M-Colley/colleyRstats/workflows/R-CMD-check/badge.svg)](https://github.com/M-Colley/colleyRstats) | [![Total downloads](https://cranlogs.r-pkg.org/badges/grand-total/colleyRstats?color=blue)](https://CRAN.R-project.org/package=colleyRstats) | [![codecov](https://codecov.io/gh/M-Colley/colleyRstats/branch/main/graph/badge.svg?token=ddrxwt0bj8)](https://app.codecov.io/gh/M-Colley/colleyRstats) |
-| [![lifecycle](https://img.shields.io/badge/lifecycle-experimental-red.svg)](https://lifecycle.r-lib.org/articles/stages.html) | [![Daily downloads](https://cranlogs.r-pkg.org/badges/last-day/colleyRstats?color=blue)](https://CRAN.R-project.org/package=colleyRstats) | [![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.18046754.svg)](https://doi.org/10.5281/zenodo.18046754) |
+| [![lifecycle](https://img.shields.io/badge/lifecycle-experimental-red.svg)](https://lifecycle.r-lib.org/articles/stages.html) | [![Daily downloads](https://cranlogs.r-pkg.org/badges/last-day/colleyRstats?color=blue)](https://CRAN.R-project.org/package=colleyRstats) | [![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.16875754.svg)](https://doi.org/10.5281/zenodo.16875754) |
 
 `colleyRstats` is a collection of custom R functions that streamline
 statistical analysis and result reporting. Built upon popular R packages
@@ -42,14 +42,16 @@ tasks easier.
   `\input{}`s.
 - **Automated Assumption Checking**: For ANOVA models, automatically
   verify normality and homogeneity of variance.
-- **Enhanced `ggstatsplot` Wrappers**: Automatically switch between
-  parametric and non-parametric versions of tests based on the data’s
-  characteristics.
+- **`ggstatsplot` Wrappers**: Draw the data together with the test that
+  matches the design: Welch’s tests between subjects, paired or
+  repeated-measures tests within subjects. `selection = "pretest"` lets
+  a normality check choose between the parametric and the rank-based
+  test.
 - **Principled Test Selection**:
   [`recommend_test()`](https://m-colley.github.io/colleyRstats/reference/recommend_test.md)
-  inspects your data (scale, clustering, assumptions) and recommends the
-  matching model – including mixed models – with a ready-to-edit fit
-  call and methods sentence.
+  reads the measurement scale and the design from your data and
+  recommends the matching model, including mixed models, with a
+  ready-to-edit fit call and methods sentence.
 - **APA-Compliant Reporting**: Copy-paste-ready results in LaTeX format,
   suitable for academic publications; reporters cover ART, Dunn, nparLD,
   GLMM/CLMM, and ggstatsplot results.
@@ -99,7 +101,7 @@ The quickest way to see what the package does is the one-call pipeline:
 library(colleyRstats)
 
 result <- analyze_and_report(mtcars, dv = "mpg", iv = "cyl")
-result$plot       # ggstatsplot figure (parametric/non-parametric auto-selected)
+result$plot       # ggstatsplot figure with the test that matches the design
 result$sentences  # methods sentence + omnibus result + post-hoc comparisons
 ```
 
@@ -252,26 +254,40 @@ manuscript sentence.
 
 ``` r
 
-fit <- fit_recommended(data, outcome = "rating", predictors = "condition", cluster = "participant")
-#> Coerced `rating` to an ordered factor with 4 levels (2 < 3 < 4 < ...).
-#> Fitted: Cumulative Link Mixed Model (CLMM) -- ordinal::clmm(rating ~ condition + (1 | participant), data = your_data)
+set.seed(2)
+n <- 24
+ratings <- data.frame(
+  participant = factor(rep(1:n, each = 3)),
+  condition = factor(rep(c("A", "B", "C"), times = n))
+)
+latent <- rep(rnorm(n), each = 3) + c(A = 0, B = 1, C = 2.5)[ratings$condition] + rlogis(3 * n)
+ratings$rating <- as.integer(cut(latent, c(-Inf, 0, 1, 2, 3, Inf)))
 
-fit$text
+fit <- fit_recommended(ratings, outcome = "rating", predictors = "condition", cluster = "participant")
+#> Coerced `rating` to an ordered factor with 5 levels (1 < 2 < 3 < ...).
+#> Fitted: Cumulative Link Mixed Model (CLMM) -- ordinal::clmm(rating ~ condition + (1 | participant), nAGQ = 20, data = dplyr::ungroup(your_data) |> dplyr::mutate(rating = ordered(rating)))
+
+fit$text   # shortened here: model fit and random effects follow the main effect
 #> A cumulative link mixed model (logit link) was fitted for rating. Model terms
-#>   were tested with Type III Wald $\chi^2$ tests. Coefficients are reported as
-#>   odds ratios (OR) and are treatment contrasts against each factor's reference level.
+#>   were tested with Type III Wald $\chi^2$ tests. Odds ratios above 1 indicate
+#>   higher odds of a higher rating.
 #> The main effect of \textit{condition} on rating was significant
-#>   ($\chi^2(2) = 24.39$, \pminor{0.001}).
-#> The contrast \textit{B} vs.\ \textit{A} of \textit{condition} on rating was significant
-#>   ($OR = 3.15$, 95\% CI $[1.01, 9.80]$, $z = 1.98$, \p{0.048}).
-#> The contrast \textit{C} vs.\ \textit{A} of \textit{condition} on rating was significant
-#>   ($OR = 50.00$, 95\% CI $[10.43, 239.76]$, $z = 4.89$, \pminor{0.001}).
+#>   ($\chi^2(2) = 15.00$, \pminor{.001}).
+#> The contrast \textit{A} vs.\ \textit{B} of \textit{condition} on rating was not significant
+#>   ($b_{\mathrm{logit}} = -1.31$ ($OR = 0.27$), Bonferroni-adjusted 95\% CI $[-2.73, 0.12]$,
+#>   $z = -2.19$, \padj{.057}, Holm-adjusted).
+#> The contrast \textit{A} vs.\ \textit{C} of \textit{condition} on rating was significant
+#>   ($b_{\mathrm{logit}} = -2.53$ ($OR = 0.08$), Bonferroni-adjusted 95\% CI $[-4.09, -0.96]$,
+#>   $z = -3.87$, \padjminor{.001}, Holm-adjusted).
+#> The contrast \textit{B} vs.\ \textit{C} of \textit{condition} on rating was not significant
+#>   ($b_{\mathrm{logit}} = -1.22$ ($OR = 0.30$), Bonferroni-adjusted 95\% CI $[-2.57, 0.13]$,
+#>   $z = -2.17$, \padj{.057}, Holm-adjusted).
 
-fit$contrasts   # Holm-adjusted pairwise comparisons, one family per factor
-#>        term contrast estimate SE    df statistic p.value adjust
-#> 1 condition    A - B   -1.15 0.580 Inf     -1.98  0.0480   holm
-#> 2 condition    A - C   -3.91 0.800 Inf     -4.89 <0.0001   holm
-#> 3 condition    B - C   -2.77 0.700 Inf     -3.95  0.0002   holm
+fit$contrasts[c("term", "level1", "level2", "estimate", "SE", "statistic", "p.value", "adjust")]
+#>        term level1 level2  estimate        SE statistic      p.value adjust
+#> 1 condition      A      B -1.307308 0.5959887 -2.193511 0.0565411379   holm
+#> 2 condition      A      C -2.525945 0.6525608 -3.870820 0.0003254094   holm
+#> 3 condition      B      C -1.218637 0.5627024 -2.165687 0.0565411379   holm
 ```
 
 `plot_fit(fit)` draws the analyzed observations and annotates them with
@@ -284,20 +300,29 @@ the final analyzed rows, including any participant exclusions.
 It covers cumulative link models with and without random effects, linear
 and generalized linear mixed models (with by-participant random slopes
 when trials repeat within a condition), negative-binomial models for
-over-dispersed counts, GLMs, ART, nparLD, clustered multinomial models,
-Type III and HC3-robust factorial ANOVA, and the classical ANOVA / Welch
-/ Kruskal-Wallis / Wilcoxon tests. Every model term gets an omnibus test
-before the coefficients, and linear mixed models use Satterthwaite
-degrees of freedom.
-
-One thing worth knowing: an outcome whose scores stay **whole numbers**
-is taken for a count, and
+over-dispersed counts, GLMs, clustered multinomial models, permutation
+tests for nominal outcomes, repeated-measures ANOVA, HC3-robust
+factorial ANOVA and Welch’s tests. Every model term gets an omnibus test
+before the pairwise contrasts, and linear mixed models use Satterthwaite
+degrees of freedom. Some participants give almost the same answer in all
+trials of a condition. When a mixed model for yes/no answers or ratings
+has no valid test because of them,
 [`fit_recommended()`](https://m-colley.github.io/colleyRstats/reference/fit_recommended.md)
-says so in a message. Raw NASA-TLX subscales on 0-100 in steps of 5 are
-recognised as bounded scores and treated as continuous, but a single
-MISC rating or item-level ratings are not. Pass
-`outcome_type = "continuous"` (or `"ordinal"`) when the classification
-is wrong;
+compares one value per participant and condition and says so.
+
+The design decides which test a continuous outcome gets. Choosing the
+test with a normality test changes the error rates of the test that
+follows, so the normality result is stored as a diagnostic.
+`selection = "pretest"` restores the choice made up to version 0.3.2,
+which can lead to an ordinary ANOVA, ART, nparLD, or a Kruskal-Wallis or
+Wilcoxon test.
+
+One thing worth knowing: **whole numbers** do not show which scale they
+come from. With at most 11 distinct values they are taken for an ordinal
+rating. With more, they are taken for a count when they include zeros
+and do not look like a 0-100 score, and for a continuous outcome
+otherwise; a message names the rule. Pass `outcome_type = "continuous"`
+(or `"ordinal"`, `"count"`) when the classification is wrong;
 [`use_study_project()`](https://m-colley.github.io/colleyRstats/reference/use_study_project.md)
 writes those declarations for you.
 
@@ -342,11 +367,13 @@ check_assumptions_anova(data = main_df, y = "dependent_var", factors = c("factor
 
 ### `plot_within_stats_asterisk` and `plot_between_stats_asterisk`
 
-These functions include APA-compliant asterisks (e.g., \*\*\* for p \<
-0.001) on your ggwithinstats or ggbetweenstats plots. They automatically
-adjust for the appropriate test based on the data’s normality, and with
-more than two groups draw one bracket per significant (Holm-adjusted)
-pairwise comparison.
+These functions add asterisks (e.g., \*\*\* for p \< .001) to
+ggwithinstats or ggbetweenstats plots. The test follows from the design:
+Welch’s tests between subjects, a paired t-test or a repeated-measures
+ANOVA within subjects. `selection = "pretest"` lets a normality check
+choose between these and the rank-based tests. With more than two
+groups, one bracket is drawn per significant pairwise comparison. The
+p-values are adjusted for all pairs.
 
 The within-subjects variants pair each participant with themselves, so
 they need the participant column:
@@ -371,6 +398,8 @@ their row order.
 Example](reference/figures/ggwithinstatsWithPriorNormalityCheckAsterisk.png)
 
 plot_within_stats_asterisk Plot Example
+
+The figure shows simulated data (`data-raw/readme_figure.R`).
 
 ### `plot_effect`
 
@@ -456,7 +485,7 @@ table form. Both versions output LaTeX-ready results:
 ``` r
 
 d <- dunnTest(dependent_var ~ factor1, data = main_df, method = "holm")
-report_dunn_test(main_df, d, iv = "factor1", dv = "dependent_var")
+report_dunn_test(d, main_df, iv = "factor1", dv = "dependent_var")
 ```
 
 ### `report_art`
@@ -566,7 +595,7 @@ can be used to clean or preprocess your data.
 
 ``` r
 
-new_df <- replace_values(main_df, to_replace = c("bad_val1", "bad_val2"), replace_with = c("good_val1", "good_val2"))
+new_df <- colleyRstats::replace_values(main_df, to_replace = c("bad_val1", "bad_val2"), replace_with = c("good_val1", "good_val2"))
 ```
 
 ## Using NPAV (Lüpsen) with this package
@@ -626,15 +655,17 @@ Colley](https://m-colley.github.io/).
 
 ## Citations
 
+`citation("colleyRstats")` prints this entry for the version you have
+installed.
+
 ``` bibtex
 @misc{colley2025rstats,
   author       = {Mark Colley},
   title        = {colleyRstats: Functions to Streamline Statistical Analysis and Reporting},
-  year         = {2025},
+  year         = {2027},
   howpublished = {\url{https://github.com/M-Colley/colleyRstats}},
   note         = {A collection of custom R functions for streamlining statistical analysis, visualizations, and APA-compliant reporting.},
-  doi          = {10.5281/zenodo.18046754},
-  url          = {https://doi.org/10.5281/zenodo.18046754},
+  doi          = {10.5281/zenodo.16875754},
 }
 ```
 
@@ -706,8 +737,8 @@ it.
 
 ## Choosing a test
 
-Inspect the data and get the matching model, with a fit call and a
-methods sentence you can edit.
+Get the model that matches the measurement scale and the design, with a
+fit call and a methods sentence you can edit.
 
 - [`recommend_test()`](https://m-colley.github.io/colleyRstats/reference/recommend_test.md)
   [`recommend_analysis()`](https://m-colley.github.io/colleyRstats/reference/recommend_test.md)
@@ -734,9 +765,9 @@ methods sentence you can edit.
 
 ## Plots
 
-Figures that reuse fitted model tests, `ggstatsplot` wrappers that pick
-the parametric or non-parametric test for you, effect plots, and
-multi-objective optimisation plots.
+Figures that reuse fitted model tests, `ggstatsplot` wrappers that show
+the test that matches the design, effect plots, and multi-objective
+optimisation plots.
 
 - [`plot_fit()`](https://m-colley.github.io/colleyRstats/reference/plot_fit.md)
   : Plot observations with the tests from a fitted analysis
@@ -745,33 +776,25 @@ multi-objective optimisation plots.
   [`plot_between_stats()`](https://m-colley.github.io/colleyRstats/reference/ggbetweenstatsWithPriorNormalityCheck.md)
   :
 
-  Check the data's distribution. If non-normal, take the non-parametric
-  variant of *ggbetweenstats*. x and y have to be in parentheses, e.g.,
-  "ConditionID".
+  Compare independent groups with *ggbetweenstats*
 
 - [`ggbetweenstatsWithPriorNormalityCheckAsterisk()`](https://m-colley.github.io/colleyRstats/reference/ggbetweenstatsWithPriorNormalityCheckAsterisk.md)
   [`plot_between_stats_asterisk()`](https://m-colley.github.io/colleyRstats/reference/ggbetweenstatsWithPriorNormalityCheckAsterisk.md)
   :
 
-  Check the data's distribution. If non-normal, take the non-parametric
-  variant of *ggbetweenstats*. x and y have to be in parentheses, e.g.,
-  "ConditionID".
+  Compare independent groups with *ggbetweenstats* and asterisks
 
 - [`ggwithinstatsWithPriorNormalityCheck()`](https://m-colley.github.io/colleyRstats/reference/ggwithinstatsWithPriorNormalityCheck.md)
   [`plot_within_stats()`](https://m-colley.github.io/colleyRstats/reference/ggwithinstatsWithPriorNormalityCheck.md)
   :
 
-  Check the data's distribution. If non-normal, take the non-parametric
-  variant of *ggwithinstats*. x and y have to be in parentheses, e.g.,
-  "ConditionID".
+  Compare within-subjects conditions with *ggwithinstats*
 
 - [`ggwithinstatsWithPriorNormalityCheckAsterisk()`](https://m-colley.github.io/colleyRstats/reference/ggwithinstatsWithPriorNormalityCheckAsterisk.md)
   [`plot_within_stats_asterisk()`](https://m-colley.github.io/colleyRstats/reference/ggwithinstatsWithPriorNormalityCheckAsterisk.md)
   :
 
-  Check the data's distribution. If non-normal, take the non-parametric
-  variant of *ggwithinstats*. x and y have to be in parentheses, e.g.,
-  "ConditionID". Add Asterisks instead of p-values.
+  Compare within-subjects conditions with *ggwithinstats* and asterisks
 
 - [`generateEffectPlot()`](https://m-colley.github.io/colleyRstats/reference/generateEffectPlot.md)
   [`plot_effect()`](https://m-colley.github.io/colleyRstats/reference/generateEffectPlot.md)
@@ -832,7 +855,7 @@ APA-compliant, LaTeX-ready sentences and tables for each model family.
 
 - [`reportArtCon()`](https://m-colley.github.io/colleyRstats/reference/reportArtCon.md)
   [`report_art_con()`](https://m-colley.github.io/colleyRstats/reference/reportArtCon.md)
-  : Report significant ART contrasts (art.con) as LaTeX text
+  : Report ART contrasts (art.con) as LaTeX text
 
 - [`reportArtConTable()`](https://m-colley.github.io/colleyRstats/reference/reportArtConTable.md)
   [`report_art_con_table()`](https://m-colley.github.io/colleyRstats/reference/reportArtConTable.md)
@@ -864,7 +887,7 @@ APA-compliant, LaTeX-ready sentences and tables for each model family.
 
 - [`reportggstatsplotPostHoc()`](https://m-colley.github.io/colleyRstats/reference/reportggstatsplotPostHoc.md)
   [`report_ggstatsplot_posthoc()`](https://m-colley.github.io/colleyRstats/reference/reportggstatsplotPostHoc.md)
-  : Report significant post-hoc pairwise comparisons
+  : Report post-hoc pairwise comparisons of a ggstatsplot object
 
 - [`reportMeanAndSD()`](https://m-colley.github.io/colleyRstats/reference/reportMeanAndSD.md)
   [`report_mean_sd()`](https://m-colley.github.io/colleyRstats/reference/reportMeanAndSD.md)

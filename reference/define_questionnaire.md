@@ -165,8 +165,8 @@ define_questionnaire(
   higher = "better"
 )
 list_questionnaires()[1, ]
-#>          key                          name n_items n_subscales scale higher_is
-#> 1 acceptance Van der Laan acceptance scale       9           2  -2-2    better
-#>                                                    reference
-#> 1 Van der Laan, Heino & De Waard (1997), Transp. Res. C 5(1)
+#>          key                          name n_items n_subscales   scale
+#> 1 acceptance Van der Laan acceptance scale       9           2 -2 to 2
+#>   higher_is                                                  reference
+#> 1    better Van der Laan, Heino & De Waard (1997), Transp. Res. C 5(1)
 ```

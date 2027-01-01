@@ -7,7 +7,7 @@
 
     <a class="navbar-brand me-2" href="../index.html">colleyRstats</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.3.2</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.4.0</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -69,8 +69,9 @@ objective as one to be <em>minimised</em>. Pass <code>TRUE</code> when larger is
 better for every objective – as it is for trust, acceptance, perceived
 safety and most other rating-scale outcomes – or a logical vector with one
 entry per objective for a mixed problem, e.g. <code>c(TRUE, TRUE, FALSE)</code>
-to maximise the first two and minimise the third. This removes the need to
-pass negated copies of your own columns.</p></dd>
+to maximise the first two and minimise the third. A vector with names is
+matched to <code>objectives</code> by name. This removes the need to pass negated
+copies of your own columns.</p></dd>
 
 </dl></div>
     <div class="section level2">

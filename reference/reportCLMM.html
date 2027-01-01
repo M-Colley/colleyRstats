@@ -7,7 +7,9 @@ independent of the contrast coding); each location coefficient is then
 reported – as an odds ratio for the logit link (the multiplicative change
 in the odds of being in a higher outcome category), as the raw coefficient
 with the link named otherwise – with its confidence interval, z statistic
-and p-value, labelled as the contrast it is (see reportGLMM())."><meta property="og:description" content="Reporter for ordinal proportional-odds models fitted with ordinal:
+and p-value, labelled as the contrast it is (see reportGLMM()). Likelihood-ratio
+tests replace all Wald tests when a condition has only the lowest or only the
+highest category."><meta property="og:description" content="Reporter for ordinal proportional-odds models fitted with ordinal:
 cumulative link mixed models (ordinal::clmm) and their fixed-effects
 counterpart (ordinal::clm). Each model term is first tested with a
 Type III Wald \(\chi^2\) test (emmeans::joint_tests(),
@@ -15,7 +17,9 @@ independent of the contrast coding); each location coefficient is then
 reported – as an odds ratio for the logit link (the multiplicative change
 in the odds of being in a higher outcome category), as the raw coefficient
 with the link named otherwise – with its confidence interval, z statistic
-and p-value, labelled as the contrast it is (see reportGLMM())."></head><body>
+and p-value, labelled as the contrast it is (see reportGLMM()). Likelihood-ratio
+tests replace all Wald tests when a condition has only the lowest or only the
+highest category."></head><body>
     <a href="#main" class="visually-hidden-focusable">Skip to contents</a>
 
 
@@ -23,7 +27,7 @@ and p-value, labelled as the contrast it is (see reportGLMM())."></head><body>
 
     <a class="navbar-brand me-2" href="../index.html">colleyRstats</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.3.2</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.4.0</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -66,7 +70,9 @@ independent of the contrast coding); each location coefficient is then
 reported – as an odds ratio for the logit link (the multiplicative change
 in the odds of being in a higher outcome category), as the raw coefficient
 with the link named otherwise – with its confidence interval, z statistic
-and p-value, labelled as the contrast it is (see <code><a href="reportGLMM.html">reportGLMM()</a></code>).</p>
+and p-value, labelled as the contrast it is (see <code><a href="reportGLMM.html">reportGLMM()</a></code>). Likelihood-ratio
+tests replace all Wald tests when a condition has only the lowest or only the
+highest category.</p>
     </div>
 
     <div class="section level2">
@@ -78,7 +84,9 @@ and p-value, labelled as the contrast it is (see <code><a href="reportGLMM.html"
 <span>  conf_level <span class="op">=</span> <span class="fl">0.95</span>,</span>
 <span>  write_to_clipboard <span class="op">=</span> <span class="cn">FALSE</span>,</span>
 <span>  sink_to <span class="op">=</span> <span class="cn">NULL</span>,</span>
-<span>  omnibus <span class="op">=</span> <span class="cn">TRUE</span></span>
+<span>  omnibus <span class="op">=</span> <span class="cn">TRUE</span>,</span>
+<span>  alpha <span class="op">=</span> <span class="fl">0.05</span>,</span>
+<span>  coefficients <span class="op">=</span> <span class="cn">TRUE</span></span>
 <span><span class="op">)</span></span>
 <span></span>
 <span><span class="fu">report_clmm</span><span class="op">(</span></span>
@@ -88,7 +96,9 @@ and p-value, labelled as the contrast it is (see <code><a href="reportGLMM.html"
 <span>  conf_level <span class="op">=</span> <span class="fl">0.95</span>,</span>
 <span>  write_to_clipboard <span class="op">=</span> <span class="cn">FALSE</span>,</span>
 <span>  sink_to <span class="op">=</span> <span class="cn">NULL</span>,</span>
-<span>  omnibus <span class="op">=</span> <span class="cn">TRUE</span></span>
+<span>  omnibus <span class="op">=</span> <span class="cn">TRUE</span>,</span>
+<span>  alpha <span class="op">=</span> <span class="fl">0.05</span>,</span>
+<span>  coefficients <span class="op">=</span> <span class="cn">TRUE</span></span>
 <span><span class="op">)</span></span></code></pre></div>
     </div>
 
@@ -126,6 +136,20 @@ raw coefficients for probit, cloglog and other links) or
 <dd><p>Logical. Report the Type III omnibus test of every model term
 before the coefficients. Default <code>TRUE</code>; needs <span class="pkg">emmeans</span>.</p></dd>
 
+
+<dt id="arg-alpha">alpha<a class="anchor" aria-label="anchor" href="#arg-alpha"></a></dt>
+<dd><p>Significance level used for "was significant" in the sentences.
+Default 0.05.</p></dd>
+
+
+<dt id="arg-coefficients">coefficients<a class="anchor" aria-label="anchor" href="#arg-coefficients"></a></dt>
+<dd><p>Logical. Report one sentence per fixed-effect
+coefficient. Default <code>TRUE</code>; these are unadjusted tests, and factor
+coefficients are contrasts against the reference level, not pairwise
+comparisons. <code>FALSE</code> keeps the omnibus tests and the slopes of numeric
+covariates; <code><a href="fit_recommended.html">fit_recommended()</a></code> uses it and writes the pairwise sentences
+from its multiplicity-adjusted post hoc contrasts instead.</p></dd>
+
 </dl></div>
     <div class="section level2">
     <h2 id="value">Value<a class="anchor" aria-label="anchor" href="#value"></a></h2>
@@ -138,7 +162,23 @@ text is also emitted via <code><a href="https://rdrr.io/r/base/message.html" cla
 (cut-points, including the <code>threshold.1</code>/<code>spacing</code> parameters of
 equidistant thresholds), scale effects and nominal effects are not
 predictor effects on the location, so unlike <code><a href="reportGLMM.html">reportGLMM()</a></code> this reporter
-has no <code>include_intercept</code> argument.</p>
+has no <code>include_intercept</code> argument. The text names the scale and nominal effects.
+With scale effects, the odds ratio of a condition differs between the ratings, so the
+coefficients are then on the logit scale.</p>
+<p>Models of <code><a href="https://rdrr.io/pkg/ordinal/man/clmmOld.html" class="external-link">ordinal::clmm2()</a></code>, the older version of <code>clmm()</code>, are refused, because
+their standard errors can be far too small. In simulated ratings of 40 participants in
+three conditions, with scale effects but no other effect, 62% of the tests were
+significant. <span class="pkg">ordinal</span> gave a warning for 98% of the wrong models. Fit the same model
+with <code>clmm()</code>.</p>
+<p>Fit a <code>clmm()</code> with one random intercept with <code>nAGQ = 20</code>. Without
+quadrature, <span class="pkg">ordinal</span> can return standard errors that are far too small,
+so that p is 0 without any effect. <code>reportCLMM()</code> compares the standard
+errors of such a model with those from quadrature and stops when they differ
+by more than 25%. When the SD of the random intercepts is above 5, these standard
+errors are not reliable either, and all tests are likelihood-ratio tests.</p>
+<p>Standardize numeric predictors with <code><a href="https://rdrr.io/r/base/scale.html" class="external-link">scale()</a></code>. The sections "Numeric predictors",
+"Random slopes", "Data of the model" and "R squared and ICC" of <code><a href="reportGLMM.html">reportGLMM()</a></code> also
+apply here.</p>
     </div>
     <div class="section level2">
     <h2 id="naming">Naming<a class="anchor" aria-label="anchor" href="#naming"></a></h2>
@@ -158,14 +198,17 @@ for removal, and existing scripts keep working unchanged.</p>
     <div class="sourceCode"><pre class="sourceCode r"><code><span class="r-in"><span><span class="co"># \donttest{</span></span></span>
 <span class="r-in"><span><span class="kw">if</span> <span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/ns-load.html" class="external-link">requireNamespace</a></span><span class="op">(</span><span class="st">"ordinal"</span>, quietly <span class="op">=</span> <span class="cn">TRUE</span><span class="op">)</span> <span class="op">&amp;&amp;</span></span></span>
 <span class="r-in"><span>  <span class="fu"><a href="https://rdrr.io/r/base/ns-load.html" class="external-link">requireNamespace</a></span><span class="op">(</span><span class="st">"parameters"</span>, quietly <span class="op">=</span> <span class="cn">TRUE</span><span class="op">)</span><span class="op">)</span> <span class="op">{</span></span></span>
-<span class="r-in"><span>  <span class="va">m</span> <span class="op">&lt;-</span> <span class="fu">ordinal</span><span class="fu">::</span><span class="fu"><a href="https://rdrr.io/pkg/ordinal/man/clmm.html" class="external-link">clmm</a></span><span class="op">(</span><span class="va">rating</span> <span class="op">~</span> <span class="va">temp</span> <span class="op">+</span> <span class="va">contact</span> <span class="op">+</span> <span class="op">(</span><span class="fl">1</span> <span class="op">|</span> <span class="va">judge</span><span class="op">)</span>, data <span class="op">=</span> <span class="fu">ordinal</span><span class="fu">::</span><span class="va"><a href="https://rdrr.io/pkg/ordinal/man/wine.html" class="external-link">wine</a></span><span class="op">)</span></span></span>
+<span class="r-in"><span>  <span class="va">m</span> <span class="op">&lt;-</span> <span class="fu">ordinal</span><span class="fu">::</span><span class="fu"><a href="https://rdrr.io/pkg/ordinal/man/clmm.html" class="external-link">clmm</a></span><span class="op">(</span><span class="va">rating</span> <span class="op">~</span> <span class="va">temp</span> <span class="op">+</span> <span class="va">contact</span> <span class="op">+</span> <span class="op">(</span><span class="fl">1</span> <span class="op">|</span> <span class="va">judge</span><span class="op">)</span>, data <span class="op">=</span> <span class="fu">ordinal</span><span class="fu">::</span><span class="va"><a href="https://rdrr.io/pkg/ordinal/man/wine.html" class="external-link">wine</a></span>, nAGQ <span class="op">=</span> <span class="fl">20</span><span class="op">)</span></span></span>
 <span class="r-in"><span>  <span class="fu">reportCLMM</span><span class="op">(</span><span class="va">m</span>, dv <span class="op">=</span> <span class="st">"wine rating"</span><span class="op">)</span></span></span>
 <span class="r-in"><span><span class="op">}</span></span></span>
-<span class="r-msg co"><span class="r-pr">#&gt;</span> A cumulative link mixed model (logit link) was fitted for wine rating. Model terms were tested with Type III Wald $\chi^2$ tests. Coefficients are reported as odds ratios (OR) and are treatment contrasts against each factor's reference level.</span>
+<span class="r-msg co"><span class="r-pr">#&gt;</span> A cumulative link mixed model (logit link) was fitted for wine rating. Model terms were tested with Type III Wald $\chi^2$ tests. Coefficients are reported as odds ratios (OR) and are unadjusted treatment contrasts against each factor's reference level. Odds ratios above 1 indicate higher odds of a higher rating.</span>
 <span class="r-msg co"><span class="r-pr">#&gt;</span> The main effect of \textit{temp} on wine rating was significant ($\chi^2(1) = 26.47$, \pminor{.001}).</span>
-<span class="r-msg co"><span class="r-pr">#&gt;</span> The main effect of \textit{contact} on wine rating was significant ($\chi^2(1) = 12.82$, \pminor{.001}).</span>
-<span class="r-msg co"><span class="r-pr">#&gt;</span> The contrast \textit{warm} vs.\ \textit{cold} of \textit{temp} on wine rating was significant ($OR = 21.39$, 95\% CI $[6.66, 68.71]$, $z = 5.14$, \pminor{.001}).</span>
-<span class="r-msg co"><span class="r-pr">#&gt;</span> The contrast \textit{yes} vs.\ \textit{no} of \textit{contact} on wine rating was significant ($OR = 6.26$, 95\% CI $[2.29, 17.11]$, $z = 3.58$, \pminor{.001}).</span>
+<span class="r-msg co"><span class="r-pr">#&gt;</span> The main effect of \textit{contact} on wine rating was significant ($\chi^2(1) = 12.81$, \pminor{.001}).</span>
+<span class="r-msg co"><span class="r-pr">#&gt;</span> The contrast \textit{warm} vs.\ \textit{cold} of \textit{temp} on wine rating was significant ($OR = 21.37$, 95\% CI $[6.66, 68.60]$, $z = 5.15$, \pminor{.001}).</span>
+<span class="r-msg co"><span class="r-pr">#&gt;</span> The contrast \textit{yes} vs.\ \textit{no} of \textit{contact} on wine rating was significant ($OR = 6.26$, 95\% CI $[2.29, 17.07]$, $z = 3.58$, \pminor{.001}).</span>
+<span class="r-msg co"><span class="r-pr">#&gt;</span> The model was based on 72 observations from 9 levels of \textit{judge}.</span>
+<span class="r-msg co"><span class="r-pr">#&gt;</span> The model had marginal $R^2$ = .41 and conditional $R^2$ = .58 (Nakagawa's method) and an adjusted intraclass correlation of .28.</span>
+<span class="r-msg co"><span class="r-pr">#&gt;</span> The random effects had SD Intercept (judge) = 1.13.</span>
 <span class="r-in"><span><span class="co"># }</span></span></span>
 </code></pre></div>
     </div>

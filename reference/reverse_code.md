@@ -13,7 +13,8 @@ reverse_code(x, min, max)
 
 - x:
 
-  Numeric responses.
+  Numeric responses. A factor or character vector is read by its labels
+  (`"3"` is 3); text that is not a number is an error.
 
 - min, max:
 

@@ -19,7 +19,7 @@
 
     <a class="navbar-brand me-2" href="../index.html">colleyRstats</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.3.2</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.4.0</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -99,7 +99,7 @@ survey export; here we simulate it.</p>
 <span><span class="va">main_df</span><span class="op">$</span><span class="va">tlx_mental</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/Extremes.html" class="external-link">pmin</a></span><span class="op">(</span><span class="fl">100</span>, <span class="fu"><a href="https://rdrr.io/r/base/Extremes.html" class="external-link">pmax</a></span><span class="op">(</span><span class="fl">0</span>, <span class="fu"><a href="https://rdrr.io/r/base/Round.html" class="external-link">round</a></span><span class="op">(</span><span class="va">cond_effect</span> <span class="op">+</span> <span class="fu"><a href="https://rdrr.io/r/stats/Normal.html" class="external-link">rnorm</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/nrow.html" class="external-link">nrow</a></span><span class="op">(</span><span class="va">main_df</span><span class="op">)</span>, sd <span class="op">=</span> <span class="fl">10</span><span class="op">)</span><span class="op">)</span><span class="op">)</span><span class="op">)</span></span>
 <span><span class="va">main_df</span><span class="op">$</span><span class="va">trust</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/Extremes.html" class="external-link">pmin</a></span><span class="op">(</span><span class="fl">7</span>, <span class="fu"><a href="https://rdrr.io/r/base/Extremes.html" class="external-link">pmax</a></span><span class="op">(</span><span class="fl">1</span>, <span class="fu"><a href="https://rdrr.io/r/base/Round.html" class="external-link">round</a></span><span class="op">(</span><span class="fl">3.5</span> <span class="op">+</span></span>
 <span>  <span class="op">(</span><span class="va">main_df</span><span class="op">$</span><span class="va">ConditionID</span> <span class="op">!=</span> <span class="st">"Baseline"</span><span class="op">)</span> <span class="op">*</span> <span class="fl">0.9</span> <span class="op">+</span> <span class="fu"><a href="https://rdrr.io/r/stats/Normal.html" class="external-link">rnorm</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/nrow.html" class="external-link">nrow</a></span><span class="op">(</span><span class="va">main_df</span><span class="op">)</span>, sd <span class="op">=</span> <span class="fl">1</span><span class="op">)</span><span class="op">)</span><span class="op">)</span><span class="op">)</span></span></code></pre></div>
-<p>Two things matter before any analysis:</p>
+<p>Three things matter before any analysis:</p>
 <ul>
 <li>the participant and condition columns must be
 <strong>factors</strong> (they are above);</li>
@@ -116,10 +116,9 @@ the data would change the result.</li>
 <h2 id="the-quick-route-one-call-per-dependent-variable">The quick route: one call per dependent variable<a class="anchor" aria-label="anchor" href="#the-quick-route-one-call-per-dependent-variable"></a>
 </h2>
 <p><code><a href="../reference/analyze_and_report.html">analyze_and_report()</a></code> runs the whole per-DV pipeline: it
-checks the assumptions (and phrases the justification for the methods
-section), builds the matching <code>ggstatsplot</code> figure with
-automatic parametric/non-parametric selection, reports the omnibus test,
-and – for three or more groups – the significant post-hoc
+chooses the test that matches the design (and phrases the justification
+for the methods section), builds the <code>ggstatsplot</code> figure,
+reports the omnibus test and, for three or more groups, the post-hoc
 comparisons.</p>
 <div class="sourceCode" id="cb3"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="va">res</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/analyze_and_report.html">analyze_and_report</a></span><span class="op">(</span></span>
@@ -128,8 +127,8 @@ comparisons.</p>
 <span>  design <span class="op">=</span> <span class="st">"within"</span>, subject <span class="op">=</span> <span class="st">"Participant"</span>,</span>
 <span>  ylab <span class="op">=</span> <span class="st">"Mental Demand (TLX)"</span></span>
 <span><span class="op">)</span></span>
-<span><span class="co">#&gt; A Shapiro--Wilk test on the residuals of the additive model with participant and ConditionID as factors ($n = 72$) indicated no significant deviation from normality ($W = .98$, $p = .245$); therefore, parametric tests were used.</span></span>
-<span><span class="co">#&gt; An ANOVA estimation for factorial designs using 'afex' found a significant effect of \ConditionID{} on tlx\_mental (\F{1.92}{44.2}{5.75}, \p{.007}, $\omega_{p}^{2}$ = .11, lower bound of the one-sided 95\% CI: .00).</span></span>
+<span><span class="co">#&gt; The tests were chosen a priori from the measurement scale and the design, not from tests of the assumptions: repeated measures were analysed with a paired $t$-test (two conditions) or a repeated-measures ANOVA with Greenhouse--Geisser correction (more than two conditions). A Shapiro--Wilk test on the residuals of the additive model with participant and ConditionID as factors ($n = 72$) did not reject normality ($W = .98$, $p = .245$); this did not determine the test.</span></span>
+<span><span class="co">#&gt; An ANOVA estimation for factorial designs using 'afex' found a significant effect of \ConditionID{} on tlx\_mental (\F{1.92}{44.20}{5.75}, \p{.007}, $\omega_{p}^{2}$ = .11, lower bound of the one-sided 95\% CI: .00).</span></span>
 <span><span class="co">#&gt; A Student's t post-hoc test (Holm-adjusted) found that Baseline was significantly higher (\m{54.92}, \sd{11.10}) in terms of tlx\_mental compared to HUD (\m{45.88}, \sd{9.76}; \padj{.033}).</span></span>
 <span><span class="co">#&gt; A Student's t post-hoc test (Holm-adjusted) found that Baseline was significantly higher (\m{54.92}, \sd{11.10}) in terms of tlx\_mental compared to LED (\m{45.21}, \sd{12.51}; \padj{.015}).</span></span>
 <span><span class="co">#&gt; A Student's t post-hoc test (Holm-adjusted) found no significant difference for tlx\_mental between HUD (\m{45.88}, \sd{9.76}) and LED (\m{45.21}, \sd{12.51}; \padj{.823}).</span></span></code></pre></div>
@@ -140,10 +139,10 @@ where they belong:</p>
 <p><img src="analyzing-a-user-study_files/figure-html/unnamed-chunk-5-1.png" class="r-plt" alt="" width="672"></p>
 <div class="sourceCode" id="cb5"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="va">res</span><span class="op">$</span><span class="va">methods</span>  <span class="co"># for the Methods section</span></span>
-<span><span class="co">#&gt; [1] "A Shapiro--Wilk test on the residuals of the additive model with participant and ConditionID as factors ($n = 72$) indicated no significant deviation from normality ($W = .98$, $p = .245$); therefore, parametric tests were used."</span></span>
+<span><span class="co">#&gt; [1] "The tests were chosen a priori from the measurement scale and the design, not from tests of the assumptions: repeated measures were analysed with a paired $t$-test (two conditions) or a repeated-measures ANOVA with Greenhouse--Geisser correction (more than two conditions). A Shapiro--Wilk test on the residuals of the additive model with participant and ConditionID as factors ($n = 72$) did not reject normality ($W = .98$, $p = .245$); this did not determine the test."</span></span>
 <span><span class="va">res</span><span class="op">$</span><span class="va">text</span>     <span class="co"># the omnibus result</span></span>
-<span><span class="co">#&gt; [1] "An ANOVA estimation for factorial designs using 'afex' found a significant effect of \\ConditionID{} on tlx\\_mental (\\F{1.92}{44.2}{5.75}, \\p{.007}, $\\omega_{p}^{2}$ = .11, lower bound of the one-sided 95\\% CI: .00). "</span></span>
-<span><span class="va">res</span><span class="op">$</span><span class="va">posthoc</span>  <span class="co"># significant pairwise comparisons (NULL for 2 groups)</span></span>
+<span><span class="co">#&gt; [1] "An ANOVA estimation for factorial designs using 'afex' found a significant effect of \\ConditionID{} on tlx\\_mental (\\F{1.92}{44.20}{5.75}, \\p{.007}, $\\omega_{p}^{2}$ = .11, lower bound of the one-sided 95\\% CI: .00). "</span></span>
+<span><span class="va">res</span><span class="op">$</span><span class="va">posthoc</span>  <span class="co"># pairwise comparisons (NULL for 2 groups)</span></span>
 <span><span class="co">#&gt; [1] "A Student's t post-hoc test (Holm-adjusted) found that Baseline was significantly higher (\\m{54.92}, \\sd{11.10}) in terms of tlx\\_mental compared to HUD (\\m{45.88}, \\sd{9.76}; \\padj{.033}). " </span></span>
 <span><span class="co">#&gt; [2] "A Student's t post-hoc test (Holm-adjusted) found that Baseline was significantly higher (\\m{54.92}, \\sd{11.10}) in terms of tlx\\_mental compared to LED (\\m{45.21}, \\sd{12.51}; \\padj{.015}). "</span></span>
 <span><span class="co">#&gt; [3] "A Student's t post-hoc test (Holm-adjusted) found no significant difference for tlx\\_mental between HUD (\\m{45.88}, \\sd{9.76}) and LED (\\m{45.21}, \\sd{12.51}; \\padj{.823}). "</span></span></code></pre></div>
@@ -158,12 +157,17 @@ dependent variables:</p>
 <span>  design <span class="op">=</span> <span class="st">"within"</span>, subject <span class="op">=</span> <span class="st">"Participant"</span>,</span>
 <span>  labels <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span>tlx_mental <span class="op">=</span> <span class="st">"Mental Demand"</span>, trust <span class="op">=</span> <span class="st">"Trust"</span><span class="op">)</span></span>
 <span><span class="op">)</span></span>
-<span><span class="co">#&gt; A Shapiro--Wilk test on the residuals of the additive model with participant and ConditionID as factors ($n = 72$) indicated no significant deviation from normality ($W = .98$, $p = .245$); therefore, parametric tests were used.</span></span>
-<span><span class="co">#&gt; An ANOVA estimation for factorial designs using 'afex' found a significant effect of \ConditionID{} on tlx\_mental (\F{1.92}{44.2}{5.75}, \p{.007}, $\omega_{p}^{2}$ = .11, lower bound of the one-sided 95\% CI: .00).</span></span>
+<span><span class="co">#&gt; The tests were chosen a priori from the measurement scale and the design, not from tests of the assumptions: repeated measures were analysed with a paired $t$-test (two conditions) or a repeated-measures ANOVA with Greenhouse--Geisser correction (more than two conditions). A Shapiro--Wilk test on the residuals of the additive model with participant and ConditionID as factors ($n = 72$) did not reject normality ($W = .98$, $p = .245$); this did not determine the test.</span></span>
+<span><span class="co">#&gt; An ANOVA estimation for factorial designs using 'afex' found a significant effect of \ConditionID{} on tlx\_mental (\F{1.92}{44.20}{5.75}, \p{.007}, $\omega_{p}^{2}$ = .11, lower bound of the one-sided 95\% CI: .00).</span></span>
 <span><span class="co">#&gt; A Student's t post-hoc test (Holm-adjusted) found that Baseline was significantly higher (\m{54.92}, \sd{11.10}) in terms of tlx\_mental compared to HUD (\m{45.88}, \sd{9.76}; \padj{.033}).</span></span>
 <span><span class="co">#&gt; A Student's t post-hoc test (Holm-adjusted) found that Baseline was significantly higher (\m{54.92}, \sd{11.10}) in terms of tlx\_mental compared to LED (\m{45.21}, \sd{12.51}; \padj{.015}).</span></span>
 <span><span class="co">#&gt; A Student's t post-hoc test (Holm-adjusted) found no significant difference for tlx\_mental between HUD (\m{45.88}, \sd{9.76}) and LED (\m{45.21}, \sd{12.51}; \padj{.823}).</span></span>
-<span><span class="co">#&gt; A Shapiro--Wilk test on the residuals of the additive model with participant and ConditionID as factors ($n = 72$) indicated no significant deviation from normality ($W = .97$, $p = .089$); therefore, parametric tests were used.</span></span>
+<span><span class="co">#&gt; Warning: `trust` looks like an ordinal rating (few ordered levels). This</span></span>
+<span><span class="co">#&gt; pipeline tests it as a metric or rank-based variable, which can distort effect</span></span>
+<span><span class="co">#&gt; sizes and error rates (Liddell &amp; Kruschke, 2018). For an ordinal model use</span></span>
+<span><span class="co">#&gt; fit_recommended(data, outcome = "trust", ..., outcome_type = "ordinal")</span></span>
+<span><span class="co">#&gt; (cumulative link model) and plot_fit() for the figure.</span></span>
+<span><span class="co">#&gt; The tests were chosen a priori from the measurement scale and the design, not from tests of the assumptions: repeated measures were analysed with a paired $t$-test (two conditions) or a repeated-measures ANOVA with Greenhouse--Geisser correction (more than two conditions). A Shapiro--Wilk test on the residuals of the additive model with participant and ConditionID as factors ($n = 72$) did not reject normality ($W = .97$, $p = .089$); this did not determine the test.</span></span>
 <span><span class="co">#&gt; An ANOVA estimation for factorial designs using 'afex' found a significant effect of \ConditionID{} on trust (\F{1.77}{40.77}{7.37}, \p{.003}, $\omega_{p}^{2}$ = .14, lower bound of the one-sided 95\% CI: .01).</span></span>
 <span><span class="co">#&gt; A Student's t post-hoc test (Holm-adjusted) found no significant difference for trust between Baseline (\m{3.42}, \sd{1.10}) and HUD (\m{4.12}, \sd{1.08}; \padj{.075}).</span></span>
 <span><span class="co">#&gt; A Student's t post-hoc test (Holm-adjusted) found that LED was significantly higher (\m{4.46}, \sd{0.78}) in terms of trust compared to Baseline (\m{3.42}, \sd{1.10}; \padj{.002}).</span></span>
@@ -175,6 +179,9 @@ dependent variables:</p>
 <span><span class="co">#&gt;       p.value      p.holm</span></span>
 <span><span class="co">#&gt; 1 0.006577594 0.006577594</span></span>
 <span><span class="co">#&gt; 2 0.002635125 0.005270249</span></span></code></pre></div>
+<p>The warning names <code>trust</code>, because it is a rating with few
+levels. An ordinal model suits such an outcome better, see
+<code><a href="../articles/choosing-a-test.html">vignette("choosing-a-test")</a></code>.</p>
 </div>
 <div class="section level2">
 <h2 id="step-by-step-if-you-prefer-control">Step by step, if you prefer control<a class="anchor" aria-label="anchor" href="#step-by-step-if-you-prefer-control"></a>
@@ -201,19 +208,23 @@ repeated-measures analysis assumes to be normal: the residuals once
 participant and condition effects are removed (or, for two conditions,
 the per-participant differences) – not the raw scores per condition,
 which also carry the spread between participants.</p>
-<p><code><a href="../reference/assumption_methods_text.html">assumption_methods_text()</a></code> turns the same checks into the
-sentence reviewers expect next to the choice of test:</p>
+<p><code><a href="../reference/assumption_methods_text.html">assumption_methods_text()</a></code> writes the sentence that
+reviewers expect next to the choice of test. It states that the design
+determined the test and gives the result of the check as a
+diagnostic:</p>
 <div class="sourceCode" id="cb8"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="fu"><a href="../reference/assumption_methods_text.html">assumption_methods_text</a></span><span class="op">(</span><span class="va">main_df</span>, x <span class="op">=</span> <span class="st">"ConditionID"</span>, y <span class="op">=</span> <span class="st">"tlx_mental"</span>, subject <span class="op">=</span> <span class="st">"Participant"</span><span class="op">)</span></span>
-<span><span class="co">#&gt; A Shapiro--Wilk test on the residuals of the additive model with participant and ConditionID as factors ($n = 72$) indicated no significant deviation from normality ($W = .98$, $p = .245$); therefore, parametric tests were used.</span></span></code></pre></div>
+<span><span class="co">#&gt; The tests were chosen a priori from the measurement scale and the design, not from tests of the assumptions: repeated measures were analysed with a paired $t$-test (two conditions) or a repeated-measures ANOVA with Greenhouse--Geisser correction (more than two conditions). A Shapiro--Wilk test on the residuals of the additive model with participant and ConditionID as factors ($n = 72$) did not reject normality ($W = .98$, $p = .245$); this did not determine the test.</span></span></code></pre></div>
 </div>
 <div class="section level3">
-<h3 id="plot-with-automatic-test-selection">2. Plot with automatic test selection<a class="anchor" aria-label="anchor" href="#plot-with-automatic-test-selection"></a>
+<h3 id="plot-the-data-with-the-test">2. Plot the data with the test<a class="anchor" aria-label="anchor" href="#plot-the-data-with-the-test"></a>
 </h3>
-<p>The <code>gg*WithPriorNormalityCheck*</code> wrappers run the
-normality check and pick the parametric or non-parametric variant for
-you. The <code>Asterisk</code> versions annotate significant pairwise
-comparisons with APA-style stars instead of p-values:</p>
+<p><code><a href="../reference/ggwithinstatsWithPriorNormalityCheck.html">plot_within_stats()</a></code> and
+<code><a href="../reference/ggbetweenstatsWithPriorNormalityCheck.html">plot_between_stats()</a></code> draw the data together with the test
+that matches the design. <code>selection = "pretest"</code> lets a
+normality check choose between the parametric and the rank-based test.
+The <code>_asterisk</code> versions annotate significant pairwise
+comparisons with stars instead of p-values:</p>
 <div class="sourceCode" id="cb9"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="fu"><a href="../reference/ggwithinstatsWithPriorNormalityCheckAsterisk.html">plot_within_stats_asterisk</a></span><span class="op">(</span></span>
 <span>  data <span class="op">=</span> <span class="va">main_df</span>,</span>
@@ -221,9 +232,7 @@ comparisons with APA-style stars instead of p-values:</p>
 <span>  ylab <span class="op">=</span> <span class="st">"Mental Demand (TLX)"</span>,</span>
 <span>  xlabels <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"Baseline"</span>, <span class="st">"HUD"</span>, <span class="st">"LED"</span><span class="op">)</span>,</span>
 <span>  subject <span class="op">=</span> <span class="st">"Participant"</span></span>
-<span><span class="op">)</span></span>
-<span><span class="co">#&gt; Scale for <span style="color: #00BB00;">x</span> is already present.</span></span>
-<span><span class="co">#&gt; Adding another scale for <span style="color: #00BB00;">x</span>, which will replace the existing scale.</span></span></code></pre></div>
+<span><span class="op">)</span></span></code></pre></div>
 <p><img src="analyzing-a-user-study_files/figure-html/unnamed-chunk-10-1.png" class="r-plt" alt="" width="672"></p>
 <p>(Every function also has a snake_case alias –
 <code><a href="../reference/ggwithinstatsWithPriorNormalityCheckAsterisk.html">plot_within_stats_asterisk()</a></code> is
@@ -232,9 +241,9 @@ comparisons with APA-style stars instead of p-values:</p>
 <div class="section level3">
 <h3 id="factorial-designs-the-aligned-rank-transform">3. Factorial designs: the Aligned Rank Transform<a class="anchor" aria-label="anchor" href="#factorial-designs-the-aligned-rank-transform"></a>
 </h3>
-<p>When there is more than one factor and normality is violated, the
-standard non-parametric route is the Aligned Rank Transform (ARTool).
-<code><a href="../reference/reportART.html">reportART()</a></code> turns the ANOVA table into LaTeX sentences, and
+<p>The Aligned Rank Transform (ARTool) gives a rank-based analysis that
+also covers designs with more than one factor. <code><a href="../reference/reportART.html">reportART()</a></code>
+turns the ANOVA table into LaTeX sentences, and
 <code><a href="../reference/reportArtCon.html">reportArtCon()</a></code> reports the pairwise contrasts with
 rank-biserial effect sizes:</p>
 <div class="sourceCode" id="cb10"><pre class="downlit sourceCode r">
@@ -275,7 +284,7 @@ write its sentences to a file your manuscript can <code>\input{}</code>
 <div class="sourceCode" id="cb13"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="va">fig_path</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/file.path.html" class="external-link">file.path</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/tempfile.html" class="external-link">tempdir</a></span><span class="op">(</span><span class="op">)</span>, <span class="st">"tlx-mental.pdf"</span><span class="op">)</span></span>
 <span><span class="fu"><a href="../reference/save_paper_figure.html">save_paper_figure</a></span><span class="op">(</span><span class="va">res</span><span class="op">$</span><span class="va">plot</span>, <span class="va">fig_path</span>, columns <span class="op">=</span> <span class="fl">2</span><span class="op">)</span></span>
-<span><span class="co">#&gt; Saved figure to '/tmp/RtmpyaogYi/tlx-mental.pdf' (7 x 4.66666666666667 in, base font 9 pt).</span></span></code></pre></div>
+<span><span class="co">#&gt; Saved figure to '/tmp/RtmpefgWrP/tlx-mental.pdf' (7 x 4.67 in, base font 9 pt).</span></span></code></pre></div>
 <p>The LaTeX macros used by the reporters (<code>\F</code>,
 <code>\p</code>, <code>\m</code>, …) are defined by
 <code><a href="../reference/latex_preamble.html">latex_preamble()</a></code> or the shipped

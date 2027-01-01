@@ -27,7 +27,8 @@ plot_fit(fit, x = NULL, ylab = NULL, xlabels = NULL, show_test = TRUE)
 
 - ylab:
 
-  Outcome axis label. Defaults to the outcome column name.
+  Outcome axis label. Defaults to the outcome column name, or to the
+  value that replaced it, such as "share of hit = yes".
 
 - xlabels:
 

@@ -9,7 +9,7 @@ is checked.
 ## Usage
 
 ``` r
-classify_outcome(y, ordinal_max_levels = 7L)
+classify_outcome(y, ordinal_max_levels = 11L)
 ```
 
 ## Arguments
@@ -21,7 +21,8 @@ classify_outcome(y, ordinal_max_levels = 7L)
 - ordinal_max_levels:
 
   Integer. Integer-valued numerics with at most this many distinct
-  values are treated as ordinal (Likert-like). Default 7.
+  values are treated as ordinal (Likert-like). Default 11 (covers 0-10
+  and 1-11 scales).
 
 ## Value
 
@@ -53,14 +54,21 @@ The rules are deliberately simple and transparent:
   100\]\\ (the shape of a raw NASA-TLX subscale or a 0–100 slider in
   steps of 5) \\\rightarrow\\ `"continuous"`, with a message;
 
-- any other non-negative whole numbers \\\rightarrow\\ `"count"`. This
-  is always announced with a message that says how to override it, and
-  the message becomes a *warning* when the values lie in a closed range
-  without zeros (\\\[1, 100\]\\) – the typical shape of a summed
-  questionnaire score or a 1–10 rating, which a Poisson model would
-  misdescribe;
+- whole numbers within \\\[0, 100\]\\ with zeros and more than 20
+  distinct values (the shape of a 0–100 slider or visual analogue scale)
+  \\\rightarrow\\ `"continuous"`, with a message;
 
-- any other numeric \\\rightarrow\\ `"continuous"`.
+- other non-negative whole numbers containing zeros (more than
+  `ordinal_max_levels` distinct values) \\\rightarrow\\ `"count"`,
+  announced with a message that says how to override it;
+
+- other whole numbers without zeros (a summed questionnaire score)
+  \\\rightarrow\\ `"continuous"`, with a message. Integer values alone
+  never imply a count; pass `outcome_type = "count"` for counts without
+  zeros;
+
+- any other numeric, a time difference or a date \\\rightarrow\\
+  `"continuous"`.
 
 The heuristics can never be perfect (a 1–7 Likert item and a small count
 are genuinely ambiguous); pass an explicit `outcome_type` to
@@ -79,6 +87,5 @@ classify_outcome(factor(sample(1:5, 50, TRUE), ordered = TRUE)) # "ordinal"
 classify_outcome(sample(0:1, 50, TRUE)) # "binary"
 #> [1] "binary"
 classify_outcome(rpois(50, 3)) # "count", with a message
-#> The outcome holds non-negative whole numbers (9 distinct values, 0-8), so it is classified as a count and modelled with a Poisson (or, if over-dispersed, negative-binomial) model. If it is a rating, a summed questionnaire score or another bounded scale rather than a count of events, pass outcome_type = "continuous" (or "ordinal").
-#> [1] "count"
+#> [1] "ordinal"
 ```

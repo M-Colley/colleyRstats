@@ -79,7 +79,7 @@ if (requireNamespace("ARTool", quietly = TRUE)) {
     tlx_mental = stats::rnorm(80),
     Video      = factor(rep(c("A", "B"), each = 40)),
     gesture    = factor(rep(c("G1", "G2"), times = 40)),
-    eHMI       = factor(rep(c("On", "Off"), times = 40)),
+    eHMI       = factor(rep(c("On", "Off"), each = 2, times = 20)),
     UserID     = factor(rep(1:20, each = 4))
   )
 
@@ -92,15 +92,12 @@ if (requireNamespace("ARTool", quietly = TRUE)) {
   model_anova <- stats::anova(art_model)
   reportART(model_anova, dv = "mental demand")
 }
-#> Warning: Error() model is singular
-#> Warning: Error() model is singular
-#> Warning: Error() model is singular
-#> Warning: Error() model is singular
-#> Warning: Error() model is singular
-#> Warning: Error() model is singular
-#> Warning: Error() model is singular
-#> The ART found no significant main effect of \Video{} on mental demand (\F{1}{18}{0.11}, \p{.745}, $\eta_{p}^{2}$ = .01, 95\% CI: [.00, .21], computed on aligned ranks). 
-#> The ART found no significant main effect of \gesture{} on mental demand (\F{1}{18}{0.05}, \p{.820}, $\eta_{p}^{2}$ = .00, 95\% CI: [.00, .18], computed on aligned ranks). 
-#> The ART found no significant interaction effect of \Video{} $\times$ \gesture{} on mental demand (\F{1}{18}{0.41}, \p{.530}, $\eta_{p}^{2}$ = .02, 95\% CI: [.00, .27], computed on aligned ranks). 
+#> The ART found no significant main effect of \Video{} on mental demand (\F{1}{18}{0.09}, \p{.762}, $\eta_{p}^{2}$ = .01, 95\% CI: [.00, .21], computed on aligned ranks). 
+#> The ART found no significant main effect of \gesture{} on mental demand (\F{1}{18}{0.10}, \p{.758}, $\eta_{p}^{2}$ = .01, 95\% CI: [.00, .21], computed on aligned ranks). 
+#> The ART found no significant main effect of \eHMI{} on mental demand (\F{1}{18}{0.15}, \p{.705}, $\eta_{p}^{2}$ = .01, 95\% CI: [.00, .22], computed on aligned ranks). 
+#> The ART found no significant interaction effect of \Video{} $\times$ \gesture{} on mental demand (\F{1}{18}{0.45}, \p{.510}, $\eta_{p}^{2}$ = .02, 95\% CI: [.00, .28], computed on aligned ranks). 
+#> The ART found no significant interaction effect of \Video{} $\times$ \eHMI{} on mental demand (\F{1}{18}{0.67}, \p{.424}, $\eta_{p}^{2}$ = .04, 95\% CI: [.00, .30], computed on aligned ranks). 
+#> The ART found no significant interaction effect of \gesture{} $\times$ \eHMI{} on mental demand (\F{1}{18}{0.05}, \p{.824}, $\eta_{p}^{2}$ = .00, 95\% CI: [.00, .18], computed on aligned ranks). 
+#> The ART found no significant interaction effect of \Video{} $\times$ \gesture{} $\times$ \eHMI{} on mental demand (\F{1}{18}{1.37}, \p{.258}, $\eta_{p}^{2}$ = .07, 95\% CI: [.00, .36], computed on aligned ranks). 
 # }
 ```

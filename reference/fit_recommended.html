@@ -15,7 +15,7 @@ sentence via this package's reporter for that model family."></head><body>
 
     <a class="navbar-brand me-2" href="../index.html">colleyRstats</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.3.2</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.4.0</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -66,14 +66,21 @@ sentence via this package's reporter for that model family.</p>
 <span>  cluster <span class="op">=</span> <span class="cn">NULL</span>,</span>
 <span>  design <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"auto"</span>, <span class="st">"between"</span>, <span class="st">"within"</span><span class="op">)</span>,</span>
 <span>  outcome_type <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"auto"</span>, <span class="st">"continuous"</span>, <span class="st">"ordinal"</span>, <span class="st">"binary"</span>, <span class="st">"count"</span>, <span class="st">"nominal"</span><span class="op">)</span>,</span>
-<span>  ordinal_max_levels <span class="op">=</span> <span class="fl">7L</span>,</span>
+<span>  ordinal_max_levels <span class="op">=</span> <span class="fl">11L</span>,</span>
 <span>  interaction <span class="op">=</span> <span class="cn">TRUE</span>,</span>
 <span>  contrasts <span class="op">=</span> <span class="cn">TRUE</span>,</span>
 <span>  adjust <span class="op">=</span> <span class="st">"holm"</span>,</span>
 <span>  sink_to <span class="op">=</span> <span class="cn">NULL</span>,</span>
 <span>  verbose <span class="op">=</span> <span class="cn">TRUE</span>,</span>
 <span>  factors <span class="op">=</span> <span class="cn">NULL</span>,</span>
-<span>  random_slopes <span class="op">=</span> <span class="cn">NULL</span></span>
+<span>  random_slopes <span class="op">=</span> <span class="cn">NULL</span>,</span>
+<span>  alpha <span class="op">=</span> <span class="fl">0.05</span>,</span>
+<span>  selection <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"prespecified"</span>, <span class="st">"pretest"</span><span class="op">)</span>,</span>
+<span>  rm_method <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"anova"</span>, <span class="st">"lmm"</span><span class="op">)</span>,</span>
+<span>  art_error <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"strata"</span>, <span class="st">"mixed"</span><span class="op">)</span>,</span>
+<span>  re_reduction <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"stepwise"</span>, <span class="st">"legacy"</span><span class="op">)</span>,</span>
+<span>  omnibus_test <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"Wald"</span>, <span class="st">"LRT"</span><span class="op">)</span>,</span>
+<span>  equivalence_bounds <span class="op">=</span> <span class="cn">NULL</span></span>
 <span><span class="op">)</span></span></code></pre></div>
     </div>
 
@@ -82,7 +89,11 @@ sentence via this package's reporter for that model family.</p>
 
 
 <dl><dt id="arg-data">data<a class="anchor" aria-label="anchor" href="#arg-data"></a></dt>
-<dd><p>The data frame.</p></dd>
+<dd><p>The data frame. Column names can contain any character. The model is
+fitted on syntactic versions of names such as <code>Time (s)</code> or
+<code>estimate</code> (a column of the <span class="pkg">emmeans</span> tables). <code>$model</code> shows
+these versions, and <code>$emmeans</code> shows them for names that <span class="pkg">emmeans</span>
+uses itself. All other results have the names of the data.</p></dd>
 
 
 <dt id="arg-outcome">outcome<a class="anchor" aria-label="anchor" href="#arg-outcome"></a></dt>
@@ -90,7 +101,9 @@ sentence via this package's reporter for that model family.</p>
 
 
 <dt id="arg-predictors">predictors<a class="anchor" aria-label="anchor" href="#arg-predictors"></a></dt>
-<dd><p>Character vector of independent variable column names.</p></dd>
+<dd><p>Character vector of independent variable column names. Each
+column needs at least two different values. A time difference keeps its
+unit, and dates count from the first one, in days or seconds.</p></dd>
 
 
 <dt id="arg-cluster">cluster<a class="anchor" aria-label="anchor" href="#arg-cluster"></a></dt>
@@ -112,14 +125,16 @@ are genuinely ambiguous from the data alone.</p></dd>
 
 
 <dt id="arg-ordinal-max-levels">ordinal_max_levels<a class="anchor" aria-label="anchor" href="#arg-ordinal-max-levels"></a></dt>
-<dd><p>Passed to <code><a href="classify_outcome.html">classify_outcome()</a></code>. Default 7.</p></dd>
+<dd><p>Passed to <code><a href="classify_outcome.html">classify_outcome()</a></code>. Default 11.</p></dd>
 
 
 <dt id="arg-interaction">interaction<a class="anchor" aria-label="anchor" href="#arg-interaction"></a></dt>
 <dd><p>Logical. With more than one predictor, fit the full
 factorial model (<code>TRUE</code>, default) or main effects only
 (<code>FALSE</code>). The aligned rank transform always needs the full model, so
-<code>FALSE</code> is refused on that route.</p></dd>
+<code>FALSE</code> is refused on that route. A design without observations in one
+of the cells is refused with <code>TRUE</code>, because its main effects are not
+defined in a model with interactions.</p></dd>
 
 
 <dt id="arg-contrasts">contrasts<a class="anchor" aria-label="anchor" href="#arg-contrasts"></a></dt>
@@ -155,6 +170,114 @@ announced.</p></dd>
 predictor names; <code>NULL</code> selects slopes from the design and
 <code>character(0)</code> requests random intercepts only. See <code><a href="recommend_test.html">recommend_test()</a></code>.</p></dd>
 
+
+<dt id="arg-alpha">alpha<a class="anchor" aria-label="anchor" href="#arg-alpha"></a></dt>
+<dd><p>Significance level used in the result sentences ("was
+significant") and to decide which interactions get simple-effect
+follow-ups. Default 0.05. The ART and nparLD reporters
+(<code><a href="reportART.html">reportART()</a></code>, <code><a href="reportNparLD.html">reportNparLD()</a></code>) have their own fixed level.</p></dd>
+
+
+<dt id="arg-selection">selection<a class="anchor" aria-label="anchor" href="#arg-selection"></a></dt>
+<dd><p><code>"prespecified"</code> (default) chooses the analysis of a
+continuous outcome from the measurement scale and the design only
+(Welch's test for independent groups, Type III HC3 tests for factorial
+between-subjects designs, a linear mixed model or repeated-measures ANOVA
+for clustered data); no rank-based test is chosen, and the Shapiro-Wilk
+and Brown-Forsythe results are stored in
+<code>recommendation$assumptions</code> as diagnostics only. <code>"pretest"</code>
+reproduces the routing of colleyRstats 0.3.2 and earlier (a residual
+Shapiro-Wilk test chooses between parametric and rank-based tests). Known
+problem of <code>"pretest"</code>: normal but heteroscedastic data are routed to
+rank tests, which do not protect against unequal variances. See
+<code><a href="recommend_test.html">recommend_test()</a></code>.</p></dd>
+
+
+<dt id="arg-rm-method">rm_method<a class="anchor" aria-label="anchor" href="#arg-rm-method"></a></dt>
+<dd><p><code>"anova"</code> (default): a complete repeated-measures
+design (within factors only, or mixed with between-subjects factors) with
+a continuous outcome, one value per participant and within cell, and
+either a within factor with more than two levels or several within
+factors is analysed with a repeated-measures ANOVA
+(<code><a href="https://rdrr.io/pkg/afex/man/aov_car.html" class="external-link">afex::aov_car()</a></code>, <code>Error(id/(W1*W2))</code>, Greenhouse-Geisser
+corrected degrees of freedom, generalized eta squared) and post hoc
+contrasts from <code>emmeans</code> with <code>model = "multivariate"</code> (a
+separate error term per contrast). <code>"lmm"</code> fits the 0.3.2 model,
+<code>lmer(y ~ cond + (1 | id))</code>, which assumes compound symmetry. A
+main-effects-only model (<code>interaction = FALSE</code>) is always a mixed
+model. See <code><a href="recommend_test.html">recommend_test()</a></code>.</p></dd>
+
+
+<dt id="arg-art-error">art_error<a class="anchor" aria-label="anchor" href="#arg-art-error"></a></dt>
+<dd><p>Error term of the aligned rank transform in a complete
+repeated-measures design with one value per participant and within cell:
+<code>"strata"</code> (default, <code>Error(id/(W1*W2))</code> over the within
+factors) or <code>"mixed"</code> (the
+0.3.2 random intercept <code>(1 | id)</code>). The result sentences name the
+error term.</p></dd>
+
+
+<dt id="arg-re-reduction">re_reduction<a class="anchor" aria-label="anchor" href="#arg-re-reduction"></a></dt>
+<dd><p>How the random-effects structure of a mixed model is reduced
+when the full structure fails. <code>"stepwise"</code> (default) fits the full
+structure with correlated random slopes first. Each fit of an <span class="pkg">lme4</span>
+model that is singular, almost singular or does not converge is repeated with two
+other optimizers, and the converged fit with the
+highest likelihood is used. A singular fit is preferred to another one with the
+same likelihood. If the full structure is still singular or does not
+converge, uncorrelated variance components replace the random slopes. For a
+factor this is a random intercept per combination of cluster and level, e.g.
+<code>(1 | id) + (1 | id:a)</code> (complex random intercepts; Scandola &amp; Tidoni,
+2024). For a numeric predictor it is <code>(0 + scale(x) | id)</code>. With more than
+two levels, <code>(1 | id:a)</code> assumes that all differences between levels vary
+equally between participants (sphericity). A binary, count or ordinal outcome with
+fewer than five clusters per random coefficient gets these components from the
+start, because its tests with correlated slopes find effects too often. Components
+that are practically zero are then removed one at a time, the smallest first.
+The random intercept of the cluster is removed only when its variance is zero and
+another component stays. This does not change the model, but the standard errors
+of <span class="pkg">lme4</span> are less accurate with a variance of zero. Every step is recorded in
+<code>$random_effects_steps</code> and <code>$methods</code>. A fit counts as singular when
+a component of the random effects has a standard deviation below 1% of the
+residual one, or below 0.01 on the scale of the linear predictor in a
+generalized or cumulative link model. For correlated slopes this is the
+smallest principal component of their contribution to the linear predictor,
+which depends neither on the order of the factor levels nor on the unit of a
+numeric predictor. In a generalized or cumulative link model, correlated slopes
+whose random effects have a standard deviation above 5 count as singular, too,
+see "Participants who differ extremely".
+<code>"legacy"</code> is the 0.3.2 rule: full structure,
+main-effect slopes only, then intercepts only. It drops every slope when one
+variance component is degenerate, which inflates the type I error of the
+corresponding fixed effects (Barr et al., 2013).</p></dd>
+
+
+<dt id="arg-omnibus-test">omnibus_test<a class="anchor" aria-label="anchor" href="#arg-omnibus-test"></a></dt>
+<dd><p>Test of the terms in a model of a binary, count, ordinal or
+nominal outcome: <code>"Wald"</code> (default) or <code>"LRT"</code>. <code>"LRT"</code> gives Type
+III likelihood-ratio tests, for which the model is refitted under the null
+hypothesis of each term. This takes longer. Wald chi-square tests of mixed
+models are liberal with few clusters (Bolker et al., 2009). The sentences and
+<code>$methods</code> name the test. The tests of continuous outcomes do not change, and
+a nominal outcome without a <code>cluster</code> always gets likelihood-ratio tests.</p></dd>
+
+
+<dt id="arg-equivalence-bounds">equivalence_bounds<a class="anchor" aria-label="anchor" href="#arg-equivalence-bounds"></a></dt>
+<dd><p><code>NULL</code> (default) or equivalence bounds in raw
+units of the outcome: one positive number (symmetric, \(\pm\Delta\)) or
+<code>c(lower, upper)</code>. A non-significant contrast cannot show that there is
+no effect (Lakens, 2017); with bounds, each contrast is also tested for
+equivalence with two one-sided tests (TOST), stored in <code>$equivalence</code>
+and written as a sentence for every non-significant contrast. Contrasts
+from <span class="pkg">emmeans</span> use <code>emmeans::test(side = "equivalence")</code> with the
+same <code>adjust</code>; this accepts one symmetric <code>delta</code> only, so
+asymmetric bounds there are an error. The Welch and Wilcoxon routes (no
+<span class="pkg">emmeans</span> contrasts) use <code><a href="https://aaroncaldwell.us/TOSTERpkg/reference/t_TOST.html" class="external-link">TOSTER::t_TOST()</a></code> for each pair of
+groups or <code><a href="https://aaroncaldwell.us/TOSTERpkg/reference/wilcox_TOST.html" class="external-link">TOSTER::wilcox_TOST()</a></code>, which also take asymmetric bounds.
+Only outcomes analysed on the raw scale (linear and rank-free continuous
+routes) are supported; the package <span class="pkg">TOSTER</span> is needed for the
+Welch and Wilcoxon routes. Bayes factors are not provided.</p></dd>
+
 </dl></div>
     <div class="section level2">
     <h2 id="value">Value<a class="anchor" aria-label="anchor" href="#value"></a></h2>
@@ -165,13 +288,31 @@ the function, call and random effects actually used), <code>formula</code>,
 with model coercions and any incomplete-participant exclusions applied),
 <code>engine</code>, <code>model_function</code> (the function actually called, e.g.
 <code>"lmerTest::lmer"</code>),
-<code>random</code> (the random-effects term kept), <code>singular</code> and
-<code>converged</code> (flags), <code>anova</code> (the omnibus table: term, df1, df2,
-statistic, stat_name, p), <code>emmeans</code> (a named list of the estimated
+<code>random</code> (the random-effects terms kept), <code>random_effects_steps</code>
+(a data frame with one row per random-effects fit tried: <code>step</code>,
+<code>formula</code>, <code>random</code>, <code>singular</code>, <code>converged</code>;
+<code>NULL</code> for other routes), <code>singular</code> and
+<code>converged</code> (flags), <code>separation</code> (if a coefficient is infinite, the
+conditions with only one outcome value or without a category of a nominal
+outcome; an empty vector with the attribute <code>why</code> if the standard errors
+are not valid for another reason; otherwise <code>NULL</code>),
+<code>anova</code> (the omnibus table: term, df1, df2,
+statistic, stat_name, p, method; <code>NULL</code> for <span class="pkg">nparLD</span>, whose tests are in
+<code>model</code> and <code>text</code>), <code>emmeans</code> (a named list of the estimated
 marginal means grids) and <code>contrasts</code> (a data frame with one row per
-comparison: <code>term</code>, <code>by</code>, <code>contrast</code>, <code>estimate</code>,
-<code>scale</code>, <code>SE</code>, <code>df</code>, confidence limits, <code>statistic</code>,
-<code>p.value</code>, <code>adjust</code>; or <code>NULL</code>), <code>methods</code> (plain
+comparison: <code>term</code>, <code>by</code>, <code>contrast</code>, <code>level1</code> and
+<code>level2</code> (the two levels compared, named as in the data),
+<code>estimate</code>, <code>scale</code>, <code>SE</code>, <code>df</code>, confidence limits,
+<code>statistic</code>, <code>p.value</code>, <code>adjust</code>, <code>ci_adjust</code> for
+<span class="pkg">emmeans</span> contrasts and Welch t-tests, <code>r_rb</code>, <code>r_rb_low</code>,
+<code>r_rb_high</code> for ART-C contrasts, <code>test</code> (<code>"LRT"</code>) if
+likelihood-ratio tests replace Wald tests, <code>note</code> and <code>averaged</code>, see
+"Post-hoc contrasts"; or <code>NULL</code>), <code>equivalence</code> (a data frame with one
+row per equivalence test, or <code>NULL</code>), <code>proportional_odds</code> (for
+cumulative link models: <code>note</code>, the tables <code>nominal</code> and
+<code>scale</code>, and <code>violated</code>, which is <code>NA</code> when no test was significant
+and at least one could not be computed), <code>warnings</code> (those of the fitting
+functions), <code>methods</code> (plain
 text), <code>methods_tex</code> (LaTeX-escaped), <code>text</code> (result sentences,
 LaTeX), and <code>sentences</code> (<code>methods_tex</code> and <code>text</code>, in
 manuscript order – what <code>sink_to</code> writes). A <code>print</code> method
@@ -195,7 +336,7 @@ negative-binomial (<span class="pkg">MASS</span>) and logistic GLMs, Type III fa
 (<span class="pkg">afex</span>, or <span class="pkg">car</span>), heteroscedasticity-robust (HC3) factorial ANOVA
 (<span class="pkg">car</span>), the aligned rank transform (<span class="pkg">ARTool</span>), rank-based repeated
 measures (<span class="pkg">nparLD</span>), multinomial regression (<span class="pkg">nnet</span>) and its mixed
-counterpart (<span class="pkg">mclogit</span>), and the classical one-way ANOVA / Welch /
+counterpart (<span class="pkg">glmmTMB</span>), and the classical one-way ANOVA / Welch /
 Kruskal-Wallis / Wilcoxon tests. Model packages live in <code>Suggests</code>: a
 branch you use needs its package installed, and says which one if it is
 not.</p>
@@ -206,13 +347,34 @@ not.</p>
 
 <p>A repeated-measures model starts from the maximal random-effects structure
 the design supports (Barr et al., 2013): by-cluster random slopes for every
-within-cluster factor whose levels are replicated within a cluster, numeric
+within-cluster factor with repeated rows per cluster and level, numeric
 covariates with enough repeated observations to estimate a slope, and the
-interaction slope when there are several trials per cluster and cell. When
-that fit is singular or does not converge, the structure is simplified step
+interaction slope when there are several trials per cluster and cell. For a binary or
+nominal outcome with one answer per cell, a slope needs at least three answers per level.
+The slopes of a binary, count or ordinal outcome are uncorrelated when there are fewer than
+five clusters per random coefficient, e.g. fewer than 20 participants with four conditions.
+Such a model assumes that the effects of all conditions vary equally between participants.
+In simulated counts with 24 participants, six conditions and no effect on average, 7% of
+the tests were significant when this was true. It was 12% when the largest standard
+deviation of these effects was 3 times the smallest one, and 15% to 24% when it was 20
+times the smallest one. Correlated slopes did not have lower rates.</p>
+<p>When a fit is singular or does not converge, the structure is simplified step
 by step down to random intercepts; what was dropped, and why, is announced
 and written into <code>$methods</code>. A singular final fit is flagged in
 <code>$singular</code>.</p>
+    </div>
+    <div class="section level2">
+    <h2 id="numeric-predictors">Numeric predictors<a class="anchor" aria-label="anchor" href="#numeric-predictors"></a></h2>
+
+
+<p>Mixed, ordinal and multinomial models are fitted by numerical optimization. They
+get each numeric predictor as <code>scale(x)</code>, so that its unit does not decide
+whether the model converges. The coefficients of <code>$model</code> are therefore per
+standard deviation. The result sentences give each slope per unit of the data.
+With interactions, they name the levels and means of the other predictors at which
+the slope was computed. The test of a factor is taken at the mean of the numeric
+predictors. <code>re_reduction = "legacy"</code> fits the numeric predictors of mixed
+models as they are.</p>
     </div>
     <div class="section level2">
     <h2 id="post-hoc-contrasts">Post-hoc contrasts<a class="anchor" aria-label="anchor" href="#post-hoc-contrasts"></a></h2>
@@ -223,15 +385,165 @@ its marginal means (averaged over the other factors), adjusted with
 <code>adjust</code> within that family. Simple effects – one factor compared
 within each level of the others – are added only for interactions that
 are in the model and significant in the Type III omnibus test.</p>
+<p>A comparison that averages over a variable with which the factor interacts
+significantly describes no existing condition. If there are simple effects with
+more variables held constant, <code>$contrasts$note</code> flags the comparison and it
+is not written out. Otherwise the sentence names what it averages over, e.g.
+"(at b = b1, averaged over c)". Numeric predictors are held at their mean.</p>
+<p>Welch's ANOVA is followed up with pairwise Welch t-tests
+(<code><a href="https://rdrr.io/r/stats/t.test.html" class="external-link">stats::t.test()</a></code>), which do not assume equal variances either, and
+the Kruskal-Wallis test with Dunn's test (<code><a href="https://fishr-core-team.github.io/FSA/reference/dunnTest.html" class="external-link">FSA::dunnTest()</a></code>). Both take
+the corrections of <code><a href="https://rdrr.io/r/stats/p.adjust.html" class="external-link">stats::p.adjust()</a></code> and use Holm for any other. A test of
+two groups is the comparison itself, so it has no <code>$contrasts</code>.</p>
+<p>Every contrast is written out as a result sentence for the mixed models,
+the ANOVA routes (<code>aov</code>, <code>afex</code>, HC3, Welch and repeated-measures
+ANOVA), the Kruskal-Wallis test and the aligned rank transform. The
+sentences name the adjustment of
+the p-value and of the confidence interval; <span class="pkg">emmeans</span> cannot invert
+step-down adjustments such as Holm into intervals and Bonferroni-adjusts
+those intervals. ART-C contrasts are differences in aligned ranks, so their
+sentences give the t test and a rank-biserial correlation with a two-sided
+95% CI on the raw outcome instead of the estimate. A correlation of 1 or -1
+has no interval. When the omnibus ART
+uses <code>Error()</code> strata, main-effect ART-C contrasts use those strata
+(each within effect against its own error term), and simple effects come
+from the random-intercept ART model: ART-C on the strata model cannot
+estimate cell comparisons across between-subjects levels, and
+<span class="pkg">ARTool</span> up to 0.11.2 returns invalid cell contrasts for it.</p>
+    </div>
+    <div class="section level2">
+    <h2 id="conditions-in-which-all-values-are-equal">Conditions in which all values are equal<a class="anchor" aria-label="anchor" href="#conditions-in-which-all-values-are-equal"></a></h2>
+
+
+<p>Welch's test and the HC3 tests have a limit when the variance of one group goes
+to zero, e.g. because nobody made an error there. They are computed with a tiny
+variance in this group, and <code>$methods</code> says so. For two groups the result
+is the one of <code><a href="https://rdrr.io/r/stats/t.test.html" class="external-link">stats::t.test()</a></code>. Every group needs at least two observations. The
+comparison of two groups with the same single value has p = 1. Two groups with
+different single values have no test: their comparison is <code>NA</code>, and an omnibus
+test that depends on such a comparison is an error. In a repeated-measures ANOVA,
+two conditions have no test when their difference is the same for all participants.</p>
+<p>In a model of a binary, count or ordinal outcome, a coefficient is infinite when a
+condition has only the lowest or only the highest value (separation). A Wald test
+is then not significant, however large the effect is (Hauck &amp; Donner, 1977). All
+tests of such a model are likelihood-ratio tests, and <code>$methods</code> names the
+condition. An infinite ratio is <code>Inf</code> or 0 in <code>$contrasts</code> and has no
+confidence interval. With fewer than 10 successes or fewer than 10 failures, these
+tests can find effects too often, and <code>$methods</code> says so. In simulated data of two
+factors without an effect, 25% of the tests of the main effects were significant with 3
+or 4 successes, and 10% with 5 to 8. For a nominal outcome with a <code>cluster</code>, it was
+11% to 15% with 3 to 14 answers in the rarest category, and 29% when this category never
+occurred in a condition. Without a cluster, it was 10% with fewer than five such answers per
+coefficient, and 7% with more. Combine rare categories if this makes sense for your question.</p>
+<p>In a model with interactions, a main effect is an average over all conditions. When
+all levels of the factor have the same single value in one condition, their
+difference is not defined there, so this main effect has no test (<code>NA</code>), and a
+warning says so. The slope of a numeric predictor is not defined in such a condition,
+either. Use <code>interaction = FALSE</code> or leave this condition out. The interaction is
+tested with the other conditions and has fewer degrees of freedom.
+The same happens in a model of a nominal outcome when a category never occurs in a
+condition.</p>
+    </div>
+    <div class="section level2">
+    <h2 id="quadrature">Quadrature<a class="anchor" aria-label="anchor" href="#quadrature"></a></h2>
+
+
+<p>The likelihood of a mixed model for a binary, count or ordinal outcome is an integral
+over the random effects. The default of the fitting functions is the Laplace
+approximation, which is far off when a participant has few binary answers. A model with
+one random intercept in <code><a href="https://rdrr.io/pkg/lme4/man/glmer.html" class="external-link">lme4::glmer()</a></code> or <code><a href="https://rdrr.io/pkg/ordinal/man/clmm.html" class="external-link">ordinal::clmm()</a></code> is fitted with
+adaptive Gauss-Hermite quadrature: <code>nAGQ = 20</code>, or 50 when the SD of the random
+intercepts is above 5. These functions have no quadrature for several random effects,
+and <code><a href="https://rdrr.io/pkg/glmmTMB/man/glmmTMB.html" class="external-link">glmmTMB::glmmTMB()</a></code> has none at all.</p>
+<p>The optimizer for <code><a href="https://rdrr.io/pkg/lme4/man/glmer.html" class="external-link">lme4::glmer()</a></code> is <code>bobyqa</code>. The default of <span class="pkg">lme4</span> often
+stops below the maximum of the likelihood without a message. In simulated yes/no data
+with several random effects, this changed p-values by up to .065. The tolerance is
+<code>tolPwrss = 1e-10</code>. With the default, <span class="pkg">lme4</span> can return standard errors that are
+far too small, in 2 of 1460 simulated models.</p>
+    </div>
+    <div class="section level2">
+    <h2 id="participants-who-differ-extremely">Participants who differ extremely<a class="anchor" aria-label="anchor" href="#participants-who-differ-extremely"></a></h2>
+
+
+<p>Some participants give almost the same answer in all trials of a condition. The random
+effects of a model for yes/no answers or ratings then have a very large SD, and its
+p-values can be far too small. <code>fit_recommended()</code> compares one value per cluster and
+combination of the predictors instead: the share of successes, the mean rating or the mean
+count. A warning and <code>$methods</code> say so, and <code>recommendation$outcome_type</code> is
+<code>"continuous"</code>. In simulated data without an effect, 3% to 5% of these tests were
+significant. With the mixed model, it was up to 83%.</p>
+<p>This happens when a model with several random terms has an SD above 10 (ratings: above 5)
+on the scale of the linear predictor, or a model with one random intercept an SD above 20.
+It also happens when a model cannot be estimated with one of its random terms, although
+no variance is zero.</p>
+<p>With one random intercept and an SD above 5, the standard errors of
+<code><a href="https://rdrr.io/pkg/ordinal/man/clmm.html" class="external-link">ordinal::clmm()</a></code> are not reliable. All tests of such a model are
+likelihood-ratio tests, and its estimates have no confidence interval.</p>
+<p>With few trials per condition, a model with correlated random slopes can have a huge SD
+and p-values that are far too small. Above 5, uncorrelated components replace the
+slopes, e.g. <code>(1 | id) + (1 | id:cond)</code>. In simulated yes/no data with 2 or 3 trials
+and an effect that differs much between participants, but is zero on average, 16% of the
+tests with correlated slopes were significant, and 5% of those with uncorrelated
+components.</p>
+    </div>
+    <div class="section level2">
+    <h2 id="nominal-outcomes">Nominal outcomes<a class="anchor" aria-label="anchor" href="#nominal-outcomes"></a></h2>
+
+
+<p>A multinomial model compares each category with a reference category, and the
+test of a predictor covers all of these comparisons. Independent observations
+get Type III likelihood-ratio tests. An outcome with two categories is binary.</p>
+<p>When the only predictor is a condition that varies within participants, a permutation test
+compares the answers of each participant. With one answer per condition, this is the
+generalized Cochran-Mantel-Haenszel test (<code><a href="https://rdrr.io/pkg/coin/man/ContingencyTests.html" class="external-link">coin::cmh_test()</a></code>; Agresti, 2013). With
+several answers, the same test compares the shares of the answers
+(<code><a href="https://rdrr.io/pkg/coin/man/IndependenceTest.html" class="external-link">coin::independence_test()</a></code>; Hothorn et al., 2006). The p-value comes from 99,999
+random permutations with a fixed seed. Participants who always give the
+same answer or who have only one condition have no information about the effect.</p>
+<p>In simulations with 16 participants, three conditions and no effect, 5% of these tests
+were significant. With one answer per condition, it was 16% for a mixed model. The
+conditions should have similar numbers of answers: with 1, 10 and 10 answers, 7% to 9% of
+the tests were significant.
+<code>random_slopes</code> requests the mixed model, with random intercepts per participant
+(<code>character(0)</code>) and also per participant and condition (the name of the predictor).</p>
+<p>All other designs with a <code>cluster</code> get a mixed model. With one answer per combination
+of conditions, it often cannot be estimated: the SD of a random effect becomes larger than
+20. Its likelihood-ratio tests are missing then, and a warning says so. Test one predictor
+at a time, or combine predictors that vary within participants, e.g. with
+<code>interaction(data$a, data$b)</code>.</p>
+<p>The mixed model has independent random effects for each category: an intercept per
+cluster and, when trials repeat, one per cluster and condition, e.g.
+<code>(1 | id) + (1 | id:cond)</code>. A numeric predictor gets an uncorrelated random slope.
+<code><a href="https://rdrr.io/pkg/glmmTMB/man/glmmTMB.html" class="external-link">glmmTMB::glmmTMB()</a></code> fits it with REML as the equivalent Poisson model of the
+number of rows with each category (Chen &amp; Kuo, 2001), and <code>$model</code> is this Poisson
+model. Its tests are the Type III Wald tests of the interactions with the outcome. They
+do not depend on the choice of the reference category. Likelihood-ratio tests
+(<code>omnibus_test = "LRT"</code>) use maximum likelihood. Pairwise contrasts are not
+computed.</p>
     </div>
     <div class="section level2">
     <h2 id="references">References<a class="anchor" aria-label="anchor" href="#references"></a></h2>
-    <p>Barr, D. J., Levy, R., Scheepers, C., &amp; Tily, H. J. (2013).
+    <p>Agresti, A. (2013). <em>Categorical data analysis</em> (3rd ed.). Wiley.</p>
+<p>Barr, D. J., Levy, R., Scheepers, C., &amp; Tily, H. J. (2013).
 Random effects structure for confirmatory hypothesis testing: Keep it
 maximal. <em>Journal of Memory and Language, 68</em>(3), 255–278.</p>
+<p>Bates, D., Kliegl, R., Vasishth, S., &amp; Baayen, H. (2015). Parsimonious mixed
+models. <a href="https://doi.org/10.48550/arXiv.1506.04967" class="external-link">doi:10.48550/arXiv.1506.04967</a></p>
+<p>Chen, Z., &amp; Kuo, L. (2001). A note on the estimation of the multinomial logit model
+with random effects. <em>The American Statistician, 55</em>(2), 89–95.
+<a href="https://doi.org/10.1198/000313001750358545" class="external-link">doi:10.1198/000313001750358545</a></p>
+<p>Hauck, W. W., &amp; Donner, A. (1977). Wald's test as applied to hypotheses in logit
+analysis. <em>Journal of the American Statistical Association, 72</em>(360a),
+851–853. <a href="https://doi.org/10.1080/01621459.1977.10479969" class="external-link">doi:10.1080/01621459.1977.10479969</a></p>
+<p>Hothorn, T., Hornik, K., van de Wiel, M. A., &amp; Zeileis, A. (2006). A Lego system for
+conditional inference. <em>The American Statistician, 60</em>(3), 257–263.
+<a href="https://doi.org/10.1198/000313006X118430" class="external-link">doi:10.1198/000313006X118430</a></p>
 <p>Matuschek, H., Kliegl, R., Vasishth, S., Baayen, H., &amp; Bates, D. (2017).
 Balancing Type I error and power in linear mixed models. <em>Journal of
 Memory and Language, 94</em>, 305–315.</p>
+<p>Scandola, M., &amp; Tidoni, E. (2024). Reliability and feasibility of linear mixed
+models in fully crossed experimental designs. <em>Advances in Methods and
+Practices in Psychological Science, 7</em>(1). <a href="https://doi.org/10.1177/25152459231214454" class="external-link">doi:10.1177/25152459231214454</a></p>
     </div>
     <div class="section level2">
     <h2 id="see-also">See also<a class="anchor" aria-label="anchor" href="#see-also"></a></h2>
@@ -253,53 +565,32 @@ path through <span class="pkg">ggstatsplot</span>.</p></div>
 <span class="r-in"><span>  <span class="va">fit</span> <span class="op">&lt;-</span> <span class="fu">fit_recommended</span><span class="op">(</span><span class="va">d</span>, outcome <span class="op">=</span> <span class="st">"score"</span>, predictors <span class="op">=</span> <span class="st">"cond"</span>, cluster <span class="op">=</span> <span class="st">"id"</span><span class="op">)</span></span></span>
 <span class="r-in"><span>  <span class="va">fit</span></span></span>
 <span class="r-in"><span><span class="op">}</span></span></span>
-<span class="r-msg co"><span class="r-pr">#&gt;</span> Fitted: Linear Mixed Model (LMM) -- lmerTest::lmer(score ~ cond + (1 | id), data = your_data)</span>
+<span class="r-msg co"><span class="r-pr">#&gt;</span> Fitted: Repeated-measures ANOVA (Greenhouse-Geisser corrected) -- afex::aov_car(score ~ cond + Error(id/(cond)), data = your_data, type = 3, anova_table = list(correction = "GG", es = "ges"))</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> &lt;colleyRstats fitted analysis&gt;</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span>   Outcome     : score (continuous)</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span>   Model       : Linear Mixed Model (LMM) [lmer]</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span>   Fitted with : lmerTest::lmer(score ~ cond + (1 | id), data = your_data)</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span>   Random      : (1 | id)  (singular fit)</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>   Model       : Repeated-measures ANOVA (Greenhouse-Geisser corrected) [afex_rm]</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>   Fitted with : afex::aov_car(score ~ cond + Error(id/(cond)), data = your_data, type = 3, anova_table = list(correction = "GG", es = "ges"))</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span>   Contrasts   : 3 comparison(s) in $contrasts</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span>   Reported as :</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span>     A linear mixed model was fitted for score. Model terms were tested with Type III $F$-tests and coefficients with $t$-tests, using Satterthwaite's degrees of freedom. Coefficients are treatment contrasts against each factor's reference level.</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span>     The main effect of \textit{cond} on score was not significant (\F{2}{57}{0.20}, \p{.817}).</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span>     The contrast \textit{B} vs.\ \textit{A} of \textit{cond} on score was not significant ($b = 0.05$, 95\% CI $[-0.49, 0.60]$, $t(57) = 0.20$, \p{.843}).</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span>     The contrast \textit{C} vs.\ \textit{A} of \textit{cond} on score was not significant ($b = -0.12$, 95\% CI $[-0.67, 0.43]$, $t(57) = -0.42$, \p{.673}).</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>     A repeated-measures ANOVA with Greenhouse--Geisser corrected degrees of freedom was fitted for score.</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>     The main effect of \textit{cond} on score was not significant (\F{1.84}{34.93}{0.20}, \p{.805}, $\varepsilon_{\mathrm{GG}}$ = .92, approximate $\eta_{p}^{2}$ = .01, 95\% CI: [.00, .11], $\eta_{G}^{2}$ = .01, 95\% CI: [.00, .08]).</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>     The contrast \textit{A} vs.\ \textit{B} of \textit{cond} on score was not significant ($b = -0.05$, Bonferroni-adjusted 95\% CI $[-0.67, 0.56]$, $t(19) = -0.23$, \padj{1.000}, Holm-adjusted).</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>     The contrast \textit{A} vs.\ \textit{C} of \textit{cond} on score was not significant ($b = 0.12$, Bonferroni-adjusted 95\% CI $[-0.68, 0.91]$, $t(19) = 0.38$, \padj{1.000}, Holm-adjusted).</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>     The contrast \textit{B} vs.\ \textit{C} of \textit{cond} on score was not significant ($b = 0.17$, Bonferroni-adjusted 95\% CI $[-0.60, 0.94]$, $t(19) = 0.58$, \padj{1.000}, Holm-adjusted).</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> </span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> Omnibus tests:</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span>  term df1 df2 statistic     p</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span>  cond   2  57  F = 0.20 0.817</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>  term  df1   df2 statistic     p</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>  cond 1.84 34.93  F = 0.20 0.805</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> </span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> Linear mixed model fit by REML. t-tests use Satterthwaite's method [</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> lmerModLmerTest]</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> Formula: score ~ cond + (1 | id)</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span>    Data: data</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> Anova Table (Type 3 tests)</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> </span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> REML criterion at convergence: 154.5</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> Response: score</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>   Effect          df  MSE    F  ges p.value</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> 1   cond 1.84, 34.93 0.85 0.20 .007    .805</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> ---</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> Signif. codes:  0 ‘***’ 0.001 ‘**’ 0.01 ‘*’ 0.05 ‘+’ 0.1 ‘ ’ 1</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> </span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> Scaled residuals: </span>
-<span class="r-out co"><span class="r-pr">#&gt;</span>      Min       1Q   Median       3Q      Max </span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> -2.76544 -0.52581 -0.06196  0.65191  2.07343 </span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> </span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> Random effects:</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span>  Groups   Name        Variance Std.Dev.</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span>  id       (Intercept) 0.0000   0.000   </span>
-<span class="r-out co"><span class="r-pr">#&gt;</span>  Residual             0.7516   0.867   </span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> Number of obs: 60, groups:  id, 20</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> </span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> Fixed effects:</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span>             Estimate Std. Error       df t value Pr(&gt;|t|)</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> (Intercept)  0.12824    0.19386 57.00000   0.662    0.511</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> condB        0.05458    0.27416 57.00000   0.199    0.843</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> condC       -0.11646    0.27416 57.00000  -0.425    0.673</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> </span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> Correlation of Fixed Effects:</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span>       (Intr) condB </span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> condB -0.707       </span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> condC -0.707  0.500</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> optimizer (nloptwrap) convergence code: 0 (OK)</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> boundary (singular) fit: see help('isSingular')</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> </span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> Sphericity correction method: GG </span>
 <span class="r-in"><span><span class="co"># }</span></span></span>
 </code></pre></div>
     </div>

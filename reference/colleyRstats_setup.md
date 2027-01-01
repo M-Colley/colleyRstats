@@ -44,8 +44,13 @@ colleyRstats_setup(
 - set_conflicts:
 
   Logical. If `TRUE`, registers this package's `conflicted` preferences,
-  which favor `dplyr` and other tidyverse packages. Default is `FALSE`.
-  Registering them activates `conflicted`, which takes over
+  which favor `dplyr` and other tidyverse packages.
+  [`normalize()`](https://m-colley.github.io/colleyRstats/reference/normalize.md)
+  and
+  [`replace_values()`](https://m-colley.github.io/colleyRstats/reference/replace_values.md)
+  of this package win against the functions of the same name in
+  'datawizard' and 'dplyr'. Default is `FALSE`. Registering them
+  activates `conflicted`, which takes over
   [`library()`](https://rdrr.io/r/base/library.html) for the rest of the
   session, so it is opt-in and belongs after your
   [`library()`](https://rdrr.io/r/base/library.html) calls – see

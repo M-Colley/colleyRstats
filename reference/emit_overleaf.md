@@ -17,7 +17,7 @@ emit_overleaf(
   methods = c("ggstatsplot", "effectsize"),
   title = "Results",
   plain = NULL,
-  columns = 1,
+  columns = 2,
   overwrite = FALSE
 )
 ```
@@ -66,11 +66,17 @@ emit_overleaf(
 
   Figure width preset passed to
   [`save_paper_figure()`](https://m-colley.github.io/colleyRstats/reference/save_paper_figure.md).
-  A single-column figure is included at its natural size, because
+  A full-width figure (`columns = 2`, the default) goes into a `figure*`
+  at `\textwidth`. A single-column figure (`columns = 1`) is included at
+  its natural size, because
   [`save_paper_figure()`](https://m-colley.github.io/colleyRstats/reference/save_paper_figure.md)
   chose its type size for exactly that width (scaling it to the line
-  width would enlarge the text with it); a full-width figure
-  (`columns = 2`) goes into a `figure*` at `\textwidth`.
+  width would enlarge the text with it). The test results in the figures
+  of
+  [`analyze_and_report()`](https://m-colley.github.io/colleyRstats/reference/analyze_and_report.md)
+  and
+  [`report_all()`](https://m-colley.github.io/colleyRstats/reference/report_all.md)
+  do not fit into a single column.
 
 - overwrite:
 
@@ -102,17 +108,17 @@ because TeX would otherwise swallow that space ("`\cyl on`" typesets as
 ``` r
 # \donttest{
 out <- report_all(mtcars, dvs = c("mpg", "disp"), iv = "cyl")
-#> Shapiro--Wilk tests in each of the 3 groups of cyl (Holm-corrected for 3 tests) indicated no significant deviation from normality (smallest $p$: $W = .91$, $p_{\mathrm{Holm}} = .782$ for group 4); therefore, parametric tests were used. Brown-Forsythe test (median-centred Levene's test) indicated unequal variances ($F(2, 29) = 5.51$, $p = .009$); Welch-corrected statistics were used where applicable.
-#> A One-way analysis of means (not assuming equal variances) found a significant effect of \cyl{} on mpg (\F{2}{18.03}{31.62}, \pminor{.001}, $\omega^{2}$ = .74, 95\% CI: [.48, .85]). 
-#> A Games-Howell post-hoc test (Holm-adjusted) found that 4 was significantly higher (\m{26.66}, \sd{4.51}) in terms of mpg compared to 6 (\m{19.74}, \sd{1.45}; \padj{.001}). 
-#> A Games-Howell post-hoc test (Holm-adjusted) found that 4 was significantly higher (\m{26.66}, \sd{4.51}) in terms of mpg compared to 8 (\m{15.10}, \sd{2.56}; \padjminor{.001}). 
-#> A Games-Howell post-hoc test (Holm-adjusted) found that 6 was significantly higher (\m{19.74}, \sd{1.45}) in terms of mpg compared to 8 (\m{15.10}, \sd{2.56}; \padjminor{.001}). 
-#> Shapiro--Wilk tests in each of the 3 groups of cyl (Holm-corrected for 3 tests) indicated no significant deviation from normality (smallest $p$: $W = .80$, $p_{\mathrm{Holm}} = .129$ for group 6); therefore, parametric tests were used. Brown-Forsythe test (median-centred Levene's test) did not indicate unequal variances ($F(2, 29) = 3.29$, $p = .052$).
-#> A One-way analysis of means (not assuming equal variances) found a significant effect of \cyl{} on disp (\F{2}{14.89}{76.89}, \pminor{.001}, $\omega^{2}$ = .89, 95\% CI: [.75, .94]). 
-#> A Games-Howell post-hoc test (Holm-adjusted) found that 6 was significantly higher (\m{183.31}, \sd{41.56}) in terms of disp compared to 4 (\m{105.14}, \sd{26.87}; \padj{.004}). 
-#> A Games-Howell post-hoc test (Holm-adjusted) found that 8 was significantly higher (\m{353.10}, \sd{67.77}) in terms of disp compared to 4 (\m{105.14}, \sd{26.87}; \padjminor{.001}). 
-#> A Games-Howell post-hoc test (Holm-adjusted) found that 8 was significantly higher (\m{353.10}, \sd{67.77}) in terms of disp compared to 6 (\m{183.31}, \sd{41.56}; \padjminor{.001}). 
+#> The tests were chosen a priori from the measurement scale and the design, not from tests of the assumptions: independent groups were compared with Welch's $t$-test (two groups) or Welch's one-way ANOVA (more than two groups). Shapiro--Wilk tests in each of the 3 groups of cyl (Holm-corrected for 3 tests) did not reject normality (smallest $p$: $W = .91$, $p_{\mathrm{Holm}} = .782$ for group 4); this did not determine the test. Brown-Forsythe test (median-centred Levene's test) indicated unequal variances ($F(2, 29) = 5.51$, $p = .009$); this did not determine the test, and Welch-corrected statistics were used.
+#> A One-way analysis of means (not assuming equal variances) found a significant effect of \cyl{} on mpg (\F{2}{18.03}{31.62}, \pminor{.001}, $\omega^{2}$ = .66, 95\% CI: [.40, .79]). 
+#> A Games-Howell post-hoc test found that 4 was significantly higher (\m{26.66}, \sd{4.51}) in terms of mpg compared to 6 (\m{19.74}, \sd{1.45}; \padj{.001}). 
+#> A Games-Howell post-hoc test found that 4 was significantly higher (\m{26.66}, \sd{4.51}) in terms of mpg compared to 8 (\m{15.10}, \sd{2.56}; \padjminor{.001}). 
+#> A Games-Howell post-hoc test found that 6 was significantly higher (\m{19.74}, \sd{1.45}) in terms of mpg compared to 8 (\m{15.10}, \sd{2.56}; \padjminor{.001}). 
+#> The tests were chosen a priori from the measurement scale and the design, not from tests of the assumptions: independent groups were compared with Welch's $t$-test (two groups) or Welch's one-way ANOVA (more than two groups). Shapiro--Wilk tests in each of the 3 groups of cyl (Holm-corrected for 3 tests) did not reject normality (smallest $p$: $W = .80$, $p_{\mathrm{Holm}} = .129$ for group 6); this did not determine the test. Brown-Forsythe test (median-centred Levene's test) did not indicate unequal variances ($F(2, 29) = 3.29$, $p = .052$).
+#> A One-way analysis of means (not assuming equal variances) found a significant effect of \cyl{} on disp (\F{2}{14.89}{76.89}, \pminor{.001}, $\omega^{2}$ = .83, 95\% CI: [.64, .90]). 
+#> A Games-Howell post-hoc test found that 6 was significantly higher (\m{183.31}, \sd{41.56}) in terms of disp compared to 4 (\m{105.14}, \sd{26.87}; \padj{.004}). 
+#> A Games-Howell post-hoc test found that 8 was significantly higher (\m{353.10}, \sd{67.77}) in terms of disp compared to 4 (\m{105.14}, \sd{26.87}; \padjminor{.001}). 
+#> A Games-Howell post-hoc test found that 8 was significantly higher (\m{353.10}, \sd{67.77}) in terms of disp compared to 6 (\m{183.31}, \sd{41.56}; \padjminor{.001}). 
 emit_overleaf(out, dir = file.path(tempdir(), "paper"), overwrite = TRUE)
-#> Wrote an Overleaf-ready project to '/tmp/Rtmpgb7rGt/paper' (2 sections; \usepackage{colleyRstats}).
+#> Wrote an Overleaf-ready project to '/tmp/Rtmp8Ibl8k/paper' (2 sections; \usepackage{colleyRstats}).
 # }
 ```

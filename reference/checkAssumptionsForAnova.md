@@ -89,11 +89,12 @@ attributes:
   between-subject factors (those constant within a participant), with
   the Brown-Forsythe test across their groups at each combination of the
   within-subject factors (Holm-corrected). For within-subject factors
-  the corresponding assumption is sphericity, which
-  [`rstatix::anova_test()`](https://rpkgs.datanovia.com/rstatix/reference/anova_test.html)
-  tests (Mauchly) and corrects (Greenhouse-Geisser) itself. More than
-  one row per participant and cell is an error: aggregate repeated
-  trials first.
+  the corresponding assumption is sphericity; apply the
+  Greenhouse-Geisser correction unconditionally with
+  `rstatix::get_anova_table(res, correction = "GG")` (the default
+  `"auto"` corrects only after a significant Mauchly test, which has low
+  power at small samples). More than one row per participant and cell is
+  an error: aggregate repeated trials first.
 
 A residual set or cell that cannot be tested – fewer than three values,
 or no variance – counts as **not** normal, so the advice errs towards
@@ -146,6 +147,6 @@ if (requireNamespace("rstatix", quietly = TRUE)) {
   )
 }
 #> You may take parametric ANOVA (function anova_test). Checks: Shapiro-Wilk on the residuals of tlx_mental ~ Video * DriverPosition: W = 0.988, p = .949; Shapiro-Wilk test per cell (Holm-adjusted): no cell deviates; Brown-Forsythe test (median-centred Levene's test): F(3, 36) = 0.54, p = .661. See https://www.datanovia.com/learn/biostatistics/anova/anova-in-r#check-assumptions-1 for more information.
-#> You may take parametric ANOVA (function anova_test). Checks: Shapiro-Wilk on the residuals of tlx_mental ~ Video * DriverPosition + id: W = 0.988, p = .941; sphericity of the within-subject factor(s) Video, DriverPosition is tested (Mauchly) and corrected (Greenhouse-Geisser) by rstatix::anova_test(). See https://www.datanovia.com/learn/biostatistics/anova/anova-in-r#check-assumptions-1 for more information.
+#> You may take parametric ANOVA (function anova_test). Checks: Shapiro-Wilk on the residuals of tlx_mental ~ Video * DriverPosition + id: W = 0.988, p = .941; sphericity of the within-subject factor(s) Video, DriverPosition is corrected by rstatix::anova_test(); take the Greenhouse-Geisser-corrected table with rstatix::get_anova_table(res, correction = "GG") rather than the default correction = "auto", which depends on a significant Mauchly test. See https://www.datanovia.com/learn/biostatistics/anova/anova-in-r#check-assumptions-1 for more information.
 # }
 ```

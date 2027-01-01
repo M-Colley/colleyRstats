@@ -60,7 +60,9 @@ p-value. A two-sided p-value splits its probability over both tails, so
 \\r\\ is returned as a magnitude (non-negative); read the direction of
 the effect from the data. With an exact p-value (small samples without
 ties) the recovered \\z\\ is the normal deviate matching that p-value
-rather than the test's normal-approximation statistic.
+rather than the test's normal-approximation statistic, and \\r\\ can be
+above 1. Use `exact = FALSE` in
+[`stats::wilcox.test()`](https://rdrr.io/r/stats/wilcox.test.html).
 
 ## References
 
@@ -83,5 +85,5 @@ w <- stats::wilcox.test(value ~ group, data = d, exact = FALSE)
 rFromWilcox(w, N = nrow(d))
 #> Warning: `rFromWilcox()` was deprecated in colleyRstats 0.4.0.
 #> ℹ Please use `effectsize::rank_biserial()` instead.
-#> value by group Effect Size, r = 0.177, z = -0.794
+#> value by group Effect Size, r = .177, z = -0.794
 ```

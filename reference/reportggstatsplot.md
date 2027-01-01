@@ -65,13 +65,22 @@ The effect size is followed by its confidence interval. statsExpressions
 returns one-sided intervals (upper bound 1) for eta, omega and epsilon
 squared and Kendall's W; these are never printed as two-sided intervals.
 For an F-based eta or omega squared the two-sided interval is recomputed
-with
-[`effectsize::F_to_omega2()`](https://easystats.github.io/effectsize/reference/F_to_eta2.html)
-/
+from the noncentral F distribution when
 [`effectsize::F_to_eta2()`](https://easystats.github.io/effectsize/reference/F_to_eta2.html)
-when that reproduces the reported estimate; otherwise the one-sided
-lower bound is printed and labelled as such. Bootstrap intervals
-(rank-based tests) are not seeded: call
+or
+[`effectsize::F_to_omega2()`](https://easystats.github.io/effectsize/reference/F_to_eta2.html)
+reproduces the reported estimate; otherwise the one-sided lower bound is
+printed and labelled as such. The interval of omega squared is wider
+than the one of
+[`effectsize::F_to_omega2()`](https://easystats.github.io/effectsize/reference/F_to_eta2.html),
+which covers the true value less often than its confidence level says.
+For Welch's ANOVA, omega squared is computed from the number of
+observations. The value in a figure of 'ggstatsplot' is too large,
+because
+[`effectsize::F_to_omega2()`](https://easystats.github.io/effectsize/reference/F_to_eta2.html)
+uses the degrees of freedom of Welch's test instead. A message names
+both values. The plot functions of this package show the correct value.
+Bootstrap intervals (rank-based tests) are not seeded: call
 [`set.seed()`](https://rdrr.io/r/base/Random.html) (or fix the seed when
 making the plot) for reproducibility.
 

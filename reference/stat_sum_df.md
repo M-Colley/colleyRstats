@@ -20,7 +20,8 @@ stat_sum_df(fun, geom = "crossbar", ...)
 
 - ...:
 
-  Additional arguments passed to stat_summary
+  Additional arguments passed to stat_summary. `colour` (default red)
+  and `width` (default 0.2) can be set here as well.
 
 ## Value
 

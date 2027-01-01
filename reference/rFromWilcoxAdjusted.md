@@ -60,6 +60,6 @@ w <- stats::wilcox.test(value ~ group, data = d, exact = FALSE)
 stats::p.adjust(w$p.value, method = "bonferroni", n = 2)
 #> [1] 0.8547106
 rFromWilcox(w, N = nrow(d))
-#> value by group Effect Size, r = 0.177, z = -0.794
+#> value by group Effect Size, r = .177, z = -0.794
 # }
 ```

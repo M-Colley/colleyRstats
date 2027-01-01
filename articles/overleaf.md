@@ -56,9 +56,9 @@ so the vignette leaves nothing behind.
 ``` r
 
 sty_path <- use_colleyrstats_sty(tempdir(), overwrite = TRUE)
-#> Wrote '/tmp/RtmpA8w1bR/colleyRstats.sty'. Add \usepackage{colleyRstats} to your document.
+#> Wrote '/tmp/Rtmp7J5BGg/colleyRstats.sty'. Add \usepackage{colleyRstats} to your document.
 sty_path
-#> [1] "/tmp/RtmpA8w1bR/colleyRstats.sty"
+#> [1] "/tmp/Rtmp7J5BGg/colleyRstats.sty"
 ```
 
 If you would rather not carry a preamble at all, set
@@ -133,7 +133,7 @@ reportDunnTestTable(
 #> FWER = 0.05
 #> Reject Ho if adjusted p ≤ FWER with stopping rule, where (unadjusted) p = Pr(|Z| ≥ |z|)
 #> % latex table generated in R 4.6.2 by xtable 1.8-8 package
-#> % Wed Dec 30 17:29:29 2026
+#> % Fri Jan  1 23:23:10 2027
 #> \begin{table}[ht]
 #> \centering
 #> \caption{Dunn post-hoc comparisons for independent variable \group{} and dependent variable \score{}. Positive Z-values mean that the first-named level has the higher mean rank; for negative Z-values, the second-named level does. p-values are Holm-adjusted. Effect size reported as rank-biserial correlation (r) with a two-sided 95\% confidence interval.} 
@@ -143,9 +143,9 @@ reportDunnTestTable(
 #>   \toprule
 #> Comparison & Z & p-adjusted & r & 95\% CI & Sig. \\ 
 #>   \midrule
-#> A - B & -2.7899 & .0105 & 1.00 & [1.00, 1.00] & yes \\ 
-#>   A - C & -5.5799 & $<$.001 & 1.00 & [1.00, 1.00] & yes \\ 
-#>   B - C & -2.7899 & .0053 & 1.00 & [1.00, 1.00] & yes \\ 
+#> A - B & -2.7899 & .0105 & 1.00 &  & yes \\ 
+#>   A - C & -5.5799 & $<$.001 & 1.00 &  & yes \\ 
+#>   B - C & -2.7899 & .0105 & 1.00 &  & yes \\ 
 #>    \bottomrule
 #> \end{tabular}
 #> \endgroup
@@ -213,7 +213,7 @@ study <- list(results = list(
 ))
 
 out <- emit_overleaf(study, dir = file.path(tempdir(), "paper"), overwrite = TRUE)
-#> Wrote an Overleaf-ready project to '/tmp/RtmpA8w1bR/paper' (2 sections; \usepackage{colleyRstats}).
+#> Wrote an Overleaf-ready project to '/tmp/Rtmp7J5BGg/paper' (2 sections; \usepackage{colleyRstats}).
 list.files(out$dir, recursive = TRUE)
 #> [1] "colleyRstats.sty"      "main.tex"              "names.tex"            
 #> [4] "references.bib"        "results.tex"           "sections/trust.tex"   
@@ -229,7 +229,7 @@ the macros inline and omits the `.sty`.
 
 old <- options(colleyRstats.macros = FALSE)
 plain <- emit_overleaf(study, dir = file.path(tempdir(), "paper-plain"), overwrite = TRUE)
-#> Wrote an Overleaf-ready project to '/tmp/RtmpA8w1bR/paper-plain' (2 sections; macros expanded inline).
+#> Wrote an Overleaf-ready project to '/tmp/Rtmp7J5BGg/paper-plain' (2 sections; macros expanded inline).
 options(old)
 
 list.files(plain$dir, recursive = TRUE)

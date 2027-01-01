@@ -1,4 +1,4 @@
-# Report significant ART contrasts (art.con) as LaTeX text
+# Report ART contrasts (art.con) as LaTeX text
 
 Companion to
 [`reportDunnTest()`](https://m-colley.github.io/colleyRstats/reference/reportDunnTest.md)
@@ -107,9 +107,11 @@ already adjusted by whatever `adjust` was passed to `art.con()` (e.g.
 named in the sentence. With `adjust = "none"` the p-values are emitted
 as `\p{}`/`\pminor{}` rather than as \\p\_{adj}\\. The effect size is
 the rank-biserial correlation computed from the raw data, reported with
-its two-sided 95% confidence interval. ART is most often used for
-within-subjects designs; pass `id` (the subject column) to obtain the
-matched-pairs rank-biserial effect size, which is then the default.
+its two-sided 95% confidence interval. A correlation of 1 or -1 (all
+pairs agree) has no interval, because Fisher's transformation has no
+value there. ART is most often used for within-subjects designs; pass
+`id` (the subject column) to obtain the matched-pairs rank-biserial
+effect size, which is then the default.
 
 Which level is "higher" follows the sign of the contrast estimate (first
 minus second level, on the aligned-rank scale). Until 0.3.0 it followed
@@ -165,6 +167,6 @@ if (requireNamespace("ARTool", quietly = TRUE) &&
 #> colleyRstats > 0.3.2 computes the ART-C / post hoc rank-biserial correlation as a matched-pairs effect size when `id` is given and subjects occur in both conditions. Values differ from those of version 0.3.2 and earlier; use `paired = FALSE` for the old behaviour.
 #> This message is displayed once per session.
 #> An ART-C post-hoc test (Holm-adjusted) found that score for the \mode{} Eye was significantly higher (\mdn{3.86}, \iqr{1.37}) than for Both (\mdn{1.96}, \iqr{1.05}; \padjminor{.001}, \rankbiserial{.97}, 95\% CI: [.92, .99]). 
-#> An ART-C post-hoc test (Holm-adjusted) found that score for the \mode{} Hand was significantly higher (\mdn{6.12}, \iqr{1.04}) than for Both (\mdn{1.96}, \iqr{1.05}; \padjminor{.001}, \rankbiserial{1.00}, 95\% CI: [1.00, 1.00]) and Eye (\mdn{3.86}, \iqr{1.37}; \padjminor{.001}, \rankbiserial{1.00}, 95\% CI: [1.00, 1.00]). 
+#> An ART-C post-hoc test (Holm-adjusted) found that score for the \mode{} Hand was significantly higher (\mdn{6.12}, \iqr{1.04}) than for Both (\mdn{1.96}, \iqr{1.05}; \padjminor{.001}, \rankbiserial{1.00}) and Eye (\mdn{3.86}, \iqr{1.37}; \padjminor{.001}, \rankbiserial{1.00}). 
 # }
 ```

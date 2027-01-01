@@ -1,16 +1,13 @@
-# Check the data's distribution. If non-normal, take the non-parametric variant of *ggwithinstats*. x and y have to be in parentheses, e.g., "ConditionID".
+# Compare within-subjects conditions with *ggwithinstats*
 
-Observations are paired by the participant ID in `subject`, never by row
-order. Before anything is computed, rows without a condition, outcome or
-ID are dropped, participants lacking any condition are left out (with a
-message saying how many and which), and more than one row per
-participant and condition is an error – aggregate repeated trials first.
-The normality check
-([`check_normality_by_group()`](https://m-colley.github.io/colleyRstats/reference/check_normality_by_group.md)
-with `subject`, i.e. on the paired differences or on the residuals of
-the repeated-measures model), the figure and the pairwise tests all use
-this same data. The condition column is treated as a factor, so numeric
-condition codes are categories.
+By default (`selection = "prespecified"`) the figure shows a paired
+t-test (two conditions) or a repeated-measures ANOVA with paired
+Student's t post-hoc tests, and labels the means. With
+`selection = "pretest"` a normality check decides: if it passes, the
+same tests are used, otherwise a Wilcoxon signed-rank or Friedman test
+with Durbin-Conover post-hoc tests, and the medians are labelled.
+Post-hoc p-values are Holm-adjusted. `x` and `y` are column names given
+as strings, e.g. `"ConditionID"`.
 
 ## Usage
 
@@ -23,7 +20,8 @@ ggwithinstatsWithPriorNormalityCheck(
   xlabels = NULL,
   showPairwiseComp = TRUE,
   plotType = "boxviolin",
-  subject
+  subject,
+  selection = c("prespecified", "pretest")
 )
 
 plot_within_stats(
@@ -34,7 +32,8 @@ plot_within_stats(
   xlabels = NULL,
   showPairwiseComp = TRUE,
   plotType = "boxviolin",
-  subject
+  subject,
+  selection = c("prespecified", "pretest")
 )
 ```
 
@@ -50,7 +49,8 @@ plot_within_stats(
 
 - y:
 
-  the dependent variable under investigation
+  the dependent variable under investigation. A time difference keeps
+  its unit, which a message names.
 
 - ylab:
 
@@ -58,7 +58,8 @@ plot_within_stats(
 
 - xlabels:
 
-  labels to be used for the x-axis
+  labels to be used for the x-axis: one per level of `x`, in the order
+  of the levels, or named by level, e.g. `c(a = "Baseline")`
 
 - showPairwiseComp:
 
@@ -78,6 +79,17 @@ plot_within_stats(
   Required. It is the last argument so that existing positional calls
   keep their meaning.
 
+- selection:
+
+  `"prespecified"` (default) always uses the parametric test (Welch's
+  for independent groups; a paired t-test or a
+  Greenhouse-Geisser-corrected repeated-measures ANOVA within subjects)
+  and labels the means; the test is chosen from the design, not from a
+  normality check. `"pretest"` reproduces colleyRstats 0.3.2: a
+  Shapiro-Wilk check chooses between the parametric and the rank-based
+  test (known problem: a non-significant Shapiro-Wilk test is not
+  evidence of normality).
+
 ## Value
 
 A `ggplot` object produced by
@@ -87,11 +99,32 @@ modified.
 
 ## Details
 
-If the check passes, ggstatsplot runs a paired t-test (two conditions)
-or a repeated-measures ANOVA with paired Student's t post-hoc tests, and
-labels the means; otherwise a Wilcoxon signed-rank or Friedman test with
-Durbin-Conover post-hoc tests, and labels the medians. Post-hoc p-values
-are Holm-adjusted.
+Observations are paired by the participant ID in `subject`, never by row
+order. Before anything is computed, rows without a condition, outcome or
+ID are dropped, participants lacking any condition are left out (with a
+message saying how many and which), and more than one row per
+participant and condition is an error – aggregate repeated trials first.
+The figure, the pairwise tests and the normality check
+([`check_normality_by_group()`](https://m-colley.github.io/colleyRstats/reference/check_normality_by_group.md)
+with `subject`, i.e. on the paired differences or on the residuals of
+the repeated-measures model) all use this same data. The condition
+column is treated as a factor, so numeric condition codes are
+categories.
+
+## Conditions without variation
+
+The parametric tests are not defined when the difference between two
+conditions is the same for all participants. The figure then shows the
+data only, and a warning gives the reason. When all participants have
+the same value in two of several conditions, only this comparison has no
+test, and
+[`reportggstatsplotPostHoc()`](https://m-colley.github.io/colleyRstats/reference/reportggstatsplotPostHoc.md)
+says so.
+
+'afex' leaves out the Greenhouse-Geisser correction when there are fewer
+participants than conditions, or when two conditions have the same value
+for every participant. The figure has the corrected test, and a message
+says so.
 
 ## Naming
 
@@ -130,8 +163,6 @@ ggwithinstatsWithPriorNormalityCheck(
   showPairwiseComp = TRUE,
   subject = "Participant"
 )
-#> Scale for x is already present.
-#> Adding another scale for x, which will replace the existing scale.
 
 # }
 ```

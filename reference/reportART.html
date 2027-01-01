@@ -13,7 +13,7 @@
 
     <a class="navbar-brand me-2" href="../index.html">colleyRstats</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.3.2</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.4.0</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -129,7 +129,7 @@ for removal, and existing scripts keep working unchanged.</p>
 <span class="r-in"><span>    tlx_mental <span class="op">=</span> <span class="fu">stats</span><span class="fu">::</span><span class="fu"><a href="https://rdrr.io/r/stats/Normal.html" class="external-link">rnorm</a></span><span class="op">(</span><span class="fl">80</span><span class="op">)</span>,</span></span>
 <span class="r-in"><span>    Video      <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/factor.html" class="external-link">factor</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/rep.html" class="external-link">rep</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"A"</span>, <span class="st">"B"</span><span class="op">)</span>, each <span class="op">=</span> <span class="fl">40</span><span class="op">)</span><span class="op">)</span>,</span></span>
 <span class="r-in"><span>    gesture    <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/factor.html" class="external-link">factor</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/rep.html" class="external-link">rep</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"G1"</span>, <span class="st">"G2"</span><span class="op">)</span>, times <span class="op">=</span> <span class="fl">40</span><span class="op">)</span><span class="op">)</span>,</span></span>
-<span class="r-in"><span>    eHMI       <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/factor.html" class="external-link">factor</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/rep.html" class="external-link">rep</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"On"</span>, <span class="st">"Off"</span><span class="op">)</span>, times <span class="op">=</span> <span class="fl">40</span><span class="op">)</span><span class="op">)</span>,</span></span>
+<span class="r-in"><span>    eHMI       <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/factor.html" class="external-link">factor</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/rep.html" class="external-link">rep</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"On"</span>, <span class="st">"Off"</span><span class="op">)</span>, each <span class="op">=</span> <span class="fl">2</span>, times <span class="op">=</span> <span class="fl">20</span><span class="op">)</span><span class="op">)</span>,</span></span>
 <span class="r-in"><span>    UserID     <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/factor.html" class="external-link">factor</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/rep.html" class="external-link">rep</a></span><span class="op">(</span><span class="fl">1</span><span class="op">:</span><span class="fl">20</span>, each <span class="op">=</span> <span class="fl">4</span><span class="op">)</span><span class="op">)</span></span></span>
 <span class="r-in"><span>  <span class="op">)</span></span></span>
 <span class="r-in"><span></span></span>
@@ -142,16 +142,13 @@ for removal, and existing scripts keep working unchanged.</p>
 <span class="r-in"><span>  <span class="va">model_anova</span> <span class="op">&lt;-</span> <span class="fu">stats</span><span class="fu">::</span><span class="fu"><a href="https://rdrr.io/r/stats/anova.html" class="external-link">anova</a></span><span class="op">(</span><span class="va">art_model</span><span class="op">)</span></span></span>
 <span class="r-in"><span>  <span class="fu">reportART</span><span class="op">(</span><span class="va">model_anova</span>, dv <span class="op">=</span> <span class="st">"mental demand"</span><span class="op">)</span></span></span>
 <span class="r-in"><span><span class="op">}</span></span></span>
-<span class="r-wrn co"><span class="r-pr">#&gt;</span> <span class="warning">Warning: </span>Error() model is singular</span>
-<span class="r-wrn co"><span class="r-pr">#&gt;</span> <span class="warning">Warning: </span>Error() model is singular</span>
-<span class="r-wrn co"><span class="r-pr">#&gt;</span> <span class="warning">Warning: </span>Error() model is singular</span>
-<span class="r-wrn co"><span class="r-pr">#&gt;</span> <span class="warning">Warning: </span>Error() model is singular</span>
-<span class="r-wrn co"><span class="r-pr">#&gt;</span> <span class="warning">Warning: </span>Error() model is singular</span>
-<span class="r-wrn co"><span class="r-pr">#&gt;</span> <span class="warning">Warning: </span>Error() model is singular</span>
-<span class="r-wrn co"><span class="r-pr">#&gt;</span> <span class="warning">Warning: </span>Error() model is singular</span>
-<span class="r-msg co"><span class="r-pr">#&gt;</span> The ART found no significant main effect of \Video{} on mental demand (\F{1}{18}{0.11}, \p{.745}, $\eta_{p}^{2}$ = .01, 95\% CI: [.00, .21], computed on aligned ranks). </span>
-<span class="r-msg co"><span class="r-pr">#&gt;</span> The ART found no significant main effect of \gesture{} on mental demand (\F{1}{18}{0.05}, \p{.820}, $\eta_{p}^{2}$ = .00, 95\% CI: [.00, .18], computed on aligned ranks). </span>
-<span class="r-msg co"><span class="r-pr">#&gt;</span> The ART found no significant interaction effect of \Video{} $\times$ \gesture{} on mental demand (\F{1}{18}{0.41}, \p{.530}, $\eta_{p}^{2}$ = .02, 95\% CI: [.00, .27], computed on aligned ranks). </span>
+<span class="r-msg co"><span class="r-pr">#&gt;</span> The ART found no significant main effect of \Video{} on mental demand (\F{1}{18}{0.09}, \p{.762}, $\eta_{p}^{2}$ = .01, 95\% CI: [.00, .21], computed on aligned ranks). </span>
+<span class="r-msg co"><span class="r-pr">#&gt;</span> The ART found no significant main effect of \gesture{} on mental demand (\F{1}{18}{0.10}, \p{.758}, $\eta_{p}^{2}$ = .01, 95\% CI: [.00, .21], computed on aligned ranks). </span>
+<span class="r-msg co"><span class="r-pr">#&gt;</span> The ART found no significant main effect of \eHMI{} on mental demand (\F{1}{18}{0.15}, \p{.705}, $\eta_{p}^{2}$ = .01, 95\% CI: [.00, .22], computed on aligned ranks). </span>
+<span class="r-msg co"><span class="r-pr">#&gt;</span> The ART found no significant interaction effect of \Video{} $\times$ \gesture{} on mental demand (\F{1}{18}{0.45}, \p{.510}, $\eta_{p}^{2}$ = .02, 95\% CI: [.00, .28], computed on aligned ranks). </span>
+<span class="r-msg co"><span class="r-pr">#&gt;</span> The ART found no significant interaction effect of \Video{} $\times$ \eHMI{} on mental demand (\F{1}{18}{0.67}, \p{.424}, $\eta_{p}^{2}$ = .04, 95\% CI: [.00, .30], computed on aligned ranks). </span>
+<span class="r-msg co"><span class="r-pr">#&gt;</span> The ART found no significant interaction effect of \gesture{} $\times$ \eHMI{} on mental demand (\F{1}{18}{0.05}, \p{.824}, $\eta_{p}^{2}$ = .00, 95\% CI: [.00, .18], computed on aligned ranks). </span>
+<span class="r-msg co"><span class="r-pr">#&gt;</span> The ART found no significant interaction effect of \Video{} $\times$ \gesture{} $\times$ \eHMI{} on mental demand (\F{1}{18}{1.37}, \p{.258}, $\eta_{p}^{2}$ = .07, 95\% CI: [.00, .36], computed on aligned ranks). </span>
 <span class="r-in"><span><span class="co"># }</span></span></span>
 </code></pre></div>
     </div>

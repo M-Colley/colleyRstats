@@ -4,9 +4,14 @@ given outcome and set of predictors, and – crucially – why. The decision
 follows a transparent three-question tree:
 What is the outcome's measurement scale?
 (via classify_outcome(): continuous, ordinal, binary, count, nominal.)
-This fixes the model family. A count is checked for over-dispersion
-(performance::check_overdispersion(), Pearson
-\(\chi^2\)/df); an over-dispersed count is modelled as negative
+This fixes the model family. A count is checked for over-dispersion: with
+the Pearson \(\chi^2\) statistic for independent observations
+(performance::check_overdispersion()), and with a likelihood-ratio
+test of a negative-binomial against a Poisson model for clustered
+observations. The Pearson statistic misses the over-dispersion of clustered
+counts, because its degrees of freedom ignore the random intercepts. Both
+models let the effects of replicated conditions vary between clusters. An
+over-dispersed count is modelled as negative
 binomial (glmmTMB::glmmTMB(family = nbinom2) when clustered,
 MASS::glm.nb() otherwise).
 Are the observations independent or clustered?
@@ -15,23 +20,36 @@ makes the design clustered, whatever design says: the cluster then
 needs a random effect, i.e. a mixed model. For a categorical predictor
 that varies within clusters and whose levels are replicated within a
 cluster, or a numeric covariate with enough repeated observations,
-by-cluster random slopes are added (Barr et al., 2013);
+by-cluster random slopes are added (Barr et al., 2013). They are uncorrelated for
+a binary, count or ordinal outcome with fewer than five clusters per random
+coefficient (Scandola &amp;amp; Tidoni, 2024).
 fit_recommended() simplifies the structure when the fit is singular.
-For a continuous outcome, do the parametric assumptions
-hold? A Shapiro–Wilk test on the residuals of the model that would be
-fitted (all predictors, their interactions and the random effects) and,
-for between-subjects designs, a Brown–Forsythe test (Levene's test
-centred on the median) across all design cells decide between a
-parametric model and a rank-based alternative.
+For a binary or nominal outcome with one answer per combination of conditions, a
+random slope needs at least three answers per cluster and level.
+For a continuous outcome, which test does the design call
+for? By default (selection = &quot;prespecified&quot;) the design alone
+decides: Welch's test for independent groups, Type III HC3 tests for a
+between-subjects factorial, and a repeated-measures ANOVA or a linear
+mixed model for clustered data. A Shapiro–Wilk test on the residuals of
+the model that would be fitted (all predictors, their interactions and
+the random effects) and, for between-subjects designs, a Brown–Forsythe
+test (Levene's test centred on the median) across all design cells are
+stored as diagnostics. With selection = &quot;pretest&quot; these two tests
+decide between a parametric model and a rank-based alternative.
 
 "><meta property="og:description" content="Works out, from the data alone, which statistical model is appropriate for a
 given outcome and set of predictors, and – crucially – why. The decision
 follows a transparent three-question tree:
 What is the outcome's measurement scale?
 (via classify_outcome(): continuous, ordinal, binary, count, nominal.)
-This fixes the model family. A count is checked for over-dispersion
-(performance::check_overdispersion(), Pearson
-\(\chi^2\)/df); an over-dispersed count is modelled as negative
+This fixes the model family. A count is checked for over-dispersion: with
+the Pearson \(\chi^2\) statistic for independent observations
+(performance::check_overdispersion()), and with a likelihood-ratio
+test of a negative-binomial against a Poisson model for clustered
+observations. The Pearson statistic misses the over-dispersion of clustered
+counts, because its degrees of freedom ignore the random intercepts. Both
+models let the effects of replicated conditions vary between clusters. An
+over-dispersed count is modelled as negative
 binomial (glmmTMB::glmmTMB(family = nbinom2) when clustered,
 MASS::glm.nb() otherwise).
 Are the observations independent or clustered?
@@ -40,14 +58,22 @@ makes the design clustered, whatever design says: the cluster then
 needs a random effect, i.e. a mixed model. For a categorical predictor
 that varies within clusters and whose levels are replicated within a
 cluster, or a numeric covariate with enough repeated observations,
-by-cluster random slopes are added (Barr et al., 2013);
+by-cluster random slopes are added (Barr et al., 2013). They are uncorrelated for
+a binary, count or ordinal outcome with fewer than five clusters per random
+coefficient (Scandola &amp;amp; Tidoni, 2024).
 fit_recommended() simplifies the structure when the fit is singular.
-For a continuous outcome, do the parametric assumptions
-hold? A Shapiro–Wilk test on the residuals of the model that would be
-fitted (all predictors, their interactions and the random effects) and,
-for between-subjects designs, a Brown–Forsythe test (Levene's test
-centred on the median) across all design cells decide between a
-parametric model and a rank-based alternative.
+For a binary or nominal outcome with one answer per combination of conditions, a
+random slope needs at least three answers per cluster and level.
+For a continuous outcome, which test does the design call
+for? By default (selection = &quot;prespecified&quot;) the design alone
+decides: Welch's test for independent groups, Type III HC3 tests for a
+between-subjects factorial, and a repeated-measures ANOVA or a linear
+mixed model for clustered data. A Shapiro–Wilk test on the residuals of
+the model that would be fitted (all predictors, their interactions and
+the random effects) and, for between-subjects designs, a Brown–Forsythe
+test (Levene's test centred on the median) across all design cells are
+stored as diagnostics. With selection = &quot;pretest&quot; these two tests
+decide between a parametric model and a rank-based alternative.
 
 "></head><body>
     <a href="#main" class="visually-hidden-focusable">Skip to contents</a>
@@ -57,7 +83,7 @@ parametric model and a rank-based alternative.
 
     <a class="navbar-brand me-2" href="../index.html">colleyRstats</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.3.2</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.4.0</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -96,9 +122,14 @@ parametric model and a rank-based alternative.
 given outcome and set of predictors, and – crucially – <em>why</em>. The decision
 follows a transparent three-question tree:</p><ol><li><p><strong>What is the outcome's measurement scale?</strong>
 (via <code><a href="classify_outcome.html">classify_outcome()</a></code>: continuous, ordinal, binary, count, nominal.)
-This fixes the model family. A count is checked for over-dispersion
-(<code><a href="https://easystats.github.io/performance/reference/check_overdispersion.html" class="external-link">performance::check_overdispersion()</a></code>, Pearson
-\(\chi^2\)/df); an over-dispersed count is modelled as negative
+This fixes the model family. A count is checked for over-dispersion: with
+the Pearson \(\chi^2\) statistic for independent observations
+(<code><a href="https://easystats.github.io/performance/reference/check_overdispersion.html" class="external-link">performance::check_overdispersion()</a></code>), and with a likelihood-ratio
+test of a negative-binomial against a Poisson model for clustered
+observations. The Pearson statistic misses the over-dispersion of clustered
+counts, because its degrees of freedom ignore the random intercepts. Both
+models let the effects of replicated conditions vary between clusters. An
+over-dispersed count is modelled as negative
 binomial (<code>glmmTMB::glmmTMB(family = nbinom2)</code> when clustered,
 <code><a href="https://rdrr.io/pkg/MASS/man/glm.nb.html" class="external-link">MASS::glm.nb()</a></code> otherwise).</p></li>
 <li><p><strong>Are the observations independent or clustered?</strong>
@@ -107,14 +138,22 @@ makes the design clustered, whatever <code>design</code> says: the cluster then
 needs a random effect, i.e. a <em>mixed</em> model. For a categorical predictor
 that varies within clusters and whose levels are replicated within a
 cluster, or a numeric covariate with enough repeated observations,
-by-cluster random slopes are added (Barr et al., 2013);
-<code><a href="fit_recommended.html">fit_recommended()</a></code> simplifies the structure when the fit is singular.</p></li>
-<li><p><strong>For a continuous outcome, do the parametric assumptions
-hold?</strong> A Shapiro–Wilk test on the residuals of the model that would be
-fitted (all predictors, their interactions and the random effects) and,
-for between-subjects designs, a Brown–Forsythe test (Levene's test
-centred on the median) across all design cells decide between a
-parametric model and a rank-based alternative.</p></li>
+by-cluster random slopes are added (Barr et al., 2013). They are uncorrelated for
+a binary, count or ordinal outcome with fewer than five clusters per random
+coefficient (Scandola &amp; Tidoni, 2024).
+<code><a href="fit_recommended.html">fit_recommended()</a></code> simplifies the structure when the fit is singular.
+For a binary or nominal outcome with one answer per combination of conditions, a
+random slope needs at least three answers per cluster and level.</p></li>
+<li><p><strong>For a continuous outcome, which test does the design call
+for?</strong> By default (<code>selection = "prespecified"</code>) the design alone
+decides: Welch's test for independent groups, Type III HC3 tests for a
+between-subjects factorial, and a repeated-measures ANOVA or a linear
+mixed model for clustered data. A Shapiro–Wilk test on the residuals of
+the model that would be fitted (all predictors, their interactions and
+the random effects) and, for between-subjects designs, a Brown–Forsythe
+test (Levene's test centred on the median) across all design cells are
+stored as diagnostics. With <code>selection = "pretest"</code> these two tests
+decide between a parametric model and a rank-based alternative.</p></li>
 </ol></div>
 
     <div class="section level2">
@@ -126,9 +165,12 @@ parametric model and a rank-based alternative.</p></li>
 <span>  cluster <span class="op">=</span> <span class="cn">NULL</span>,</span>
 <span>  design <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"auto"</span>, <span class="st">"between"</span>, <span class="st">"within"</span><span class="op">)</span>,</span>
 <span>  outcome_type <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"auto"</span>, <span class="st">"continuous"</span>, <span class="st">"ordinal"</span>, <span class="st">"binary"</span>, <span class="st">"count"</span>, <span class="st">"nominal"</span><span class="op">)</span>,</span>
-<span>  ordinal_max_levels <span class="op">=</span> <span class="fl">7L</span>,</span>
+<span>  ordinal_max_levels <span class="op">=</span> <span class="fl">11L</span>,</span>
 <span>  factors <span class="op">=</span> <span class="cn">NULL</span>,</span>
-<span>  random_slopes <span class="op">=</span> <span class="cn">NULL</span></span>
+<span>  random_slopes <span class="op">=</span> <span class="cn">NULL</span>,</span>
+<span>  selection <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"prespecified"</span>, <span class="st">"pretest"</span><span class="op">)</span>,</span>
+<span>  rm_method <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"anova"</span>, <span class="st">"lmm"</span><span class="op">)</span>,</span>
+<span>  art_error <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"strata"</span>, <span class="st">"mixed"</span><span class="op">)</span></span>
 <span><span class="op">)</span></span>
 <span></span>
 <span><span class="fu">recommend_analysis</span><span class="op">(</span></span>
@@ -138,9 +180,12 @@ parametric model and a rank-based alternative.</p></li>
 <span>  cluster <span class="op">=</span> <span class="cn">NULL</span>,</span>
 <span>  design <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"auto"</span>, <span class="st">"between"</span>, <span class="st">"within"</span><span class="op">)</span>,</span>
 <span>  outcome_type <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"auto"</span>, <span class="st">"continuous"</span>, <span class="st">"ordinal"</span>, <span class="st">"binary"</span>, <span class="st">"count"</span>, <span class="st">"nominal"</span><span class="op">)</span>,</span>
-<span>  ordinal_max_levels <span class="op">=</span> <span class="fl">7L</span>,</span>
+<span>  ordinal_max_levels <span class="op">=</span> <span class="fl">11L</span>,</span>
 <span>  factors <span class="op">=</span> <span class="cn">NULL</span>,</span>
-<span>  random_slopes <span class="op">=</span> <span class="cn">NULL</span></span>
+<span>  random_slopes <span class="op">=</span> <span class="cn">NULL</span>,</span>
+<span>  selection <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"prespecified"</span>, <span class="st">"pretest"</span><span class="op">)</span>,</span>
+<span>  rm_method <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"anova"</span>, <span class="st">"lmm"</span><span class="op">)</span>,</span>
+<span>  art_error <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"strata"</span>, <span class="st">"mixed"</span><span class="op">)</span></span>
 <span><span class="op">)</span></span></code></pre></div>
     </div>
 
@@ -158,7 +203,8 @@ parametric model and a rank-based alternative.</p></li>
 
 <dt id="arg-predictors">predictors<a class="anchor" aria-label="anchor" href="#arg-predictors"></a></dt>
 <dd><p>Optional character vector of predictor (independent
-variable) column names.</p></dd>
+variable) column names. A time difference keeps its unit, and dates count
+from the first one, in days or seconds.</p></dd>
 
 
 <dt id="arg-cluster">cluster<a class="anchor" aria-label="anchor" href="#arg-cluster"></a></dt>
@@ -181,7 +227,7 @@ or an explicit <code>"continuous"</code>, <code>"ordinal"</code>, <code>"binary"
 
 
 <dt id="arg-ordinal-max-levels">ordinal_max_levels<a class="anchor" aria-label="anchor" href="#arg-ordinal-max-levels"></a></dt>
-<dd><p>Passed to <code><a href="classify_outcome.html">classify_outcome()</a></code>. Default 7.</p></dd>
+<dd><p>Passed to <code><a href="classify_outcome.html">classify_outcome()</a></code>. Default 11 (covers 0-10 and 1-11 scales).</p></dd>
 
 
 <dt id="arg-factors">factors<a class="anchor" aria-label="anchor" href="#arg-factors"></a></dt>
@@ -196,12 +242,65 @@ every numeric predictor numeric.</p></dd>
 
 <dt id="arg-random-slopes">random_slopes<a class="anchor" aria-label="anchor" href="#arg-random-slopes"></a></dt>
 <dd><p>Optional character vector of predictors to include as
-by-cluster random slopes. <code>NULL</code> (default) includes replicated
-within-cluster factors and numeric covariates that vary within clusters
-with at least three observations in most clusters. Every named predictor
+by-cluster random slopes. <code>NULL</code> (default) includes numeric covariates that vary
+within clusters with at least three observations in most clusters, and within-cluster
+factors with repeated rows per cluster and level. These are at least one additional row
+per two clusters, or per two combinations of cluster and level for a binary or nominal
+outcome. For such an outcome with one answer per combination of conditions, a factor
+needs at least three answers per cluster and level. Every named predictor
 must vary within <code>cluster</code>. <code>character(0)</code> requests random
 intercepts only. Unidentifiable or nonconverged structures may still be
 simplified by <code><a href="fit_recommended.html">fit_recommended()</a></code>.</p></dd>
+
+
+<dt id="arg-selection">selection<a class="anchor" aria-label="anchor" href="#arg-selection"></a></dt>
+<dd><p>How the test for a continuous outcome is chosen.
+<code>"prespecified"</code> (default): from the measurement scale and the design
+only. Independent groups are compared with Welch's t-test or Welch's
+one-way ANOVA, factorial between-subjects designs with Type III tests
+based on heteroscedasticity-consistent (HC3) standard errors, and
+clustered data with a linear mixed model. No rank-based test is chosen
+for a continuous outcome. The Shapiro-Wilk and Brown-Forsythe results are
+still computed and stored in <code>$assumptions</code>, as descriptive
+diagnostics that do not route the analysis. <code>"pretest"</code> reproduces
+the routing of colleyRstats 0.3.2 and earlier, so that published analyses
+stay reproducible: a residual Shapiro-Wilk test chooses between a
+parametric and a rank-based test. That procedure has a known problem:
+unequal variances make the pooled residuals non-normal, so normal but
+heteroscedastic data are routed to rank tests, which do not protect
+against unequal variances (Zimmerman, 2000; Rochon et al., 2012). Ordinal,
+count, binary and nominal outcomes are not affected.</p></dd>
+
+
+<dt id="arg-rm-method">rm_method<a class="anchor" aria-label="anchor" href="#arg-rm-method"></a></dt>
+<dd><p><code>"anova"</code> (default) or <code>"lmm"</code>. For a complete
+repeated-measures design (within factors only, or a mixed design whose
+between-subjects factor levels each hold at least two participants) with
+a continuous outcome, one value per participant and within cell, and
+either a within factor with more than two levels or several within
+factors, the default is a repeated-measures ANOVA (<code><a href="https://rdrr.io/pkg/afex/man/aov_car.html" class="external-link">afex::aov_car()</a></code>
+with <code>Error(id/(W1*W2))</code> over the within factors) with
+Greenhouse-Geisser corrected degrees of freedom and generalized eta
+squared; post hoc contrasts use a separate error term per contrast
+(<code>emmeans</code> with <code>model = "multivariate"</code>). A linear mixed model
+with a random intercept assumes compound symmetry and gives uncorrected F
+tests, which are liberal when sphericity fails (Greenhouse &amp; Geisser,
+1959), and pools the error strata of several within factors.
+Between-subjects effects of a mixed design are tested against the
+between-participant error, without correction. <code>"lmm"</code> reproduces
+the 0.3.2 model,
+<code>lmer(y ~ cond + (1 | id))</code>. Other designs are unaffected.</p></dd>
+
+
+<dt id="arg-art-error">art_error<a class="anchor" aria-label="anchor" href="#arg-art-error"></a></dt>
+<dd><p>For the aligned rank transform (reached with
+<code>selection = "pretest"</code>) in a complete repeated-measures design with
+one value per participant and within cell: <code>"strata"</code> (default) uses
+<code>Error(id/(W1*W2))</code> over the within factors, a separate error term
+per within effect; <code>"mixed"</code>
+uses the 0.3.2 random intercept <code>(1 | id)</code>. With a pooled random
+intercept the denominator degrees of freedom and the partial eta squared
+differ (the error strata remove the participant-by-effect variance).</p></dd>
 
 </dl></div>
     <div class="section level2">
@@ -225,14 +324,18 @@ sentence) and <code>methods_tex</code> (the same, escaped for LaTeX). A
     </div>
     <div class="section level2">
     <h2 id="details">Details<a class="anchor" aria-label="anchor" href="#details"></a></h2>
-    <p>The recommendation ranges over ordinary ANOVA (Type III sums of squares for
-factorial designs, via <span class="pkg">afex</span>), heteroscedasticity-robust (HC3) ANOVA,
-Welch tests, rank-based methods (Kruskal–Wallis + Dunn, Wilcoxon, the
-Aligned Rank Transform, nparLD), generalized linear models, cumulative link
-models, multinomial models, and their mixed-model counterparts – linear
-mixed models (LMM), generalized linear mixed models (GLMM,
-<code>lme4</code>/<code>glmmTMB</code>), cumulative link mixed models (CLMM,
-<code>ordinal</code>) and multinomial mixed models (<code><a href="https://melff.github.io/mclogit/reference/mblogit.html" class="external-link">mclogit::mblogit</a></code>).
+    <p>The recommendation ranges over Welch tests, heteroscedasticity-robust (HC3)
+ANOVA, repeated-measures ANOVA (<span class="pkg">afex</span>), linear and generalized linear
+models, cumulative link models, multinomial models, and their mixed-model
+counterparts: linear mixed models (LMM), generalized linear mixed models
+(GLMM, <code>lme4</code>/<code>glmmTMB</code>), cumulative link mixed models (CLMM,
+<code>ordinal</code>) and multinomial mixed models (fitted with <code>glmmTMB</code> as
+the equivalent Poisson model; Chen &amp; Kuo, 2001). A nominal outcome with one
+categorical predictor that varies within clusters gets a permutation test (<span class="pkg">coin</span>),
+unless <code>random_slopes</code> is given.
+<code>selection = "pretest"</code> adds ordinary ANOVA (Type III sums of squares
+for factorial designs) and the rank-based methods (Kruskal–Wallis with
+Dunn's test, Wilcoxon, the Aligned Rank Transform, nparLD).
 Only models that can actually be fitted to the design are recommended:
 continuous covariates take the (mixed) regression route, because ART and
 nparLD accept only categorical predictors; ART is used only for all-factor
@@ -250,6 +353,18 @@ for the same function object, kept for backward compatibility.</p>
     <p>Barr, D. J., Levy, R., Scheepers, C., &amp; Tily, H. J. (2013).
 Random effects structure for confirmatory hypothesis testing: Keep it
 maximal. <em>Journal of Memory and Language, 68</em>(3), 255–278.</p>
+<p>Chen, Z., &amp; Kuo, L. (2001). A note on the estimation of the multinomial logit model
+with random effects. <em>The American Statistician, 55</em>(2), 89–95.
+<a href="https://doi.org/10.1198/000313001750358545" class="external-link">doi:10.1198/000313001750358545</a></p>
+<p>Delacre, M., Lakens, D., &amp; Leys, C. (2017). Why psychologists should by
+default use Welch's t-test instead of Student's t-test. <em>International
+Review of Social Psychology, 30</em>(1), 92–101.</p>
+<p>Rochon, J., Gondan, M., &amp; Kieser, M. (2012). To test or not to test:
+Preliminary assessment of normality when comparing two independent
+samples. <em>BMC Medical Research Methodology, 12</em>, 81.</p>
+<p>Scandola, M., &amp; Tidoni, E. (2024). Reliability and feasibility of linear mixed
+models in fully crossed experimental designs. <em>Advances in Methods and
+Practices in Psychological Science, 7</em>(1). <a href="https://doi.org/10.1177/25152459231214454" class="external-link">doi:10.1177/25152459231214454</a></p>
     </div>
 
     <div class="section level2">
@@ -270,11 +385,11 @@ maximal. <em>Journal of Memory and Language, 68</em>(3), 255–278.</p>
 <span class="r-out co"><span class="r-pr">#&gt;</span>   Random effects : (1 | id)</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span>   Recommendation : Cumulative Link Mixed Model (CLMM)</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span>   Family         : cumulative link (logit)</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span>   Fit with       : ordinal::clmm(rating ~ cond + (1 | id), data = your_data)  # outcome must be an ordered factor</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>   Fit with       : ordinal::clmm(rating ~ cond + (1 | id), nAGQ = 20, data = your_data)</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span>   Report with    : reportCLMM()</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span>   Alternative(s) : nparLD (rank-based repeated measures) if proportional odds is untenable</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span>   Rationale      : the outcome is ordinal and the observations are clustered, so an ordinal (proportional-odds) model with random effects is appropriate</span>
-<span class="r-in"><span><span class="co"># Continuous, between-subjects -&gt; ANOVA or its rank-based fallback</span></span></span>
+<span class="r-in"><span><span class="co"># Continuous, between-subjects -&gt; Welch's ANOVA</span></span></span>
 <span class="r-in"><span><span class="fu">recommend_test</span><span class="op">(</span><span class="va">d</span>, outcome <span class="op">=</span> <span class="st">"score"</span>, predictors <span class="op">=</span> <span class="st">"cond"</span><span class="op">)</span></span></span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> &lt;colleyRstats analysis recommendation&gt;</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span>   Outcome        : score (continuous)</span>
@@ -282,11 +397,11 @@ maximal. <em>Journal of Memory and Language, 68</em>(3), 255–278.</p>
 <span class="r-out co"><span class="r-pr">#&gt;</span>   Design         : between</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span>   Normality      : not rejected (residuals)</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span>   Homogeneity    : not rejected (Brown-Forsythe, all cells)</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span>   Recommendation : One-way ANOVA (parametric)</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>   Recommendation : Welch's ANOVA</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span>   Family         : gaussian</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span>   Fit with       : stats::aov(score ~ cond, data = your_data)</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span>   Alternative(s) : ggbetweenstatsWithPriorNormalityCheck() for the figure with the omnibus test</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span>   Rationale      : the outcome is continuous, its residuals are approximately normal and the variances are homogeneous across the design cells, so a parametric ANOVA is appropriate</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>   Fit with       : stats::oneway.test(score ~ cond, data = your_data, var.equal = FALSE)</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>   Alternative(s) : a rank-based test if the outcome is only ordinal</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>   Rationale      : the outcome is continuous and the groups are independent, so a Welch-corrected ANOVA is appropriate; it loses almost no power when the variances are equal; the test is chosen from the measurement scale and the design, not from tests of normality or equal variances</span>
 </code></pre></div>
     </div>
   </main><aside class="col-md-3"><nav id="toc" aria-label="Table of contents"><h2>On this page</h2>

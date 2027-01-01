@@ -1,9 +1,11 @@
 # Replace values across a data frame
 
 Replace all occurrences of given values in all columns of a data frame.
-Factor levels are preserved (and extended by the replacement values),
-and numeric/logical columns are only touched where a value actually
-matches, so unrelated entries keep their exact binary representation.
+The levels of a factor are renamed in place, so their order does not
+change, and an ordered factor stays ordered. A replacement by `NA`
+removes the level. Numeric and logical columns are only touched where a
+value actually matches, so unrelated entries keep their exact binary
+representation.
 
 ## Usage
 
@@ -30,6 +32,12 @@ replace_values(data, to_replace, replace_with)
 ## Value
 
 Modified data frame with specified values replaced.
+
+## Details
+
+'dplyr' (1.2.0 and later) has another function with this name for
+vectors. Write `colleyRstats::replace_values()` when 'dplyr' is attached
+after this package.
 
 ## Examples
 

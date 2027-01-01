@@ -28,7 +28,11 @@ save_paper_figure(
 
 - plot:
 
-  The plot to save (defaults to the last plot displayed).
+  The plot to save (defaults to the last plot displayed): a ggplot2 or
+  patchwork figure. The text of other grid graphics, such as the result
+  of
+  [`gridExtra::arrangeGrob()`](https://rdrr.io/pkg/gridExtra/man/arrangeGrob.html),
+  keeps its size.
 
 - filename:
 
@@ -38,7 +42,10 @@ save_paper_figure(
 - columns:
 
   1 for a single-column figure, 2 for a full-width figure. Ignored when
-  `width` is given.
+  `width` is given. The figures of the plot wrappers and of
+  [`analyze_and_report()`](https://m-colley.github.io/colleyRstats/reference/analyze_and_report.md)
+  print the test results as one line of text, which needs `columns = 2`.
+  A warning names the titles that do not fit.
 
 - width:
 
@@ -55,7 +62,7 @@ save_paper_figure(
   sizing on top of whatever theme the plot carries. The default `NULL`
   derives it from `width`, so a 3.33 in figure gets about 7 pt and a 7
   in figure about 9 pt – close to the body text of a typical two-column
-  paper, which is what makes a figure legible at 100\\ rather than only
+  paper, which is what makes a figure legible at 100% rather than only
   when zoomed. Pass a number to choose it yourself, or `NA` to leave the
   plot's own text sizes untouched.
 
@@ -82,6 +89,6 @@ Invisibly returns `filename`.
 p <- ggplot2::ggplot(mtcars, ggplot2::aes(factor(cyl), mpg)) +
   ggplot2::geom_boxplot()
 save_paper_figure(p, file.path(tempdir(), "cyl-mpg.pdf"), columns = 1)
-#> Saved figure to '/tmp/Rtmpgb7rGt/cyl-mpg.pdf' (3.33 x 2.22 in, base font 7 pt).
+#> Saved figure to '/tmp/Rtmp8Ibl8k/cyl-mpg.pdf' (3.33 x 2.22 in, base font 7 pt).
 # }
 ```

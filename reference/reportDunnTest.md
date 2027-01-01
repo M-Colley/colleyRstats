@@ -105,9 +105,10 @@ Required commands in LaTeX (all part of
 `\newcommand{\rankbiserial}[1]{$r_{rb} = #1$}`.
 
 The rank-biserial correlation is printed with its two-sided 95%
-confidence interval. Dunn's test assumes independent groups; pass
-`subject` to have the function stop when a subject occurs in more than
-one level of `iv`.
+confidence interval. A correlation of 1 or -1 has no interval, because
+Fisher's transformation has no value there. Dunn's test assumes
+independent groups; pass `subject` to have the function stop when a
+subject occurs in more than one level of `iv`.
 
 ## Naming
 

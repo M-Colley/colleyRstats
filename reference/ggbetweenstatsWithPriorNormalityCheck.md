@@ -1,16 +1,21 @@
-# Check the data's distribution. If non-normal, take the non-parametric variant of *ggbetweenstats*. x and y have to be in parentheses, e.g., "ConditionID".
+# Compare independent groups with *ggbetweenstats*
 
-For independent groups: one row per participant. If the group-wise
-normality check
+For independent groups: one row per participant. By default
+(`selection = "prespecified"`) the figure shows Welch's t-test (two
+groups) or Welch's one-way ANOVA with Games-Howell post-hoc tests, and
+labels the means; none of these assume equal variances, which is why no
+Levene test is run. Omega squared of Welch's ANOVA has the value of
+[`reportggstatsplot()`](https://m-colley.github.io/colleyRstats/reference/reportggstatsplot.md),
+which is smaller than the one of 'ggstatsplot'. With
+`selection = "pretest"` a group-wise normality check
 ([`check_normality_by_group()`](https://m-colley.github.io/colleyRstats/reference/check_normality_by_group.md))
-passes, ggstatsplot runs Welch's t-test (two groups) or Welch's one-way
-ANOVA with Games-Howell post-hoc tests and labels the means; none of
-these assume equal variances, which is why no Levene test is run.
-Otherwise it runs a Wilcoxon rank-sum (Mann-Whitney) or Kruskal-Wallis
-test with Dunn post-hoc tests and labels the medians. Post-hoc p-values
-are Holm-adjusted. Rows without a group or an outcome are dropped, and
-the grouping column is treated as a factor, so numeric condition codes
-are categories.
+decides: if it passes, the same tests are used, otherwise a Wilcoxon
+rank-sum (Mann-Whitney) or Kruskal-Wallis test with Dunn post-hoc tests,
+and the medians are labelled. The Games-Howell test adjusts its p-values
+for all pairs by itself. Those of Dunn's test are Holm-adjusted. `x` and
+`y` are column names given as strings, e.g. `"ConditionID"`. Rows
+without a group or an outcome are dropped, and the grouping column is
+treated as a factor, so numeric condition codes are categories.
 
 ## Usage
 
@@ -22,7 +27,8 @@ ggbetweenstatsWithPriorNormalityCheck(
   ylab,
   xlabels = NULL,
   showPairwiseComp = TRUE,
-  plotType = "boxviolin"
+  plotType = "boxviolin",
+  selection = c("prespecified", "pretest")
 )
 
 plot_between_stats(
@@ -32,7 +38,8 @@ plot_between_stats(
   ylab,
   xlabels = NULL,
   showPairwiseComp = TRUE,
-  plotType = "boxviolin"
+  plotType = "boxviolin",
+  selection = c("prespecified", "pretest")
 )
 ```
 
@@ -48,7 +55,8 @@ plot_between_stats(
 
 - y:
 
-  the dependent variable under investigation
+  the dependent variable under investigation. A time difference keeps
+  its unit, which a message names.
 
 - ylab:
 
@@ -56,7 +64,8 @@ plot_between_stats(
 
 - xlabels:
 
-  labels to be used for the x-axis
+  labels to be used for the x-axis: one per level of `x`, in the order
+  of the levels, or named by level, e.g. `c(a = "Baseline")`
 
 - showPairwiseComp:
 
@@ -70,11 +79,32 @@ plot_between_stats(
 
   either "box", "violin", or "boxviolin" (default)
 
+- selection:
+
+  `"prespecified"` (default) always uses the parametric test (Welch's
+  for independent groups; a paired t-test or a
+  Greenhouse-Geisser-corrected repeated-measures ANOVA within subjects)
+  and labels the means; the test is chosen from the design, not from a
+  normality check. `"pretest"` reproduces colleyRstats 0.3.2: a
+  Shapiro-Wilk check chooses between the parametric and the rank-based
+  test (known problem: a non-significant Shapiro-Wilk test is not
+  evidence of normality).
+
 ## Value
 
 A `ggplot` object produced by
 [`ggstatsplot::ggbetweenstats`](https://www.indrapatil.com/ggstatsplot/reference/ggbetweenstats.html),
 which can be printed or further modified with `+`.
+
+## Groups without variation
+
+Welch's ANOVA is not defined when all values of a group are equal, e.g.
+because nobody made an error there. This group gets a tiny variance, as
+in
+[`fit_recommended()`](https://m-colley.github.io/colleyRstats/reference/fit_recommended.md),
+and a message says so. Without a defined test, the figure shows the data
+only, and a warning gives the reason, e.g. that a group has a single
+value, or that several groups are constant with different values.
 
 ## Naming
 
@@ -111,8 +141,6 @@ ggbetweenstatsWithPriorNormalityCheck(
   xlabels = labels_xlab,
   showPairwiseComp = TRUE
 )
-#> Scale for x is already present.
-#> Adding another scale for x, which will replace the existing scale.
 
 # }
 ```

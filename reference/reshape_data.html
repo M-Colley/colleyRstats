@@ -19,7 +19,7 @@ every slice. The marker columns themselves are dropped."></head><body>
 
     <a class="navbar-brand me-2" href="../index.html">colleyRstats</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.3.2</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.4.0</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -83,7 +83,8 @@ every slice. The marker columns themselves are dropped.</p>
 
 
 <dt id="arg-sheetname">sheetName<a class="anchor" aria-label="anchor" href="#arg-sheetname"></a></dt>
-<dd><p>String, the name of the sheet to read from the Excel file. Default is "Results".</p></dd>
+<dd><p>String, the name of the sheet to read from the Excel file. Default is "Results".
+When the file has no such sheet, the first one is read and a message says so.</p></dd>
 
 
 <dt id="arg-marker">marker<a class="anchor" aria-label="anchor" href="#arg-marker"></a></dt>
@@ -95,12 +96,14 @@ every slice. The marker columns themselves are dropped.</p>
 
 
 <dt id="arg-output-filepath">output_filepath<a class="anchor" aria-label="anchor" href="#arg-output-filepath"></a></dt>
-<dd><p>String, the file path for the output Excel file.</p></dd>
+<dd><p>String, the file path for the output Excel file. An
+existing file is kept: the data are then written to <code>&lt;name&gt;_1.xlsx</code>
+(or the next free number) and a message names the file.</p></dd>
 
 </dl></div>
     <div class="section level2">
     <h2 id="value">Value<a class="anchor" aria-label="anchor" href="#value"></a></h2>
-    <p>None, writes the reshaped data to an Excel file specified by output_filepath.</p>
+    <p>Invisibly, the path of the Excel file that was written.</p>
     </div>
     <div class="section level2">
     <h2 id="details">Details<a class="anchor" aria-label="anchor" href="#details"></a></h2>
@@ -138,6 +141,7 @@ every slice. The marker columns themselves are dropped.</p>
 <span class="r-in"><span>  <span class="va">out</span> <span class="op">&lt;-</span> <span class="fu">readxl</span><span class="fu">::</span><span class="fu"><a href="https://readxl.tidyverse.org/reference/read_excel.html" class="external-link">read_excel</a></span><span class="op">(</span><span class="va">tmp_out</span><span class="op">)</span></span></span>
 <span class="r-in"><span>  <span class="fu"><a href="https://rdrr.io/r/base/print.html" class="external-link">print</a></span><span class="op">(</span><span class="va">out</span><span class="op">)</span></span></span>
 <span class="r-in"><span><span class="op">}</span></span></span>
+<span class="r-msg co"><span class="r-pr">#&gt;</span> No sheet 'Results' in the file; reading the first sheet, 'Sheet1'.</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> <span style="color: #949494;"># A tibble: 4 × 2</span></span>
 <span class="r-out co"><span class="r-pr">#&gt;</span>      ID rating</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span>   <span style="color: #949494; font-style: italic;">&lt;dbl&gt;</span>  <span style="color: #949494; font-style: italic;">&lt;dbl&gt;</span></span>

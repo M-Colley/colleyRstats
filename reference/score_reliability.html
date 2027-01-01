@@ -17,7 +17,7 @@ reversal."></head><body>
 
     <a class="navbar-brand me-2" href="../index.html">colleyRstats</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.3.2</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.4.0</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -148,8 +148,8 @@ reverse-coded. Naming an item the key does not reverse is an error.</p></dd>
 
 <dt id="arg-ci">ci<a class="anchor" aria-label="anchor" href="#arg-ci"></a></dt>
 <dd><p>whether to add confidence intervals for alpha and omega (see
-Details). The omega interval fits a model per scale and can take a few
-seconds for many large scales; use <code>ci = FALSE</code> to skip it.</p></dd>
+Details). The omega interval fits a model per scale; use <code>ci = FALSE</code>
+to skip it.</p></dd>
 
 
 <dt id="arg-ordinal">ordinal<a class="anchor" aria-label="anchor" href="#arg-ordinal"></a></dt>
@@ -177,15 +177,19 @@ consistency is not defined for them.</p>
     </div>
     <div class="section level2">
     <h2 id="details">Details<a class="anchor" aria-label="anchor" href="#details"></a></h2>
-    <p>McDonald's omega (total) is added when <span class="pkg">psych</span> is installed. It is
-computed from an unrotated one-factor solution
-(<code>psych::fa(nfactors = 1, rotate = "none")</code>) as
-\(1 - \sum u^2 / \sum R\), which is the
-<code>omega.tot</code> that <code>psych::omega(nfactors = 1)</code> reports, without that
-function's dependence on <span class="pkg">GPArotation</span> and without its automatic
-flipping of negatively loading items – which would hide exactly the
-reverse-coding error this function is meant to expose. Omega needs at least
-three items; for two-item scales it is not identified.</p>
+    <p>McDonald's omega (total) is the reliability of the item sum in a one-factor
+model: \((\sum \lambda)^2 / ((\sum \lambda)^2 + \sum \theta)\). The model is estimated by maximum
+likelihood (<code><a href="https://rdrr.io/r/stats/factanal.html" class="external-link">stats::factanal()</a></code>), which needs more complete responses than
+items. Otherwise it is estimated by minimum residuals (<code><a href="https://rdrr.io/pkg/psych/man/fa.html" class="external-link">psych::fa()</a></code>), without
+an interval, and <code>note</code> says so. Loadings and error variances are in the
+unit of the items, because the scores are sums or means of unstandardized items.
+<span class="pkg">colleyRstats</span> up to 0.3.2 used standardized items, which differs when the
+items have unequal variances. Items that load negatively are not flipped, since
+that would hide the reverse-coding error this function is meant to expose. Omega
+needs at least three items; for two-item scales it is not identified.</p>
+<p>Items to which everyone gave the same response are left out of the coefficients,
+as in <code><a href="https://rdrr.io/pkg/psych/man/alpha.html" class="external-link">psych::alpha()</a></code>. They add nothing to the variance of the score.
+<code>note</code> names them.</p>
 <p>For two-item scales (the SUS Learnability scale, three TiA subscales) the
 Spearman-Brown coefficient \(2r / (1 + r)\) is reported as well, which
 Eisinga, te Grotenhuis &amp; Pelzer (2013) recommend over alpha: alpha
@@ -194,15 +198,13 @@ variances differ.</p>
 <p>Confidence intervals (<code>ci = TRUE</code>, the default) are added for alpha,
 using Feldt's exact F-based interval (<code><a href="https://rdrr.io/pkg/psych/man/alpha.html" class="external-link">psych::alpha()</a></code> and
 <code><a href="https://rdrr.io/pkg/psych/man/alpha.html" class="external-link">psych::alpha.ci()</a></code>)
-(<code>alpha_ci_low</code>, <code>alpha_ci_high</code>), and for omega, using the
-robust-ML Wald interval of <code>MBESS::ci.reliability(type = "omega")</code>
-(<code>omega_ci_low</code>, <code>omega_ci_high</code>). That interval belongs to the
-congeneric one-factor model fitted by maximum likelihood, whereas the point
-estimate <code>omega</code> comes from the minres solution described above; the two
-are close but not identical, so the point estimate can lie slightly off the
-centre of its interval. An interval is <code>NA</code> when <span class="pkg">psych</span> /
-<span class="pkg">MBESS</span> is not installed or the model did not converge (see
-<code>note</code>).</p>
+(<code>alpha_ci_low</code>, <code>alpha_ci_high</code>), and for omega, using a Wald
+interval with robust standard errors from the same one-factor model
+(<code>lavaan::cfa(estimator = "MLR")</code>; Kelley &amp; Pornprasertmanit, 2016),
+limited to the range from 0 to 1 (<code>omega_ci_low</code>,
+<code>omega_ci_high</code>). An interval is <code>NA</code> when <span class="pkg">psych</span> / <span class="pkg">lavaan</span>
+is not installed, or when the model did not converge or has a negative error
+variance (see <code>note</code>).</p>
 <p>Alpha and omega computed from Pearson correlations assume continuous items.
 With <code>ordinal = TRUE</code> the columns <code>alpha_ordinal</code> and
 <code>omega_ordinal</code> are added: alpha and omega computed from the
@@ -250,6 +252,10 @@ for coefficient alpha. <em>Applied Psychological Measurement, 11</em>(1),
 reliability for Likert-type and ordinal item response data: A conceptual,
 empirical, and practical guide. <em>Practical Assessment, Research, and
 Evaluation, 17</em>(3). <a href="https://doi.org/10.7275/n560-j767" class="external-link">doi:10.7275/n560-j767</a></p>
+<p>Kelley, K., &amp; Pornprasertmanit, S. (2016). Confidence intervals for
+population reliability coefficients: Evaluation of methods, recommendations,
+and software for composite measures. <em>Psychological Methods, 21</em>(1),
+69–92. <a href="https://doi.org/10.1037/a0040086" class="external-link">doi:10.1037/a0040086</a></p>
 <p>McDonald, R. P. (1999). <em>Test theory: A unified treatment</em>. Erlbaum.</p>
     </div>
     <div class="section level2">
@@ -269,9 +275,9 @@ Evaluation, 17</em>(3). <a href="https://doi.org/10.7275/n560-j767" class="exter
 <span class="r-in"><span><span class="va">d</span><span class="op">[</span><span class="fu"><a href="https://rdrr.io/r/base/paste.html" class="external-link">paste0</a></span><span class="op">(</span><span class="st">"sus_"</span>, <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="fl">2</span>, <span class="fl">4</span>, <span class="fl">6</span>, <span class="fl">8</span>, <span class="fl">10</span><span class="op">)</span><span class="op">)</span><span class="op">]</span> <span class="op">&lt;-</span> <span class="fl">6</span> <span class="op">-</span> <span class="va">d</span><span class="op">[</span><span class="fu"><a href="https://rdrr.io/r/base/paste.html" class="external-link">paste0</a></span><span class="op">(</span><span class="st">"sus_"</span>, <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="fl">2</span>, <span class="fl">4</span>, <span class="fl">6</span>, <span class="fl">8</span>, <span class="fl">10</span><span class="op">)</span><span class="op">)</span><span class="op">]</span></span></span>
 <span class="r-in"><span><span class="fu">score_reliability</span><span class="op">(</span><span class="va">d</span>, <span class="st">"sus"</span>, prefix <span class="op">=</span> <span class="st">"sus_"</span><span class="op">)</span></span></span>
 <span class="r-out co"><span class="r-pr">#&gt;</span>       subscale n_items n_complete     alpha     omega spearman_brown</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> 1    Usability       8         60 0.9335244 0.9351592             NA</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> 1    Usability       8         60 0.9335244 0.9350567             NA</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> 2 Learnability       2         60 0.7700840        NA      0.7711052</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> 3          SUS      10         60 0.9441290 0.9451309             NA</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> 3          SUS      10         60 0.9441290 0.9450837             NA</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span>   mean_item_cor alpha_ci_low alpha_ci_high omega_ci_low omega_ci_high</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> 1     0.6401712    0.9046961     0.9562061    0.9139761     0.9561372</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> 2     0.6274786    0.6150903     0.8626656           NA            NA</span>

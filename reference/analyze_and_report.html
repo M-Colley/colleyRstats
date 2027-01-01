@@ -17,7 +17,7 @@ post-hoc comparisons via reportggstatsplotPostHoc() (non-significant ones includ
 
     <a class="navbar-brand me-2" href="../index.html">colleyRstats</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.3.2</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.4.0</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -71,7 +71,8 @@ post-hoc comparisons via <code><a href="reportggstatsplotPostHoc.html">reportggs
 <span>  xlabels <span class="op">=</span> <span class="cn">NULL</span>,</span>
 <span>  plotType <span class="op">=</span> <span class="st">"boxviolin"</span>,</span>
 <span>  sink_to <span class="op">=</span> <span class="cn">NULL</span>,</span>
-<span>  subject <span class="op">=</span> <span class="cn">NULL</span></span>
+<span>  subject <span class="op">=</span> <span class="cn">NULL</span>,</span>
+<span>  selection <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"prespecified"</span>, <span class="st">"pretest"</span><span class="op">)</span></span>
 <span><span class="op">)</span></span></code></pre></div>
     </div>
 
@@ -103,7 +104,8 @@ factor, so numeric condition codes are categories</p></dd>
 
 
 <dt id="arg-xlabels">xlabels<a class="anchor" aria-label="anchor" href="#arg-xlabels"></a></dt>
-<dd><p>optional labels for the x-axis</p></dd>
+<dd><p>optional labels for the x-axis: one per level of <code>iv</code>, in the
+order of the levels, or named by level, e.g. <code>c(a = "Baseline")</code></p></dd>
 
 
 <dt id="arg-plottype">plotType<a class="anchor" aria-label="anchor" href="#arg-plottype"></a></dt>
@@ -124,6 +126,16 @@ optional and only used to check that no participant contributes more than
 one row, which a between-subjects test would wrongly treat as independent
 observations.</p></dd>
 
+
+<dt id="arg-selection">selection<a class="anchor" aria-label="anchor" href="#arg-selection"></a></dt>
+<dd><p><code>"prespecified"</code> (default): the test follows the
+design only (Welch's tests for independent groups, a paired t-test or a
+Greenhouse-Geisser-corrected repeated-measures ANOVA within subjects) and
+the methods sentence says so; Shapiro-Wilk results are reported as
+diagnostics. <code>"pretest"</code> reproduces colleyRstats 0.3.2, where a
+Shapiro-Wilk check chooses between parametric and rank-based tests. See
+<code><a href="recommend_test.html">recommend_test()</a></code>.</p></dd>
+
 </dl></div>
     <div class="section level2">
     <h2 id="value">Value<a class="anchor" aria-label="anchor" href="#value"></a></h2>
@@ -141,16 +153,27 @@ message naming them; more than one row per participant and condition is an
 error). The methods sentence, the test, the figure and the means quoted in
 the post-hoc sentences therefore all describe the same participants.</p>
     </div>
+    <div class="section level2">
+    <h2 id="ordinal-outcomes">Ordinal outcomes<a class="anchor" aria-label="anchor" href="#ordinal-outcomes"></a></h2>
+
+
+<p>The outcome is classified with <code><a href="classify_outcome.html">classify_outcome()</a></code>. A single rating item
+(an ordinal outcome) is still analysed here as a metric or rank-based
+variable, which can distort effect sizes and error rates (Liddell &amp;
+Kruschke, 2018); a warning says so and points to
+<code>fit_recommended(..., outcome_type = "ordinal")</code>, which fits a cumulative
+link model. Routing is not changed.</p>
+    </div>
 
     <div class="section level2">
     <h2 id="ref-examples">Examples<a class="anchor" aria-label="anchor" href="#ref-examples"></a></h2>
     <div class="sourceCode"><pre class="sourceCode r"><code><span class="r-in"><span><span class="co"># \donttest{</span></span></span>
 <span class="r-in"><span><span class="va">result</span> <span class="op">&lt;-</span> <span class="fu">analyze_and_report</span><span class="op">(</span><span class="va">mtcars</span>, dv <span class="op">=</span> <span class="st">"mpg"</span>, iv <span class="op">=</span> <span class="st">"cyl"</span><span class="op">)</span></span></span>
-<span class="r-msg co"><span class="r-pr">#&gt;</span> Shapiro--Wilk tests in each of the 3 groups of cyl (Holm-corrected for 3 tests) indicated no significant deviation from normality (smallest $p$: $W = .91$, $p_{\mathrm{Holm}} = .782$ for group 4); therefore, parametric tests were used. Brown-Forsythe test (median-centred Levene's test) indicated unequal variances ($F(2, 29) = 5.51$, $p = .009$); Welch-corrected statistics were used where applicable.</span>
-<span class="r-msg co"><span class="r-pr">#&gt;</span> A One-way analysis of means (not assuming equal variances) found a significant effect of \cyl{} on mpg (\F{2}{18.03}{31.62}, \pminor{.001}, $\omega^{2}$ = .74, 95\% CI: [.48, .85]). </span>
-<span class="r-msg co"><span class="r-pr">#&gt;</span> A Games-Howell post-hoc test (Holm-adjusted) found that 4 was significantly higher (\m{26.66}, \sd{4.51}) in terms of mpg compared to 6 (\m{19.74}, \sd{1.45}; \padj{.001}). </span>
-<span class="r-msg co"><span class="r-pr">#&gt;</span> A Games-Howell post-hoc test (Holm-adjusted) found that 4 was significantly higher (\m{26.66}, \sd{4.51}) in terms of mpg compared to 8 (\m{15.10}, \sd{2.56}; \padjminor{.001}). </span>
-<span class="r-msg co"><span class="r-pr">#&gt;</span> A Games-Howell post-hoc test (Holm-adjusted) found that 6 was significantly higher (\m{19.74}, \sd{1.45}) in terms of mpg compared to 8 (\m{15.10}, \sd{2.56}; \padjminor{.001}). </span>
+<span class="r-msg co"><span class="r-pr">#&gt;</span> The tests were chosen a priori from the measurement scale and the design, not from tests of the assumptions: independent groups were compared with Welch's $t$-test (two groups) or Welch's one-way ANOVA (more than two groups). Shapiro--Wilk tests in each of the 3 groups of cyl (Holm-corrected for 3 tests) did not reject normality (smallest $p$: $W = .91$, $p_{\mathrm{Holm}} = .782$ for group 4); this did not determine the test. Brown-Forsythe test (median-centred Levene's test) indicated unequal variances ($F(2, 29) = 5.51$, $p = .009$); this did not determine the test, and Welch-corrected statistics were used.</span>
+<span class="r-msg co"><span class="r-pr">#&gt;</span> A One-way analysis of means (not assuming equal variances) found a significant effect of \cyl{} on mpg (\F{2}{18.03}{31.62}, \pminor{.001}, $\omega^{2}$ = .66, 95\% CI: [.40, .79]). </span>
+<span class="r-msg co"><span class="r-pr">#&gt;</span> A Games-Howell post-hoc test found that 4 was significantly higher (\m{26.66}, \sd{4.51}) in terms of mpg compared to 6 (\m{19.74}, \sd{1.45}; \padj{.001}). </span>
+<span class="r-msg co"><span class="r-pr">#&gt;</span> A Games-Howell post-hoc test found that 4 was significantly higher (\m{26.66}, \sd{4.51}) in terms of mpg compared to 8 (\m{15.10}, \sd{2.56}; \padjminor{.001}). </span>
+<span class="r-msg co"><span class="r-pr">#&gt;</span> A Games-Howell post-hoc test found that 6 was significantly higher (\m{19.74}, \sd{1.45}) in terms of mpg compared to 8 (\m{15.10}, \sd{2.56}; \padjminor{.001}). </span>
 <span class="r-in"><span><span class="va">result</span><span class="op">$</span><span class="va">plot</span></span></span>
 <span class="r-plt img"><img src="analyze_and_report-1.png" alt="" width="700" height="433"></span>
 <span class="r-in"><span></span></span>
@@ -163,7 +186,7 @@ the post-hoc sentences therefore all describe the same participants.</p>
 <span class="r-in"><span><span class="va">rm_df</span><span class="op">$</span><span class="va">score</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/stats/Normal.html" class="external-link">rnorm</a></span><span class="op">(</span><span class="fl">45</span>, mean <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span>A <span class="op">=</span> <span class="fl">5</span>, B <span class="op">=</span> <span class="fl">6</span>, C <span class="op">=</span> <span class="fl">7</span><span class="op">)</span><span class="op">[</span><span class="va">rm_df</span><span class="op">$</span><span class="va">condition</span><span class="op">]</span><span class="op">)</span></span></span>
 <span class="r-in"><span><span class="fu">analyze_and_report</span><span class="op">(</span><span class="va">rm_df</span>, dv <span class="op">=</span> <span class="st">"score"</span>, iv <span class="op">=</span> <span class="st">"condition"</span>,</span></span>
 <span class="r-in"><span>                   design <span class="op">=</span> <span class="st">"within"</span>, subject <span class="op">=</span> <span class="st">"participant"</span><span class="op">)</span></span></span>
-<span class="r-msg co"><span class="r-pr">#&gt;</span> A Shapiro--Wilk test on the residuals of the additive model with participant and condition as factors ($n = 45$) indicated no significant deviation from normality ($W = .98$, $p = .481$); therefore, parametric tests were used.</span>
+<span class="r-msg co"><span class="r-pr">#&gt;</span> The tests were chosen a priori from the measurement scale and the design, not from tests of the assumptions: repeated measures were analysed with a paired $t$-test (two conditions) or a repeated-measures ANOVA with Greenhouse--Geisser correction (more than two conditions). A Shapiro--Wilk test on the residuals of the additive model with participant and condition as factors ($n = 45$) did not reject normality ($W = .98$, $p = .481$); this did not determine the test.</span>
 <span class="r-msg co"><span class="r-pr">#&gt;</span> An ANOVA estimation for factorial designs using 'afex' found a significant effect of \condition{} on score (\F{1.94}{27.18}{15.80}, \pminor{.001}, $\omega_{p}^{2}$ = .45, lower bound of the one-sided 95\% CI: .20). </span>
 <span class="r-msg co"><span class="r-pr">#&gt;</span> A Student's t post-hoc test (Holm-adjusted) found that B was significantly higher (\m{6.06}, \sd{0.86}) in terms of score compared to A (\m{5.10}, \sd{1.02}; \padj{.021}). </span>
 <span class="r-msg co"><span class="r-pr">#&gt;</span> A Student's t post-hoc test (Holm-adjusted) found that C was significantly higher (\m{7.09}, \sd{0.72}) in terms of score compared to A (\m{5.10}, \sd{1.02}; \padjminor{.001}). </span>

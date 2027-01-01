@@ -9,7 +9,7 @@ match the standards used in the colleyRstats workflow."></head><body>
 
     <a class="navbar-brand me-2" href="../index.html">colleyRstats</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.3.2</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.4.0</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -87,7 +87,9 @@ match the width actually being written.</p></dd>
 <dt id="arg-set-conflicts">set_conflicts<a class="anchor" aria-label="anchor" href="#arg-set-conflicts"></a></dt>
 <dd><p>Logical. If <code>TRUE</code>, registers this package's
 <code>conflicted</code> preferences, which favor <code>dplyr</code> and other tidyverse
-packages. Default is <code>FALSE</code>. Registering them activates
+packages. <code><a href="normalize.html">normalize()</a></code> and <code><a href="replace_values.html">replace_values()</a></code> of this package win against the
+functions of the same name in 'datawizard' and 'dplyr'.
+Default is <code>FALSE</code>. Registering them activates
 <code>conflicted</code>, which takes over <code><a href="https://rdrr.io/r/base/library.html" class="external-link">library()</a></code> for the rest of the
 session, so it is opt-in and belongs after your <code><a href="https://rdrr.io/r/base/library.html" class="external-link">library()</a></code> calls –
 see Details.</p></dd>

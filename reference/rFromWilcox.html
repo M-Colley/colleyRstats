@@ -11,7 +11,7 @@ returns a confidence interval; rFromWilcox() is soft-deprecated."></head><body>
 
     <a class="navbar-brand me-2" href="../index.html">colleyRstats</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.3.2</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.4.0</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -98,7 +98,8 @@ before 0.3.0, overstates \(|z|\) and therefore \(r\).</p>
 <p>\(r\) is returned as a magnitude (non-negative); read the direction of the
 effect from the data. With an exact p-value (small samples without ties) the
 recovered \(z\) is the normal deviate matching that p-value rather than
-the test's normal-approximation statistic.</p>
+the test's normal-approximation statistic, and \(r\) can be above 1. Use
+<code>exact = FALSE</code> in <code><a href="https://rdrr.io/r/stats/wilcox.test.html" class="external-link">stats::wilcox.test()</a></code>.</p>
     </div>
     <div class="section level2">
     <h2 id="references">References<a class="anchor" aria-label="anchor" href="#references"></a></h2>
@@ -120,7 +121,7 @@ using R</em>. Sage.</p>
 <span class="r-in"><span><span class="fu">rFromWilcox</span><span class="op">(</span><span class="va">w</span>, N <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/nrow.html" class="external-link">nrow</a></span><span class="op">(</span><span class="va">d</span><span class="op">)</span><span class="op">)</span></span></span>
 <span class="r-wrn co"><span class="r-pr">#&gt;</span> <span class="warning">Warning: </span>`rFromWilcox()` was deprecated in colleyRstats 0.4.0.</span>
 <span class="r-wrn co"><span class="r-pr">#&gt;</span> <span style="color: #00BBBB;">ℹ</span> Please use `effectsize::rank_biserial()` instead.</span>
-<span class="r-msg co"><span class="r-pr">#&gt;</span> value by group Effect Size, r = 0.177, z = -0.794</span>
+<span class="r-msg co"><span class="r-pr">#&gt;</span> value by group Effect Size, r = .177, z = -0.794</span>
 </code></pre></div>
     </div>
   </main><aside class="col-md-3"><nav id="toc" aria-label="Table of contents"><h2>On this page</h2>

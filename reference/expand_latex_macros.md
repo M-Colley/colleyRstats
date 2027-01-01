@@ -14,7 +14,7 @@ writers when `options(colleyRstats.macros = FALSE)`.
 ## Usage
 
 ``` r
-expand_latex_macros(x)
+expand_latex_macros(x, format = c("latex", "markdown"))
 ```
 
 ## Arguments
@@ -22,6 +22,13 @@ expand_latex_macros(x)
 - x:
 
   A character vector of report text.
+
+- format:
+
+  `"latex"` (default), or `"markdown"` for Quarto and R Markdown. Pandoc
+  leaves LaTeX commands out of HTML and Word documents, so the names in
+  `\textit{}` and `\texttt{}` disappear there. `"markdown"` writes them
+  as Markdown. The statistics stay LaTeX math, which Pandoc converts.
 
 ## Value
 
@@ -32,4 +39,6 @@ The text with the macros expanded to standard LaTeX math.
 ``` r
 expand_latex_macros("A significant effect (\\F{2}{57}{4.50}, \\p{0.012}).")
 #> [1] "A significant effect ($F(2, 57) = 4.50$, $p = 0.012$)."
+expand_latex_macros("\\textit{A} vs.\\ \\textit{B} (\\p{0.012})", format = "markdown")
+#> [1] "*A* vs.\\ *B* ($p = 0.012$)"
 ```

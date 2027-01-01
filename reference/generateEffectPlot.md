@@ -11,8 +11,8 @@ generateEffectPlot(
   x,
   y,
   fillColourGroup,
-  ytext = "testylab",
-  xtext = "testxlab",
+  ytext = y,
+  xtext = x,
   legendPos = c(0.1, 0.23),
   legendHeading = NULL,
   shownEffect = "main",
@@ -30,8 +30,8 @@ plot_effect(
   x,
   y,
   fillColourGroup,
-  ytext = "testylab",
-  xtext = "testxlab",
+  ytext = y,
+  xtext = x,
   legendPos = c(0.1, 0.23),
   legendHeading = NULL,
   shownEffect = "main",
@@ -61,15 +61,15 @@ plot_effect(
 
 - fillColourGroup:
 
-  group to color
+  group to color; numeric codes are treated as categories
 
 - ytext:
 
-  label for y-axis
+  label for y-axis, by default the name of the column
 
 - xtext:
 
-  label for x-axis
+  label for x-axis, by default the name of the column
 
 - legendPos:
 
@@ -93,11 +93,13 @@ plot_effect(
 
 - xLabelsOverwrite:
 
-  custom labels for x-axis
+  custom labels for x-axis: one per level of `x`, in the order of the
+  levels, or named by level, e.g. `c(a = "Baseline")`
 
 - useLatexMarkup:
 
-  use latex font and markup
+  `TRUE`: read Markdown in the title of the y-axis, e.g. `"**Trust**"`
+  (needs 'ggtext'), and draw all text in black
 
 - numberColors:
 
@@ -135,7 +137,7 @@ ANOVA is about; the mean of the raw observations would weight each cell
 by its size and, in an unbalanced design, follow whichever group happens
 to be larger.
 
-**Error bars** are 95\\
+**Error bars** are 95% confidence intervals of each cell mean:
 
 - `subject = NULL` (default): nonparametric bootstrap intervals
   ([`ggplot2::mean_cl_boot()`](https://ggplot2.tidyverse.org/reference/hmisc.html),

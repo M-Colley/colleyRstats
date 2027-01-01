@@ -37,6 +37,12 @@ normalize(x_vector, old_min, old_max, new_min, new_max)
 
 A numeric vector with the normalized values.
 
+## Details
+
+'datawizard' has another function with this name. Write
+`colleyRstats::normalize()` when 'datawizard' or 'easystats' is attached
+after this package.
+
 ## Examples
 
 ``` r

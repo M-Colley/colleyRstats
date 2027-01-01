@@ -15,7 +15,7 @@ parametric or non-parametric test."></head><body>
 
     <a class="navbar-brand me-2" href="../index.html">colleyRstats</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.3.2</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.4.0</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -64,7 +64,8 @@ parametric or non-parametric test.</p>
 <span>  <span class="va">x</span>,</span>
 <span>  <span class="va">y</span>,</span>
 <span>  include_homogeneity <span class="op">=</span> <span class="cn">FALSE</span>,</span>
-<span>  subject <span class="op">=</span> <span class="cn">NULL</span></span>
+<span>  subject <span class="op">=</span> <span class="cn">NULL</span>,</span>
+<span>  selection <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"prespecified"</span>, <span class="st">"pretest"</span><span class="op">)</span></span>
 <span><span class="op">)</span></span></code></pre></div>
     </div>
 
@@ -99,6 +100,19 @@ corrected by the ANOVA itself). Default <code>FALSE</code>.</p></dd>
 string; <code>NULL</code> (default) for a between-subjects design. Passed to
 <code><a href="check_normality_by_group.html">check_normality_by_group()</a></code>.</p></dd>
 
+
+<dt id="arg-selection">selection<a class="anchor" aria-label="anchor" href="#arg-selection"></a></dt>
+<dd><p><code>"prespecified"</code> (default): the sentence states that
+the test was chosen a priori from the measurement scale and the design
+(Welch tests for independent groups, a Greenhouse-Geisser-corrected
+repeated-measures ANOVA or a paired \(t\)-test within subjects), and
+reports the Shapiro-Wilk (and Brown-Forsythe) results as diagnostics
+that did not determine the test. <code>"pretest"</code>: the sentence describes
+the 0.3.2 logic, where the Shapiro-Wilk result chose between a parametric
+and a non-parametric test. A non-significant Shapiro-Wilk test does not
+show that the data are normal, so that sentence says only that normality
+was not rejected.</p></dd>
+
 </dl></div>
     <div class="section level2">
     <h2 id="value">Value<a class="anchor" aria-label="anchor" href="#value"></a></h2>
@@ -128,12 +142,12 @@ non-parametric branch.</p></li>
     <div class="sourceCode"><pre class="sourceCode r"><code><span class="r-in"><span><span class="fu"><a href="https://rdrr.io/r/base/Random.html" class="external-link">set.seed</a></span><span class="op">(</span><span class="fl">1</span><span class="op">)</span></span></span>
 <span class="r-in"><span><span class="va">d</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/data.frame.html" class="external-link">data.frame</a></span><span class="op">(</span>g <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/rep.html" class="external-link">rep</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"A"</span>, <span class="st">"B"</span><span class="op">)</span>, each <span class="op">=</span> <span class="fl">20</span><span class="op">)</span>, v <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/stats/Normal.html" class="external-link">rnorm</a></span><span class="op">(</span><span class="fl">40</span><span class="op">)</span><span class="op">)</span></span></span>
 <span class="r-in"><span><span class="fu">assumption_methods_text</span><span class="op">(</span><span class="va">d</span>, x <span class="op">=</span> <span class="st">"g"</span>, y <span class="op">=</span> <span class="st">"v"</span><span class="op">)</span></span></span>
-<span class="r-msg co"><span class="r-pr">#&gt;</span> Shapiro--Wilk tests in each of the 2 groups of g (Holm-corrected for 2 tests) indicated no significant deviation from normality (smallest $p$: $W = .95$, $p_{\mathrm{Holm}} = .625$ for group A); therefore, parametric tests were used.</span>
+<span class="r-msg co"><span class="r-pr">#&gt;</span> The tests were chosen a priori from the measurement scale and the design, not from tests of the assumptions: independent groups were compared with Welch's $t$-test (two groups) or Welch's one-way ANOVA (more than two groups). Shapiro--Wilk tests in each of the 2 groups of g (Holm-corrected for 2 tests) did not reject normality (smallest $p$: $W = .95$, $p_{\mathrm{Holm}} = .625$ for group A); this did not determine the test.</span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="co"># within subjects: the paired differences are tested</span></span></span>
 <span class="r-in"><span><span class="va">d</span><span class="op">$</span><span class="va">id</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/rep.html" class="external-link">rep</a></span><span class="op">(</span><span class="fl">1</span><span class="op">:</span><span class="fl">20</span>, times <span class="op">=</span> <span class="fl">2</span><span class="op">)</span></span></span>
 <span class="r-in"><span><span class="fu">assumption_methods_text</span><span class="op">(</span><span class="va">d</span>, x <span class="op">=</span> <span class="st">"g"</span>, y <span class="op">=</span> <span class="st">"v"</span>, subject <span class="op">=</span> <span class="st">"id"</span><span class="op">)</span></span></span>
-<span class="r-msg co"><span class="r-pr">#&gt;</span> A Shapiro--Wilk test on the within-participant differences between the two levels of g ($n = 20$) indicated no significant deviation from normality ($W = .95$, $p = .408$); therefore, parametric tests were used.</span>
+<span class="r-msg co"><span class="r-pr">#&gt;</span> The tests were chosen a priori from the measurement scale and the design, not from tests of the assumptions: repeated measures were analysed with a paired $t$-test (two conditions) or a repeated-measures ANOVA with Greenhouse--Geisser correction (more than two conditions). A Shapiro--Wilk test on the within-participant differences between the two levels of g ($n = 20$) did not reject normality ($W = .95$, $p = .408$); this did not determine the test.</span>
 </code></pre></div>
     </div>
   </main><aside class="col-md-3"><nav id="toc" aria-label="Table of contents"><h2>On this page</h2>

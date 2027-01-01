@@ -17,7 +17,7 @@ compiled PDF&quot; pipeline."></head><body>
 
     <a class="navbar-brand me-2" href="../index.html">colleyRstats</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.3.2</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.4.0</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -69,7 +69,7 @@ compiled PDF" pipeline.</p>
 <span>  methods <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"ggstatsplot"</span>, <span class="st">"effectsize"</span><span class="op">)</span>,</span>
 <span>  title <span class="op">=</span> <span class="st">"Results"</span>,</span>
 <span>  plain <span class="op">=</span> <span class="cn">NULL</span>,</span>
-<span>  columns <span class="op">=</span> <span class="fl">1</span>,</span>
+<span>  columns <span class="op">=</span> <span class="fl">2</span>,</span>
 <span>  overwrite <span class="op">=</span> <span class="cn">FALSE</span></span>
 <span><span class="op">)</span></span></code></pre></div>
     </div>
@@ -116,10 +116,13 @@ methods can be cited (their packages are not installed), no
 
 <dt id="arg-columns">columns<a class="anchor" aria-label="anchor" href="#arg-columns"></a></dt>
 <dd><p>Figure width preset passed to <code><a href="save_paper_figure.html">save_paper_figure()</a></code>. A
-single-column figure is included at its natural size, because
+full-width figure (<code>columns = 2</code>, the default) goes into a
+<code>figure*</code> at <code>\textwidth</code>. A single-column figure
+(<code>columns = 1</code>) is included at its natural size, because
 <code><a href="save_paper_figure.html">save_paper_figure()</a></code> chose its type size for exactly that width (scaling
-it to the line width would enlarge the text with it); a full-width figure
-(<code>columns = 2</code>) goes into a <code>figure*</code> at <code>\textwidth</code>.</p></dd>
+it to the line width would enlarge the text with it). The test results in
+the figures of <code><a href="analyze_and_report.html">analyze_and_report()</a></code> and <code><a href="report_all.html">report_all()</a></code> do not fit into a
+single column.</p></dd>
 
 
 <dt id="arg-overwrite">overwrite<a class="anchor" aria-label="anchor" href="#arg-overwrite"></a></dt>
@@ -152,18 +155,18 @@ that space ("<code>\cyl on</code>" typesets as "cylon").</p>
     <h2 id="ref-examples">Examples<a class="anchor" aria-label="anchor" href="#ref-examples"></a></h2>
     <div class="sourceCode"><pre class="sourceCode r"><code><span class="r-in"><span><span class="co"># \donttest{</span></span></span>
 <span class="r-in"><span><span class="va">out</span> <span class="op">&lt;-</span> <span class="fu"><a href="report_all.html">report_all</a></span><span class="op">(</span><span class="va">mtcars</span>, dvs <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"mpg"</span>, <span class="st">"disp"</span><span class="op">)</span>, iv <span class="op">=</span> <span class="st">"cyl"</span><span class="op">)</span></span></span>
-<span class="r-msg co"><span class="r-pr">#&gt;</span> Shapiro--Wilk tests in each of the 3 groups of cyl (Holm-corrected for 3 tests) indicated no significant deviation from normality (smallest $p$: $W = .91$, $p_{\mathrm{Holm}} = .782$ for group 4); therefore, parametric tests were used. Brown-Forsythe test (median-centred Levene's test) indicated unequal variances ($F(2, 29) = 5.51$, $p = .009$); Welch-corrected statistics were used where applicable.</span>
-<span class="r-msg co"><span class="r-pr">#&gt;</span> A One-way analysis of means (not assuming equal variances) found a significant effect of \cyl{} on mpg (\F{2}{18.03}{31.62}, \pminor{.001}, $\omega^{2}$ = .74, 95\% CI: [.48, .85]). </span>
-<span class="r-msg co"><span class="r-pr">#&gt;</span> A Games-Howell post-hoc test (Holm-adjusted) found that 4 was significantly higher (\m{26.66}, \sd{4.51}) in terms of mpg compared to 6 (\m{19.74}, \sd{1.45}; \padj{.001}). </span>
-<span class="r-msg co"><span class="r-pr">#&gt;</span> A Games-Howell post-hoc test (Holm-adjusted) found that 4 was significantly higher (\m{26.66}, \sd{4.51}) in terms of mpg compared to 8 (\m{15.10}, \sd{2.56}; \padjminor{.001}). </span>
-<span class="r-msg co"><span class="r-pr">#&gt;</span> A Games-Howell post-hoc test (Holm-adjusted) found that 6 was significantly higher (\m{19.74}, \sd{1.45}) in terms of mpg compared to 8 (\m{15.10}, \sd{2.56}; \padjminor{.001}). </span>
-<span class="r-msg co"><span class="r-pr">#&gt;</span> Shapiro--Wilk tests in each of the 3 groups of cyl (Holm-corrected for 3 tests) indicated no significant deviation from normality (smallest $p$: $W = .80$, $p_{\mathrm{Holm}} = .129$ for group 6); therefore, parametric tests were used. Brown-Forsythe test (median-centred Levene's test) did not indicate unequal variances ($F(2, 29) = 3.29$, $p = .052$).</span>
-<span class="r-msg co"><span class="r-pr">#&gt;</span> A One-way analysis of means (not assuming equal variances) found a significant effect of \cyl{} on disp (\F{2}{14.89}{76.89}, \pminor{.001}, $\omega^{2}$ = .89, 95\% CI: [.75, .94]). </span>
-<span class="r-msg co"><span class="r-pr">#&gt;</span> A Games-Howell post-hoc test (Holm-adjusted) found that 6 was significantly higher (\m{183.31}, \sd{41.56}) in terms of disp compared to 4 (\m{105.14}, \sd{26.87}; \padj{.004}). </span>
-<span class="r-msg co"><span class="r-pr">#&gt;</span> A Games-Howell post-hoc test (Holm-adjusted) found that 8 was significantly higher (\m{353.10}, \sd{67.77}) in terms of disp compared to 4 (\m{105.14}, \sd{26.87}; \padjminor{.001}). </span>
-<span class="r-msg co"><span class="r-pr">#&gt;</span> A Games-Howell post-hoc test (Holm-adjusted) found that 8 was significantly higher (\m{353.10}, \sd{67.77}) in terms of disp compared to 6 (\m{183.31}, \sd{41.56}; \padjminor{.001}). </span>
+<span class="r-msg co"><span class="r-pr">#&gt;</span> The tests were chosen a priori from the measurement scale and the design, not from tests of the assumptions: independent groups were compared with Welch's $t$-test (two groups) or Welch's one-way ANOVA (more than two groups). Shapiro--Wilk tests in each of the 3 groups of cyl (Holm-corrected for 3 tests) did not reject normality (smallest $p$: $W = .91$, $p_{\mathrm{Holm}} = .782$ for group 4); this did not determine the test. Brown-Forsythe test (median-centred Levene's test) indicated unequal variances ($F(2, 29) = 5.51$, $p = .009$); this did not determine the test, and Welch-corrected statistics were used.</span>
+<span class="r-msg co"><span class="r-pr">#&gt;</span> A One-way analysis of means (not assuming equal variances) found a significant effect of \cyl{} on mpg (\F{2}{18.03}{31.62}, \pminor{.001}, $\omega^{2}$ = .66, 95\% CI: [.40, .79]). </span>
+<span class="r-msg co"><span class="r-pr">#&gt;</span> A Games-Howell post-hoc test found that 4 was significantly higher (\m{26.66}, \sd{4.51}) in terms of mpg compared to 6 (\m{19.74}, \sd{1.45}; \padj{.001}). </span>
+<span class="r-msg co"><span class="r-pr">#&gt;</span> A Games-Howell post-hoc test found that 4 was significantly higher (\m{26.66}, \sd{4.51}) in terms of mpg compared to 8 (\m{15.10}, \sd{2.56}; \padjminor{.001}). </span>
+<span class="r-msg co"><span class="r-pr">#&gt;</span> A Games-Howell post-hoc test found that 6 was significantly higher (\m{19.74}, \sd{1.45}) in terms of mpg compared to 8 (\m{15.10}, \sd{2.56}; \padjminor{.001}). </span>
+<span class="r-msg co"><span class="r-pr">#&gt;</span> The tests were chosen a priori from the measurement scale and the design, not from tests of the assumptions: independent groups were compared with Welch's $t$-test (two groups) or Welch's one-way ANOVA (more than two groups). Shapiro--Wilk tests in each of the 3 groups of cyl (Holm-corrected for 3 tests) did not reject normality (smallest $p$: $W = .80$, $p_{\mathrm{Holm}} = .129$ for group 6); this did not determine the test. Brown-Forsythe test (median-centred Levene's test) did not indicate unequal variances ($F(2, 29) = 3.29$, $p = .052$).</span>
+<span class="r-msg co"><span class="r-pr">#&gt;</span> A One-way analysis of means (not assuming equal variances) found a significant effect of \cyl{} on disp (\F{2}{14.89}{76.89}, \pminor{.001}, $\omega^{2}$ = .83, 95\% CI: [.64, .90]). </span>
+<span class="r-msg co"><span class="r-pr">#&gt;</span> A Games-Howell post-hoc test found that 6 was significantly higher (\m{183.31}, \sd{41.56}) in terms of disp compared to 4 (\m{105.14}, \sd{26.87}; \padj{.004}). </span>
+<span class="r-msg co"><span class="r-pr">#&gt;</span> A Games-Howell post-hoc test found that 8 was significantly higher (\m{353.10}, \sd{67.77}) in terms of disp compared to 4 (\m{105.14}, \sd{26.87}; \padjminor{.001}). </span>
+<span class="r-msg co"><span class="r-pr">#&gt;</span> A Games-Howell post-hoc test found that 8 was significantly higher (\m{353.10}, \sd{67.77}) in terms of disp compared to 6 (\m{183.31}, \sd{41.56}; \padjminor{.001}). </span>
 <span class="r-in"><span><span class="fu">emit_overleaf</span><span class="op">(</span><span class="va">out</span>, dir <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/file.path.html" class="external-link">file.path</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/tempfile.html" class="external-link">tempdir</a></span><span class="op">(</span><span class="op">)</span>, <span class="st">"paper"</span><span class="op">)</span>, overwrite <span class="op">=</span> <span class="cn">TRUE</span><span class="op">)</span></span></span>
-<span class="r-msg co"><span class="r-pr">#&gt;</span> Wrote an Overleaf-ready project to '/tmp/Rtmpgb7rGt/paper' (2 sections; \usepackage{colleyRstats}).</span>
+<span class="r-msg co"><span class="r-pr">#&gt;</span> Wrote an Overleaf-ready project to '/tmp/Rtmp8Ibl8k/paper' (2 sections; \usepackage{colleyRstats}).</span>
 <span class="r-in"><span><span class="co"># }</span></span></span>
 </code></pre></div>
     </div>

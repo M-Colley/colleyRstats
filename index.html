@@ -21,7 +21,7 @@
 
     <a class="navbar-brand me-2" href="index.html">colleyRstats</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.3.2</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.4.0</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -82,7 +82,7 @@
 <tr>
 <td><a href="https://lifecycle.r-lib.org/articles/stages.html" class="external-link"><img src="https://img.shields.io/badge/lifecycle-experimental-red.svg" alt="lifecycle"></a></td>
 <td><a href="https://CRAN.R-project.org/package=colleyRstats" class="external-link"><img src="https://cranlogs.r-pkg.org/badges/last-day/colleyRstats?color=blue" alt="Daily downloads"></a></td>
-<td><a href="https://doi.org/10.5281/zenodo.18046754" class="external-link"><img src="https://zenodo.org/badge/DOI/10.5281/zenodo.18046754.svg" alt="DOI"></a></td>
+<td><a href="https://doi.org/10.5281/zenodo.16875754" class="external-link"><img src="https://zenodo.org/badge/DOI/10.5281/zenodo.16875754.svg" alt="DOI"></a></td>
 </tr>
 </tbody>
 </table>
@@ -101,9 +101,9 @@
 <li>
 <strong>Automated Assumption Checking</strong>: For ANOVA models, automatically verify normality and homogeneity of variance.</li>
 <li>
-<strong>Enhanced <code>ggstatsplot</code> Wrappers</strong>: Automatically switch between parametric and non-parametric versions of tests based on the data’s characteristics.</li>
+<strong><code>ggstatsplot</code> Wrappers</strong>: Draw the data together with the test that matches the design: Welch’s tests between subjects, paired or repeated-measures tests within subjects. <code>selection = "pretest"</code> lets a normality check choose between the parametric and the rank-based test.</li>
 <li>
-<strong>Principled Test Selection</strong>: <code><a href="reference/recommend_test.html">recommend_test()</a></code> inspects your data (scale, clustering, assumptions) and recommends the matching model – including mixed models – with a ready-to-edit fit call and methods sentence.</li>
+<strong>Principled Test Selection</strong>: <code><a href="reference/recommend_test.html">recommend_test()</a></code> reads the measurement scale and the design from your data and recommends the matching model, including mixed models, with a ready-to-edit fit call and methods sentence.</li>
 <li>
 <strong>APA-Compliant Reporting</strong>: Copy-paste-ready results in LaTeX format, suitable for academic publications; reporters cover ART, Dunn, nparLD, GLMM/CLMM, and ggstatsplot results.</li>
 <li>
@@ -153,7 +153,7 @@
 <code class="sourceCode R"><span><span class="kw"><a href="https://rdrr.io/r/base/library.html" class="external-link">library</a></span><span class="op">(</span><span class="va"><a href="https://github.com/M-Colley/colleyRstats" class="external-link">colleyRstats</a></span><span class="op">)</span></span>
 <span></span>
 <span><span class="va">result</span> <span class="op">&lt;-</span> <span class="fu"><a href="reference/analyze_and_report.html">analyze_and_report</a></span><span class="op">(</span><span class="va">mtcars</span>, dv <span class="op">=</span> <span class="st">"mpg"</span>, iv <span class="op">=</span> <span class="st">"cyl"</span><span class="op">)</span></span>
-<span><span class="va">result</span><span class="op">$</span><span class="va">plot</span>       <span class="co"># ggstatsplot figure (parametric/non-parametric auto-selected)</span></span>
+<span><span class="va">result</span><span class="op">$</span><span class="va">plot</span>       <span class="co"># ggstatsplot figure with the test that matches the design</span></span>
 <span><span class="va">result</span><span class="op">$</span><span class="va">sentences</span>  <span class="co"># methods sentence + omnibus result + post-hoc comparisons</span></span></code></pre></div>
 <div class="section level3">
 <h3 id="session-setup">Session setup<a class="anchor" aria-label="anchor" href="#session-setup"></a>
@@ -232,29 +232,44 @@
 </h3>
 <p><code><a href="reference/recommend_test.html">recommend_test()</a></code> stops at advice. <code><a href="reference/fit_recommended.html">fit_recommended()</a></code> carries it through: coerces the outcome into the class the model family needs, builds the random-effect term, fits, computes the post-hoc contrasts with the machinery that matches the fit, and produces the manuscript sentence.</p>
 <div class="sourceCode" id="cb6"><pre class="downlit sourceCode r">
-<code class="sourceCode R"><span><span class="va">fit</span> <span class="op">&lt;-</span> <span class="fu"><a href="reference/fit_recommended.html">fit_recommended</a></span><span class="op">(</span><span class="va">data</span>, outcome <span class="op">=</span> <span class="st">"rating"</span>, predictors <span class="op">=</span> <span class="st">"condition"</span>, cluster <span class="op">=</span> <span class="st">"participant"</span><span class="op">)</span></span>
-<span><span class="co">#&gt; Coerced `rating` to an ordered factor with 4 levels (2 &lt; 3 &lt; 4 &lt; ...).</span></span>
-<span><span class="co">#&gt; Fitted: Cumulative Link Mixed Model (CLMM) -- ordinal::clmm(rating ~ condition + (1 | participant), data = your_data)</span></span>
+<code class="sourceCode R"><span><span class="fu"><a href="https://rdrr.io/r/base/Random.html" class="external-link">set.seed</a></span><span class="op">(</span><span class="fl">2</span><span class="op">)</span></span>
+<span><span class="va">n</span> <span class="op">&lt;-</span> <span class="fl">24</span></span>
+<span><span class="va">ratings</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/data.frame.html" class="external-link">data.frame</a></span><span class="op">(</span></span>
+<span>  participant <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/factor.html" class="external-link">factor</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/rep.html" class="external-link">rep</a></span><span class="op">(</span><span class="fl">1</span><span class="op">:</span><span class="va">n</span>, each <span class="op">=</span> <span class="fl">3</span><span class="op">)</span><span class="op">)</span>,</span>
+<span>  condition <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/factor.html" class="external-link">factor</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/rep.html" class="external-link">rep</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"A"</span>, <span class="st">"B"</span>, <span class="st">"C"</span><span class="op">)</span>, times <span class="op">=</span> <span class="va">n</span><span class="op">)</span><span class="op">)</span></span>
+<span><span class="op">)</span></span>
+<span><span class="va">latent</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/rep.html" class="external-link">rep</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/stats/Normal.html" class="external-link">rnorm</a></span><span class="op">(</span><span class="va">n</span><span class="op">)</span>, each <span class="op">=</span> <span class="fl">3</span><span class="op">)</span> <span class="op">+</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span>A <span class="op">=</span> <span class="fl">0</span>, B <span class="op">=</span> <span class="fl">1</span>, C <span class="op">=</span> <span class="fl">2.5</span><span class="op">)</span><span class="op">[</span><span class="va">ratings</span><span class="op">$</span><span class="va">condition</span><span class="op">]</span> <span class="op">+</span> <span class="fu"><a href="https://rdrr.io/r/stats/Logistic.html" class="external-link">rlogis</a></span><span class="op">(</span><span class="fl">3</span> <span class="op">*</span> <span class="va">n</span><span class="op">)</span></span>
+<span><span class="va">ratings</span><span class="op">$</span><span class="va">rating</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/integer.html" class="external-link">as.integer</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/cut.html" class="external-link">cut</a></span><span class="op">(</span><span class="va">latent</span>, <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="op">-</span><span class="cn">Inf</span>, <span class="fl">0</span>, <span class="fl">1</span>, <span class="fl">2</span>, <span class="fl">3</span>, <span class="cn">Inf</span><span class="op">)</span><span class="op">)</span><span class="op">)</span></span>
 <span></span>
-<span><span class="va">fit</span><span class="op">$</span><span class="va">text</span></span>
+<span><span class="va">fit</span> <span class="op">&lt;-</span> <span class="fu"><a href="reference/fit_recommended.html">fit_recommended</a></span><span class="op">(</span><span class="va">ratings</span>, outcome <span class="op">=</span> <span class="st">"rating"</span>, predictors <span class="op">=</span> <span class="st">"condition"</span>, cluster <span class="op">=</span> <span class="st">"participant"</span><span class="op">)</span></span>
+<span><span class="co">#&gt; Coerced `rating` to an ordered factor with 5 levels (1 &lt; 2 &lt; 3 &lt; ...).</span></span>
+<span><span class="co">#&gt; Fitted: Cumulative Link Mixed Model (CLMM) -- ordinal::clmm(rating ~ condition + (1 | participant), nAGQ = 20, data = dplyr::ungroup(your_data) |&gt; dplyr::mutate(rating = ordered(rating)))</span></span>
+<span></span>
+<span><span class="va">fit</span><span class="op">$</span><span class="va">text</span>   <span class="co"># shortened here: model fit and random effects follow the main effect</span></span>
 <span><span class="co">#&gt; A cumulative link mixed model (logit link) was fitted for rating. Model terms</span></span>
-<span><span class="co">#&gt;   were tested with Type III Wald $\chi^2$ tests. Coefficients are reported as</span></span>
-<span><span class="co">#&gt;   odds ratios (OR) and are treatment contrasts against each factor's reference level.</span></span>
+<span><span class="co">#&gt;   were tested with Type III Wald $\chi^2$ tests. Odds ratios above 1 indicate</span></span>
+<span><span class="co">#&gt;   higher odds of a higher rating.</span></span>
 <span><span class="co">#&gt; The main effect of \textit{condition} on rating was significant</span></span>
-<span><span class="co">#&gt;   ($\chi^2(2) = 24.39$, \pminor{0.001}).</span></span>
-<span><span class="co">#&gt; The contrast \textit{B} vs.\ \textit{A} of \textit{condition} on rating was significant</span></span>
-<span><span class="co">#&gt;   ($OR = 3.15$, 95\% CI $[1.01, 9.80]$, $z = 1.98$, \p{0.048}).</span></span>
-<span><span class="co">#&gt; The contrast \textit{C} vs.\ \textit{A} of \textit{condition} on rating was significant</span></span>
-<span><span class="co">#&gt;   ($OR = 50.00$, 95\% CI $[10.43, 239.76]$, $z = 4.89$, \pminor{0.001}).</span></span>
+<span><span class="co">#&gt;   ($\chi^2(2) = 15.00$, \pminor{.001}).</span></span>
+<span><span class="co">#&gt; The contrast \textit{A} vs.\ \textit{B} of \textit{condition} on rating was not significant</span></span>
+<span><span class="co">#&gt;   ($b_{\mathrm{logit}} = -1.31$ ($OR = 0.27$), Bonferroni-adjusted 95\% CI $[-2.73, 0.12]$,</span></span>
+<span><span class="co">#&gt;   $z = -2.19$, \padj{.057}, Holm-adjusted).</span></span>
+<span><span class="co">#&gt; The contrast \textit{A} vs.\ \textit{C} of \textit{condition} on rating was significant</span></span>
+<span><span class="co">#&gt;   ($b_{\mathrm{logit}} = -2.53$ ($OR = 0.08$), Bonferroni-adjusted 95\% CI $[-4.09, -0.96]$,</span></span>
+<span><span class="co">#&gt;   $z = -3.87$, \padjminor{.001}, Holm-adjusted).</span></span>
+<span><span class="co">#&gt; The contrast \textit{B} vs.\ \textit{C} of \textit{condition} on rating was not significant</span></span>
+<span><span class="co">#&gt;   ($b_{\mathrm{logit}} = -1.22$ ($OR = 0.30$), Bonferroni-adjusted 95\% CI $[-2.57, 0.13]$,</span></span>
+<span><span class="co">#&gt;   $z = -2.17$, \padj{.057}, Holm-adjusted).</span></span>
 <span></span>
-<span><span class="va">fit</span><span class="op">$</span><span class="va">contrasts</span>   <span class="co"># Holm-adjusted pairwise comparisons, one family per factor</span></span>
-<span><span class="co">#&gt;        term contrast estimate SE    df statistic p.value adjust</span></span>
-<span><span class="co">#&gt; 1 condition    A - B   -1.15 0.580 Inf     -1.98  0.0480   holm</span></span>
-<span><span class="co">#&gt; 2 condition    A - C   -3.91 0.800 Inf     -4.89 &lt;0.0001   holm</span></span>
-<span><span class="co">#&gt; 3 condition    B - C   -2.77 0.700 Inf     -3.95  0.0002   holm</span></span></code></pre></div>
+<span><span class="va">fit</span><span class="op">$</span><span class="va">contrasts</span><span class="op">[</span><span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"term"</span>, <span class="st">"level1"</span>, <span class="st">"level2"</span>, <span class="st">"estimate"</span>, <span class="st">"SE"</span>, <span class="st">"statistic"</span>, <span class="st">"p.value"</span>, <span class="st">"adjust"</span><span class="op">)</span><span class="op">]</span></span>
+<span><span class="co">#&gt;        term level1 level2  estimate        SE statistic      p.value adjust</span></span>
+<span><span class="co">#&gt; 1 condition      A      B -1.307308 0.5959887 -2.193511 0.0565411379   holm</span></span>
+<span><span class="co">#&gt; 2 condition      A      C -2.525945 0.6525608 -3.870820 0.0003254094   holm</span></span>
+<span><span class="co">#&gt; 3 condition      B      C -1.218637 0.5627024 -2.165687 0.0565411379   holm</span></span></code></pre></div>
 <p><code>plot_fit(fit)</code> draws the analyzed observations and annotates them with the stored model tests, so the figure and the manuscript report the same analysis. It runs no new significance test. Repeated continuous responses are averaged per participant and displayed level for the figure; ordinal responses retain their categories. <code>fit$data</code> contains the final analyzed rows, including any participant exclusions.</p>
-<p>It covers cumulative link models with and without random effects, linear and generalized linear mixed models (with by-participant random slopes when trials repeat within a condition), negative-binomial models for over-dispersed counts, GLMs, ART, nparLD, clustered multinomial models, Type III and HC3-robust factorial ANOVA, and the classical ANOVA / Welch / Kruskal-Wallis / Wilcoxon tests. Every model term gets an omnibus test before the coefficients, and linear mixed models use Satterthwaite degrees of freedom.</p>
-<p>One thing worth knowing: an outcome whose scores stay <strong>whole numbers</strong> is taken for a count, and <code><a href="reference/fit_recommended.html">fit_recommended()</a></code> says so in a message. Raw NASA-TLX subscales on 0-100 in steps of 5 are recognised as bounded scores and treated as continuous, but a single MISC rating or item-level ratings are not. Pass <code>outcome_type = "continuous"</code> (or <code>"ordinal"</code>) when the classification is wrong; <code><a href="reference/use_study_project.html">use_study_project()</a></code> writes those declarations for you.</p>
+<p>It covers cumulative link models with and without random effects, linear and generalized linear mixed models (with by-participant random slopes when trials repeat within a condition), negative-binomial models for over-dispersed counts, GLMs, clustered multinomial models, permutation tests for nominal outcomes, repeated-measures ANOVA, HC3-robust factorial ANOVA and Welch’s tests. Every model term gets an omnibus test before the pairwise contrasts, and linear mixed models use Satterthwaite degrees of freedom. Some participants give almost the same answer in all trials of a condition. When a mixed model for yes/no answers or ratings has no valid test because of them, <code><a href="reference/fit_recommended.html">fit_recommended()</a></code> compares one value per participant and condition and says so.</p>
+<p>The design decides which test a continuous outcome gets. Choosing the test with a normality test changes the error rates of the test that follows, so the normality result is stored as a diagnostic. <code>selection = "pretest"</code> restores the choice made up to version 0.3.2, which can lead to an ordinary ANOVA, ART, nparLD, or a Kruskal-Wallis or Wilcoxon test.</p>
+<p>One thing worth knowing: <strong>whole numbers</strong> do not show which scale they come from. With at most 11 distinct values they are taken for an ordinal rating. With more, they are taken for a count when they include zeros and do not look like a 0-100 score, and for a continuous outcome otherwise; a message names the rule. Pass <code>outcome_type = "continuous"</code> (or <code>"ordinal"</code>, <code>"count"</code>) when the classification is wrong; <code><a href="reference/use_study_project.html">use_study_project()</a></code> writes those declarations for you.</p>
 </div>
 <div class="section level3">
 <h3 id="use_study_project">
@@ -288,7 +303,7 @@ renv.lock               pinned package versions (with renv = TRUE)</code></pre>
 <code>plot_within_stats_asterisk</code> and <code>plot_between_stats_asterisk</code>
 <a class="anchor" aria-label="anchor" href="#plot_within_stats_asterisk-and-plot_between_stats_asterisk"></a>
 </h3>
-<p>These functions include APA-compliant asterisks (e.g., *** for p &lt; 0.001) on your ggwithinstats or ggbetweenstats plots. They automatically adjust for the appropriate test based on the data’s normality, and with more than two groups draw one bracket per significant (Holm-adjusted) pairwise comparison.</p>
+<p>These functions add asterisks (e.g., *** for p &lt; .001) to ggwithinstats or ggbetweenstats plots. The test follows from the design: Welch’s tests between subjects, a paired t-test or a repeated-measures ANOVA within subjects. <code>selection = "pretest"</code> lets a normality check choose between these and the rank-based tests. With more than two groups, one bracket is drawn per significant pairwise comparison. The p-values are adjusted for all pairs.</p>
 <p>The within-subjects variants pair each participant with themselves, so they need the participant column:</p>
 <div class="sourceCode" id="cb10"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="fu"><a href="reference/ggwithinstatsWithPriorNormalityCheckAsterisk.html">plot_within_stats_asterisk</a></span><span class="op">(</span><span class="va">main_df</span>, x <span class="op">=</span> <span class="st">"ConditionID"</span>, y <span class="op">=</span> <span class="st">"tlx_mental"</span>,</span>
@@ -298,6 +313,7 @@ renv.lock               pinned package versions (with renv = TRUE)</code></pre>
 <div class="float">
 <img src="reference/figures/ggwithinstatsWithPriorNormalityCheckAsterisk.png" alt="plot_within_stats_asterisk Plot Example"><div class="figcaption">plot_within_stats_asterisk Plot Example</div>
 </div>
+<p>The figure shows simulated data (<code>data-raw/readme_figure.R</code>).</p>
 </div>
 <div class="section level3">
 <h3 id="plot_effect">
@@ -353,7 +369,7 @@ renv.lock               pinned package versions (with renv = TRUE)</code></pre>
 <p><strong>Example:</strong></p>
 <div class="sourceCode" id="cb17"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="va">d</span> <span class="op">&lt;-</span> <span class="fu">dunnTest</span><span class="op">(</span><span class="va">dependent_var</span> <span class="op">~</span> <span class="va">factor1</span>, data <span class="op">=</span> <span class="va">main_df</span>, method <span class="op">=</span> <span class="st">"holm"</span><span class="op">)</span></span>
-<span><span class="fu"><a href="reference/reportDunnTest.html">report_dunn_test</a></span><span class="op">(</span><span class="va">main_df</span>, <span class="va">d</span>, iv <span class="op">=</span> <span class="st">"factor1"</span>, dv <span class="op">=</span> <span class="st">"dependent_var"</span><span class="op">)</span></span></code></pre></div>
+<span><span class="fu"><a href="reference/reportDunnTest.html">report_dunn_test</a></span><span class="op">(</span><span class="va">d</span>, <span class="va">main_df</span>, iv <span class="op">=</span> <span class="st">"factor1"</span>, dv <span class="op">=</span> <span class="st">"dependent_var"</span><span class="op">)</span></span></code></pre></div>
 </div>
 <div class="section level3">
 <h3 id="report_art">
@@ -424,7 +440,7 @@ renv.lock               pinned package versions (with renv = TRUE)</code></pre>
 <p>Replaces specified values in a data frame with custom replacements. This can be used to clean or preprocess your data.</p>
 <p><strong>Example:</strong></p>
 <div class="sourceCode" id="cb24"><pre class="downlit sourceCode r">
-<code class="sourceCode R"><span><span class="va">new_df</span> <span class="op">&lt;-</span> <span class="fu"><a href="reference/replace_values.html">replace_values</a></span><span class="op">(</span><span class="va">main_df</span>, to_replace <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"bad_val1"</span>, <span class="st">"bad_val2"</span><span class="op">)</span>, replace_with <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"good_val1"</span>, <span class="st">"good_val2"</span><span class="op">)</span><span class="op">)</span></span></code></pre></div>
+<code class="sourceCode R"><span><span class="va">new_df</span> <span class="op">&lt;-</span> <span class="fu">colleyRstats</span><span class="fu">::</span><span class="fu"><a href="reference/replace_values.html">replace_values</a></span><span class="op">(</span><span class="va">main_df</span>, to_replace <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"bad_val1"</span>, <span class="st">"bad_val2"</span><span class="op">)</span>, replace_with <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"good_val1"</span>, <span class="st">"good_val2"</span><span class="op">)</span><span class="op">)</span></span></code></pre></div>
 </div>
 </div>
 <div class="section level2">
@@ -471,15 +487,15 @@ renv.lock               pinned package versions (with renv = TRUE)</code></pre>
 <div class="section level2">
 <h2 id="citations">Citations<a class="anchor" aria-label="anchor" href="#citations"></a>
 </h2>
+<p><code>citation("colleyRstats")</code> prints this entry for the version you have installed.</p>
 <div class="sourceCode" id="cb26"><pre class="sourceCode bibtex"><code class="sourceCode bibtex"><span id="cb26-1"><a href="#cb26-1" tabindex="-1"></a><span class="va">@misc</span>{<span class="ot">colley2025rstats</span>,</span>
 <span id="cb26-2"><a href="#cb26-2" tabindex="-1"></a>  <span class="dt">author</span>       = {Mark Colley},</span>
 <span id="cb26-3"><a href="#cb26-3" tabindex="-1"></a>  <span class="dt">title</span>        = {colleyRstats: Functions to Streamline Statistical Analysis and Reporting},</span>
-<span id="cb26-4"><a href="#cb26-4" tabindex="-1"></a>  <span class="dt">year</span>         = {2025},</span>
+<span id="cb26-4"><a href="#cb26-4" tabindex="-1"></a>  <span class="dt">year</span>         = {2027},</span>
 <span id="cb26-5"><a href="#cb26-5" tabindex="-1"></a>  <span class="dt">howpublished</span> = {<span class="ch">\url</span>{https://github.com/M-Colley/colleyRstats}},</span>
 <span id="cb26-6"><a href="#cb26-6" tabindex="-1"></a>  <span class="dt">note</span>         = {A collection of custom R functions for streamlining statistical analysis, visualizations, and APA-compliant reporting.},</span>
-<span id="cb26-7"><a href="#cb26-7" tabindex="-1"></a>  <span class="dt">doi</span>          = {10.5281/zenodo.18046754},</span>
-<span id="cb26-8"><a href="#cb26-8" tabindex="-1"></a>  <span class="dt">url</span>          = {https://doi.org/10.5281/zenodo.18046754},</span>
-<span id="cb26-9"><a href="#cb26-9" tabindex="-1"></a>}</span></code></pre></div>
+<span id="cb26-7"><a href="#cb26-7" tabindex="-1"></a>  <span class="dt">doi</span>          = {10.5281/zenodo.16875754},</span>
+<span id="cb26-8"><a href="#cb26-8" tabindex="-1"></a>}</span></code></pre></div>
 </div>
 <div class="section level2">
 <h2 id="contributing">Contributing<a class="anchor" aria-label="anchor" href="#contributing"></a>

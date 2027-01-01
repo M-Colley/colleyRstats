@@ -438,34 +438,35 @@ ten-item SUS alpha that SUS papers report:
 ``` r
 
 score_reliability(study, "sus", prefix = "sus_")
-#>       subscale n_items n_complete      alpha     omega spearman_brown
-#> 1    Usability       8          8 0.08806964 0.2891371             NA
-#> 2 Learnability       2          8 0.73003802        NA      0.7304457
-#> 3          SUS      10          8 0.38154446 0.5230492             NA
+#>       subscale n_items n_complete      alpha      omega spearman_brown
+#> 1    Usability       8          8 0.08806964 0.08608396             NA
+#> 2 Learnability       2          8 0.73003802         NA      0.7304457
+#> 3          SUS      10          8 0.38154446 0.45027049             NA
 #>   mean_item_cor alpha_ci_low alpha_ci_high omega_ci_low omega_ci_high
 #> 1   0.000716434   -1.3333420     0.7868814           NA            NA
 #> 2   0.575355962   -0.3484356     0.9459526           NA            NA
 #> 3   0.056951282   -0.5436119     0.8544522           NA            NA
-#>                                                                               note
-#> 1                            omega interval not estimated (model did not converge)
-#> 2 two items: report spearman_brown (Eisinga et al., 2013); omega is not identified
-#> 3                            omega interval not estimated (model did not converge)
+#>                                                                                                note
+#> 1 omega estimated by minimum residuals: maximum likelihood needs more complete responses than items
+#> 2                  two items: report spearman_brown (Eisinga et al., 2013); omega is not identified
+#> 3 omega estimated by minimum residuals: maximum likelihood needs more complete responses than items
 ```
 
 Because the reversal has already happened, a negative alpha means a real
 problem – the items of that subscale do not point the same way – rather
 than a forgotten flip. It warns when one appears.
 
-McDonald’s omega (total) comes from an unrotated one-factor solution
-([`psych::fa()`](https://rdrr.io/pkg/psych/man/fa.html)), so it needs
-‘psych’ but not ‘GPArotation’, and – unlike
-[`psych::omega()`](https://rdrr.io/pkg/psych/man/omega.html) – does not
-flip negatively loading items, which would hide the very reversal error
-a negative alpha exposes. For two-item scales, such as SUS Learnability,
-omega is not identified and alpha understates reliability whenever the
-two item variances differ; `spearman_brown` gives the coefficient
-Eisinga, te Grotenhuis and Pelzer (2013) recommend instead. The `note`
-column says why any coefficient is missing.
+McDonald’s omega (total) is the reliability of the item sum in a
+one-factor model, estimated by maximum likelihood. With no more complete
+responses than items, it is estimated by minimum residuals. Unlike
+[`psych::omega()`](https://rdrr.io/pkg/psych/man/omega.html), it does
+not flip negatively loading items, which would hide the very reversal
+error a negative alpha exposes. For two-item scales, such as SUS
+Learnability, omega is not identified and alpha understates reliability
+whenever the two item variances differ; `spearman_brown` gives the
+coefficient Eisinga, te Grotenhuis and Pelzer (2013) recommend instead.
+Items to which everyone gave the same response are left out. The `note`
+column names them, and it says why any coefficient is missing.
 
 Do not read the values above as anything: the example responses are
 random, so any coefficient that looks respectable does so purely by
@@ -547,12 +548,9 @@ Note that MISC is *ordinal* and unevenly spaced: the step from 6
 (nausea) to 10 (vomiting) is not four times the step from 0 to 1.
 Analyse it with an ordinal model rather than by taking means.
 
-You have to say so, though. A 0–10 MISC column has more distinct values
-than
-[`classify_outcome()`](https://m-colley.github.io/colleyRstats/reference/classify_outcome.md)’s
-`ordinal_max_levels` of 7, so left to itself it is taken for a count and
-[`recommend_test()`](https://m-colley.github.io/colleyRstats/reference/recommend_test.md)
-proposes a Poisson GLMM:
+[`classify_outcome()`](https://m-colley.github.io/colleyRstats/reference/classify_outcome.md)
+takes whole numbers with at most 11 distinct values for an ordinal
+rating, which covers the 0–10 MISC scale:
 
 ``` r
 
@@ -566,13 +564,15 @@ classify_outcome(score_questionnaire(misc, "misc")$MISC)
 #> Check the mapping against the survey your participants actually saw, and
 #> double-check any number before it goes into a paper.
 #>   See the full mapping with check_questionnaire(data, "misc", ...); silence this note with options(colleyRstats.quiet_questionnaires = TRUE).
-#> The outcome holds non-negative whole numbers (8 distinct values, 0-10), so it is classified as a count and modelled with a Poisson (or, if over-dispersed, negative-binomial) model. If it is a rating, a summed questionnaire score or another bounded scale rather than a count of events, pass outcome_type = "continuous" (or "ordinal").
-#> [1] "count"
+#> [1] "ordinal"
 ```
 
 Pass `outcome_type = "ordinal"` to
-[`fit_recommended()`](https://m-colley.github.io/colleyRstats/reference/fit_recommended.md),
-or raise `ordinal_max_levels` to 11.
+[`fit_recommended()`](https://m-colley.github.io/colleyRstats/reference/fit_recommended.md)
+to state the scale in the analysis script. FMS has 21 possible values
+and is conventionally analysed as continuous. Pass
+`outcome_type = "continuous"` for it, because a column that includes
+zeros and has more than 11 distinct values can be taken for a count.
 
 ## Onward
 
@@ -606,14 +606,18 @@ fit <- fit_recommended(
   cluster = "participant",
   verbose = FALSE
 )
+#> Registered S3 method overwritten by 'car':
+#>   method           from
+#>   na.action.merMod lme4
 
 fit$recommendation$recommendation
-#> [1] "Linear Mixed Model (LMM)"
+#> [1] "Repeated-measures ANOVA (Greenhouse-Geisser corrected)"
 fit$text
-#> [1] "A linear mixed model was fitted for SUS. Model terms were tested with Type III $F$-tests and coefficients with $t$-tests, using Satterthwaite's degrees of freedom. Coefficients are treatment contrasts against each factor's reference level."
-#> [2] "The main effect of \\textit{condition} on SUS was significant (\\F{2}{22}{65.57}, \\pminor{.001})."                                                                                                                                             
-#> [3] "The contrast \\textit{baseline} vs.\\ \\textit{ambient} of \\textit{condition} on SUS was significant ($b = 15.42$, 95\\% CI $[10.88, 19.95]$, $t(22) = 7.05$, \\pminor{.001})."                                                                
-#> [4] "The contrast \\textit{explicit} vs.\\ \\textit{ambient} of \\textit{condition} on SUS was significant ($b = 24.79$, 95\\% CI $[20.26, 29.33]$, $t(22) = 11.34$, \\pminor{.001})."
+#> [1] "A repeated-measures ANOVA with Greenhouse--Geisser corrected degrees of freedom was fitted for SUS."                                                                                                                                                
+#> [2] "The main effect of \\textit{condition} on SUS was significant (\\F{1.63}{17.97}{65.57}, \\pminor{.001}, $\\varepsilon_{\\mathrm{GG}}$ = .82, approximate $\\eta_{p}^{2}$ = .86, 95\\% CI: [.69, .92], $\\eta_{G}^{2}$ = .25, 95\\% CI: [.00, .50])."
+#> [3] "The contrast \\textit{ambient} vs.\\ \\textit{baseline} of \\textit{condition} on SUS was significant ($b = -15.42$, Bonferroni-adjusted 95\\% CI $[-21.66, -9.17]$, $t(11) = -6.96$, \\padjminor{.001}, Holm-adjusted)."                           
+#> [4] "The contrast \\textit{ambient} vs.\\ \\textit{explicit} of \\textit{condition} on SUS was significant ($b = -24.79$, Bonferroni-adjusted 95\\% CI $[-32.08, -17.51]$, $t(11) = -9.60$, \\padjminor{.001}, Holm-adjusted)."                          
+#> [5] "The contrast \\textit{baseline} vs.\\ \\textit{explicit} of \\textit{condition} on SUS was significant ($b = -9.38$, Bonferroni-adjusted 95\\% CI $[-14.06, -4.69]$, $t(11) = -5.65$, \\padjminor{.001}, Holm-adjusted)."
 ```
 
 The sentence is LaTeX;
@@ -623,10 +627,11 @@ it into a manuscript.
 
 Watch the classification when an outcome stays whole-numbered. A raw
 NASA-TLX subscale scored onto 0–100 moves in steps of 5 and is
-recognised as a bounded score (continuous), but a MISC rating or another
-whole-numbered rating is taken for a count – with a message saying so –
-unless you pass `outcome_type = "continuous"` or `"ordinal"`. SUS and
-RTLX are fractional, so they classify as continuous on their own.
+recognised as a bounded score (continuous). A sum score that includes
+zeros can be taken for a count, and a sum score with at most 11 distinct
+values is taken for an ordinal rating. Pass
+`outcome_type = "continuous"` in these cases. SUS and RTLX are
+fractional, so they classify as continuous on their own.
 
 [`use_study_project()`](https://m-colley.github.io/colleyRstats/reference/use_study_project.md)
 scaffolds a whole analysis around this – scoring, models, figures, and

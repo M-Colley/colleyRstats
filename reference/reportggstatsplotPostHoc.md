@@ -1,8 +1,9 @@
-# Report significant post-hoc pairwise comparisons
+# Report post-hoc pairwise comparisons of a ggstatsplot object
 
-This function extracts significant pairwise comparisons from a
-`ggstatsplot` object, describes the groups involved from the raw data,
-and prints LaTeX-formatted sentences reporting the results.
+This function extracts the pairwise comparisons from a `ggstatsplot`
+object, describes the groups involved from the raw data, and prints
+LaTeX-formatted sentences reporting the results. Non-significant
+comparisons are included unless `only_significant = TRUE`.
 
 ## Usage
 
@@ -94,14 +95,19 @@ text is also emitted via
 
 Each sentence names the post-hoc test that produced the comparison and
 the multiplicity correction applied to its p-value, both read from the
-pairwise table `ggstatsplot` attaches to the plot (e.g. "A Games-Howell
-post-hoc test (Holm-adjusted) found that ..."). Which test that is
-depends on the `type` of the plot and on whether it is between- or
-within-subjects – Games-Howell, Dunn, Durbin-Conover, Student's t or
-Yuen's trimmed means – so it is worth reporting rather than assuming.
-When the plot carries no such information (an older `ggstatsplot`, or a
-hand-built table) the sentence falls back to a plain "A post-hoc test
-...".
+pairwise table `ggstatsplot` attaches to the plot (e.g. "A Dunn post-hoc
+test (Holm-adjusted) found that ..."). Which test that is depends on the
+`type` of the plot and on whether it is between- or within-subjects –
+Games-Howell, Dunn, Durbin-Conover, Student's t or Yuen's trimmed means
+– so it is worth reporting rather than assuming. When the plot carries
+no such information (an older `ggstatsplot`, or a hand-built table) the
+sentence falls back to a plain "A post-hoc test ...".
+
+The Games-Howell test adjusts its p-values for all pairs by itself. The
+plot functions of this package use these values.
+[`ggstatsplot::ggbetweenstats()`](https://www.indrapatil.com/ggstatsplot/reference/ggbetweenstats.html)
+adjusts them again by default, which makes them too large, and a warning
+says so. Use its argument `p.adjust.method = "none"`.
 
 ## Direction and descriptives
 
@@ -132,6 +138,10 @@ what
 [`ggwithinstats()`](https://www.indrapatil.com/ggstatsplot/reference/ggwithinstats.html)
 itself does without `subject.id` – with a warning.
 
+'ggstatsplot' leaves a comparison out of its table when the difference
+between the two conditions does not vary, e.g. because all participants
+have the value 0 in both. A sentence names such a pair.
+
 ## LaTeX Requirements
 
 To easily copy and paste the results to your manuscript, the commands of
@@ -140,8 +150,8 @@ To easily copy and paste the results to your manuscript, the commands of
 `\mdn`, `\iqr`, `\padj`, `\padjminor`, `\p` and `\pminor`.
 
 `\p`/`\pminor` are used only when the plot reports
-`p.adjust.method = "None"`: those p-values are uncorrected and must not
-be labelled \\p\_{adj}\\.
+`p.adjust.method = "None"` for another test than Games-Howell: those
+p-values are uncorrected and must not be labelled \\p\_{adj}\\.
 
 ## Naming
 
@@ -163,7 +173,7 @@ library(ggstatsplot)
 library(dplyr)
 
 # Generate a plot (a factor with three levels, so there are pairwise tests)
-plt <- ggbetweenstats(mtcars, cyl, mpg)
+plt <- ggbetweenstats(mtcars, cyl, mpg, p.adjust.method = "none")
 
 # Report stats
 reportggstatsplotPostHoc(
@@ -173,8 +183,8 @@ reportggstatsplotPostHoc(
   dv = "mpg",
   label_mappings = list("4" = "four cylinders")
 )
-#> A Games-Howell post-hoc test (Holm-adjusted) found that four cylinders was significantly higher (\m{26.66}, \sd{4.51}) in terms of mpg compared to 6 (\m{19.74}, \sd{1.45}; \padj{.001}). 
-#> A Games-Howell post-hoc test (Holm-adjusted) found that four cylinders was significantly higher (\m{26.66}, \sd{4.51}) in terms of mpg compared to 8 (\m{15.10}, \sd{2.56}; \padjminor{.001}). 
-#> A Games-Howell post-hoc test (Holm-adjusted) found that 6 was significantly higher (\m{19.74}, \sd{1.45}) in terms of mpg compared to 8 (\m{15.10}, \sd{2.56}; \padjminor{.001}). 
+#> A Games-Howell post-hoc test found that four cylinders was significantly higher (\m{26.66}, \sd{4.51}) in terms of mpg compared to 6 (\m{19.74}, \sd{1.45}; \padj{.001}). 
+#> A Games-Howell post-hoc test found that four cylinders was significantly higher (\m{26.66}, \sd{4.51}) in terms of mpg compared to 8 (\m{15.10}, \sd{2.56}; \padjminor{.001}). 
+#> A Games-Howell post-hoc test found that 6 was significantly higher (\m{19.74}, \sd{1.45}) in terms of mpg compared to 8 (\m{15.10}, \sd{2.56}; \padjminor{.001}). 
 # }
 ```

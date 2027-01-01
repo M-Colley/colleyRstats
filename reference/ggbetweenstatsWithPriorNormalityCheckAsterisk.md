@@ -1,4 +1,4 @@
-# Check the data's distribution. If non-normal, take the non-parametric variant of *ggbetweenstats*. x and y have to be in parentheses, e.g., "ConditionID".
+# Compare independent groups with *ggbetweenstats* and asterisks
 
 As
 [`ggbetweenstatsWithPriorNormalityCheck()`](https://m-colley.github.io/colleyRstats/reference/ggbetweenstatsWithPriorNormalityCheck.md),
@@ -8,9 +8,9 @@ but the significant comparisons are drawn as asterisk brackets (\*\*\* p
 - p \< .05) instead of p-values. The brackets come from the same test as
   the figure: with two groups, the omnibus test in the subtitle
   (ggstatsplot runs no post-hoc test then, and a second test of the same
-  pair could disagree with it); with more, the Holm-adjusted
-  Games-Howell (parametric) or Dunn (non-parametric) tests ggstatsplot
-  itself would compute.
+  pair could disagree with it); with more, the Games-Howell tests
+  (parametric), whose p-values are adjusted for all pairs, or the
+  Holm-adjusted Dunn tests (non-parametric).
 
 ## Usage
 
@@ -21,10 +21,19 @@ ggbetweenstatsWithPriorNormalityCheckAsterisk(
   y,
   ylab,
   xlabels,
-  plotType = "boxviolin"
+  plotType = "boxviolin",
+  selection = c("prespecified", "pretest")
 )
 
-plot_between_stats_asterisk(data, x, y, ylab, xlabels, plotType = "boxviolin")
+plot_between_stats_asterisk(
+  data,
+  x,
+  y,
+  ylab,
+  xlabels,
+  plotType = "boxviolin",
+  selection = c("prespecified", "pretest")
+)
 ```
 
 ## Arguments
@@ -39,7 +48,8 @@ plot_between_stats_asterisk(data, x, y, ylab, xlabels, plotType = "boxviolin")
 
 - y:
 
-  the dependent variable under investigation
+  the dependent variable under investigation. A time difference keeps
+  its unit, which a message names.
 
 - ylab:
 
@@ -47,11 +57,23 @@ plot_between_stats_asterisk(data, x, y, ylab, xlabels, plotType = "boxviolin")
 
 - xlabels:
 
-  labels to be used for the x-axis
+  labels to be used for the x-axis: one per level of `x`, in the order
+  of the levels, or named by level, e.g. `c(a = "Baseline")`
 
 - plotType:
 
   either "box", "violin", or "boxviolin" (default)
+
+- selection:
+
+  `"prespecified"` (default) always uses the parametric test (Welch's
+  for independent groups; a paired t-test or a
+  Greenhouse-Geisser-corrected repeated-measures ANOVA within subjects)
+  and labels the means; the test is chosen from the design, not from a
+  normality check. `"pretest"` reproduces colleyRstats 0.3.2: a
+  Shapiro-Wilk check chooses between the parametric and the rank-based
+  test (known problem: a non-significant Shapiro-Wilk test is not
+  evidence of normality).
 
 ## Value
 
@@ -72,6 +94,16 @@ the original name. Both names refer to the same function object, so they
 are entirely interchangeable; the original remains fully supported and
 is not scheduled for removal, and existing scripts keep working
 unchanged.
+
+## Groups without variation
+
+Welch's ANOVA is not defined when all values of a group are equal, e.g.
+because nobody made an error there. This group gets a tiny variance, as
+in
+[`fit_recommended()`](https://m-colley.github.io/colleyRstats/reference/fit_recommended.md),
+and a message says so. Without a defined test, the figure shows the data
+only, and a warning gives the reason, e.g. that a group has a single
+value, or that several groups are constant with different values.
 
 ## Examples
 
@@ -94,8 +126,6 @@ ggbetweenstatsWithPriorNormalityCheckAsterisk(
   data = main_df,
   x = "CondID", y = "tlx_mental", ylab = "Mental Demand", xlabels = labels_xlab
 )
-#> Scale for x is already present.
-#> Adding another scale for x, which will replace the existing scale.
 
 # }
 ```

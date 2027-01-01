@@ -94,8 +94,8 @@ score_reliability(
 - ci:
 
   whether to add confidence intervals for alpha and omega (see Details).
-  The omega interval fits a model per scale and can take a few seconds
-  for many large scales; use `ci = FALSE` to skip it.
+  The omega interval fits a model per scale; use `ci = FALSE` to skip
+  it.
 
 - ordinal:
 
@@ -120,14 +120,25 @@ single item yield `NA` – internal consistency is not defined for them.
 
 ## Details
 
-McDonald's omega (total) is added when psych is installed. It is
-computed from an unrotated one-factor solution
-(`psych::fa(nfactors = 1, rotate = "none")`) as \\1 - \sum u^2 / \sum
-R\\, which is the `omega.tot` that `psych::omega(nfactors = 1)` reports,
-without that function's dependence on GPArotation and without its
-automatic flipping of negatively loading items – which would hide
-exactly the reverse-coding error this function is meant to expose. Omega
-needs at least three items; for two-item scales it is not identified.
+McDonald's omega (total) is the reliability of the item sum in a
+one-factor model: \\(\sum \lambda)^2 / ((\sum \lambda)^2 + \sum
+\theta)\\. The model is estimated by maximum likelihood
+([`stats::factanal()`](https://rdrr.io/r/stats/factanal.html)), which
+needs more complete responses than items. Otherwise it is estimated by
+minimum residuals
+([`psych::fa()`](https://rdrr.io/pkg/psych/man/fa.html)), without an
+interval, and `note` says so. Loadings and error variances are in the
+unit of the items, because the scores are sums or means of
+unstandardized items. colleyRstats up to 0.3.2 used standardized items,
+which differs when the items have unequal variances. Items that load
+negatively are not flipped, since that would hide the reverse-coding
+error this function is meant to expose. Omega needs at least three
+items; for two-item scales it is not identified.
+
+Items to which everyone gave the same response are left out of the
+coefficients, as in
+[`psych::alpha()`](https://rdrr.io/pkg/psych/man/alpha.html). They add
+nothing to the variance of the score. `note` names them.
 
 For two-item scales (the SUS Learnability scale, three TiA subscales)
 the Spearman-Brown coefficient \\2r / (1 + r)\\ is reported as well,
@@ -139,14 +150,12 @@ Confidence intervals (`ci = TRUE`, the default) are added for alpha,
 using Feldt's exact F-based interval
 ([`psych::alpha()`](https://rdrr.io/pkg/psych/man/alpha.html) and
 [`psych::alpha.ci()`](https://rdrr.io/pkg/psych/man/alpha.html))
-(`alpha_ci_low`, `alpha_ci_high`), and for omega, using the robust-ML
-Wald interval of `MBESS::ci.reliability(type = "omega")`
-(`omega_ci_low`, `omega_ci_high`). That interval belongs to the
-congeneric one-factor model fitted by maximum likelihood, whereas the
-point estimate `omega` comes from the minres solution described above;
-the two are close but not identical, so the point estimate can lie
-slightly off the centre of its interval. An interval is `NA` when psych
-/ MBESS is not installed or the model did not converge (see `note`).
+(`alpha_ci_low`, `alpha_ci_high`), and for omega, using a Wald interval
+with robust standard errors from the same one-factor model
+(`lavaan::cfa(estimator = "MLR")`; Kelley & Pornprasertmanit, 2016),
+limited to the range from 0 to 1 (`omega_ci_low`, `omega_ci_high`). An
+interval is `NA` when psych / lavaan is not installed, or when the model
+did not converge or has a negative error variance (see `note`).
 
 Alpha and omega computed from Pearson correlations assume continuous
 items. With `ordinal = TRUE` the columns `alpha_ordinal` and
@@ -206,6 +215,12 @@ conceptual, empirical, and practical guide. *Practical Assessment,
 Research, and Evaluation, 17*(3).
 [doi:10.7275/n560-j767](https://doi.org/10.7275/n560-j767)
 
+Kelley, K., & Pornprasertmanit, S. (2016). Confidence intervals for
+population reliability coefficients: Evaluation of methods,
+recommendations, and software for composite measures. *Psychological
+Methods, 21*(1), 69–92.
+[doi:10.1037/a0040086](https://doi.org/10.1037/a0040086)
+
 McDonald, R. P. (1999). *Test theory: A unified treatment*. Erlbaum.
 
 ## See also
@@ -225,9 +240,9 @@ names(d) <- paste0("sus_", 1:10)
 d[paste0("sus_", c(2, 4, 6, 8, 10))] <- 6 - d[paste0("sus_", c(2, 4, 6, 8, 10))]
 score_reliability(d, "sus", prefix = "sus_")
 #>       subscale n_items n_complete     alpha     omega spearman_brown
-#> 1    Usability       8         60 0.9335244 0.9351592             NA
+#> 1    Usability       8         60 0.9335244 0.9350567             NA
 #> 2 Learnability       2         60 0.7700840        NA      0.7711052
-#> 3          SUS      10         60 0.9441290 0.9451309             NA
+#> 3          SUS      10         60 0.9441290 0.9450837             NA
 #>   mean_item_cor alpha_ci_low alpha_ci_high omega_ci_low omega_ci_high
 #> 1     0.6401712    0.9046961     0.9562061    0.9139761     0.9561372
 #> 2     0.6274786    0.6150903     0.8626656           NA            NA

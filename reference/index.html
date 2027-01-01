@@ -7,7 +7,7 @@
 
     <a class="navbar-brand me-2" href="../index.html">colleyRstats</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.3.2</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.4.0</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -167,7 +167,7 @@
       </dl></div><div class="section level2">
       <h2 id="choosing-a-test">Choosing a test<a class="anchor" aria-label="anchor" href="#choosing-a-test"></a></h2>
 
-      <div class="section-desc"><p>Inspect the data and get the matching model, with a fit call and a methods sentence you can edit.</p></div>
+      <div class="section-desc"><p>Get the model that matches the measurement scale and the design, with a fit call and a methods sentence you can edit.</p></div>
 
       <dl></dl></div><div class="section level2">
 
@@ -241,7 +241,7 @@
       </dl></div><div class="section level2">
       <h2 id="plots">Plots<a class="anchor" aria-label="anchor" href="#plots"></a></h2>
 
-      <div class="section-desc"><p>Figures that reuse fitted model tests, <code>ggstatsplot</code> wrappers that pick the parametric or non-parametric test for you, effect plots, and multi-objective optimisation plots.</p></div>
+      <div class="section-desc"><p>Figures that reuse fitted model tests, <code>ggstatsplot</code> wrappers that show the test that matches the design, effect plots, and multi-objective optimisation plots.</p></div>
 
       <dl></dl></div><div class="section level2">
 
@@ -260,28 +260,28 @@
           <code><a href="ggbetweenstatsWithPriorNormalityCheck.html">ggbetweenstatsWithPriorNormalityCheck()</a></code> <code><a href="ggbetweenstatsWithPriorNormalityCheck.html">plot_between_stats()</a></code>
 
         </dt>
-        <dd>Check the data's distribution. If non-normal, take the non-parametric variant of <em>ggbetweenstats</em>. x and y have to be in parentheses, e.g., "ConditionID".</dd>
+        <dd>Compare independent groups with <em>ggbetweenstats</em></dd>
 
         <dt>
 
           <code><a href="ggbetweenstatsWithPriorNormalityCheckAsterisk.html">ggbetweenstatsWithPriorNormalityCheckAsterisk()</a></code> <code><a href="ggbetweenstatsWithPriorNormalityCheckAsterisk.html">plot_between_stats_asterisk()</a></code>
 
         </dt>
-        <dd>Check the data's distribution. If non-normal, take the non-parametric variant of <em>ggbetweenstats</em>. x and y have to be in parentheses, e.g., "ConditionID".</dd>
+        <dd>Compare independent groups with <em>ggbetweenstats</em> and asterisks</dd>
 
         <dt>
 
           <code><a href="ggwithinstatsWithPriorNormalityCheck.html">ggwithinstatsWithPriorNormalityCheck()</a></code> <code><a href="ggwithinstatsWithPriorNormalityCheck.html">plot_within_stats()</a></code>
 
         </dt>
-        <dd>Check the data's distribution. If non-normal, take the non-parametric variant of <em>ggwithinstats</em>. x and y have to be in parentheses, e.g., "ConditionID".</dd>
+        <dd>Compare within-subjects conditions with <em>ggwithinstats</em></dd>
 
         <dt>
 
           <code><a href="ggwithinstatsWithPriorNormalityCheckAsterisk.html">ggwithinstatsWithPriorNormalityCheckAsterisk()</a></code> <code><a href="ggwithinstatsWithPriorNormalityCheckAsterisk.html">plot_within_stats_asterisk()</a></code>
 
         </dt>
-        <dd>Check the data's distribution. If non-normal, take the non-parametric variant of <em>ggwithinstats</em>. x and y have to be in parentheses, e.g., "ConditionID". Add Asterisks instead of p-values.</dd>
+        <dd>Compare within-subjects conditions with <em>ggwithinstats</em> and asterisks</dd>
 
         <dt>
 
@@ -369,7 +369,7 @@
           <code><a href="reportArtCon.html">reportArtCon()</a></code> <code><a href="reportArtCon.html">report_art_con()</a></code>
 
         </dt>
-        <dd>Report significant ART contrasts (art.con) as LaTeX text</dd>
+        <dd>Report ART contrasts (art.con) as LaTeX text</dd>
 
         <dt>
 
@@ -418,7 +418,7 @@
           <code><a href="reportggstatsplotPostHoc.html">reportggstatsplotPostHoc()</a></code> <code><a href="reportggstatsplotPostHoc.html">report_ggstatsplot_posthoc()</a></code>
 
         </dt>
-        <dd>Report significant post-hoc pairwise comparisons</dd>
+        <dd>Report post-hoc pairwise comparisons of a ggstatsplot object</dd>
 
         <dt>
 

@@ -38,19 +38,19 @@ list_questionnaires()
 #> 10                 tia                         Trust in Automation (TiA)
 #> 11                 ueq    User Experience Questionnaire (UEQ), full form
 #> 12               ueq_s User Experience Questionnaire, short form (UEQ-S)
-#>    n_items n_subscales scale     higher_is
-#> 1        9           2  -2-2        better
-#> 2       28           4   1-7        better
-#> 3       28           4   1-7        better
-#> 4        1           1  0-20         worse
-#> 5       14           4   0-6 more presence
-#> 6        1           1  0-10         worse
-#> 7        6           6 0-100         worse
-#> 8       16           3   0-3         worse
-#> 9       10           2   1-5        better
-#> 10      19           6   1-5        better
-#> 11      26           6   1-7        better
-#> 12       8           2   1-7        better
+#>    n_items n_subscales   scale     higher_is
+#> 1        9           2 -2 to 2        better
+#> 2       28           4     1-7        better
+#> 3       28           4     1-7        better
+#> 4        1           1    0-20         worse
+#> 5       14           4     0-6 more presence
+#> 6        1           1    0-10         worse
+#> 7        6           6   0-100         worse
+#> 8       16           3     0-3         worse
+#> 9       10           2     1-5        better
+#> 10      19           6     1-5        better
+#> 11      26           6     1-7        better
+#> 12       8           2     1-7        better
 #>                                                                                                                                                      reference
 #> 1                                                                                                   Van der Laan, Heino & De Waard (1997), Transp. Res. C 5(1)
 #> 2                                                                                                Hassenzahl, Burmester & Koller (2003), Mensch & Computer 2003

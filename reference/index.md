@@ -50,8 +50,8 @@ it.
 
 ## Choosing a test
 
-Inspect the data and get the matching model, with a fit call and a
-methods sentence you can edit.
+Get the model that matches the measurement scale and the design, with a
+fit call and a methods sentence you can edit.
 
 - [`recommend_test()`](https://m-colley.github.io/colleyRstats/reference/recommend_test.md)
   [`recommend_analysis()`](https://m-colley.github.io/colleyRstats/reference/recommend_test.md)
@@ -78,9 +78,9 @@ methods sentence you can edit.
 
 ## Plots
 
-Figures that reuse fitted model tests, `ggstatsplot` wrappers that pick
-the parametric or non-parametric test for you, effect plots, and
-multi-objective optimisation plots.
+Figures that reuse fitted model tests, `ggstatsplot` wrappers that show
+the test that matches the design, effect plots, and multi-objective
+optimisation plots.
 
 - [`plot_fit()`](https://m-colley.github.io/colleyRstats/reference/plot_fit.md)
   : Plot observations with the tests from a fitted analysis
@@ -89,33 +89,25 @@ multi-objective optimisation plots.
   [`plot_between_stats()`](https://m-colley.github.io/colleyRstats/reference/ggbetweenstatsWithPriorNormalityCheck.md)
   :
 
-  Check the data's distribution. If non-normal, take the non-parametric
-  variant of *ggbetweenstats*. x and y have to be in parentheses, e.g.,
-  "ConditionID".
+  Compare independent groups with *ggbetweenstats*
 
 - [`ggbetweenstatsWithPriorNormalityCheckAsterisk()`](https://m-colley.github.io/colleyRstats/reference/ggbetweenstatsWithPriorNormalityCheckAsterisk.md)
   [`plot_between_stats_asterisk()`](https://m-colley.github.io/colleyRstats/reference/ggbetweenstatsWithPriorNormalityCheckAsterisk.md)
   :
 
-  Check the data's distribution. If non-normal, take the non-parametric
-  variant of *ggbetweenstats*. x and y have to be in parentheses, e.g.,
-  "ConditionID".
+  Compare independent groups with *ggbetweenstats* and asterisks
 
 - [`ggwithinstatsWithPriorNormalityCheck()`](https://m-colley.github.io/colleyRstats/reference/ggwithinstatsWithPriorNormalityCheck.md)
   [`plot_within_stats()`](https://m-colley.github.io/colleyRstats/reference/ggwithinstatsWithPriorNormalityCheck.md)
   :
 
-  Check the data's distribution. If non-normal, take the non-parametric
-  variant of *ggwithinstats*. x and y have to be in parentheses, e.g.,
-  "ConditionID".
+  Compare within-subjects conditions with *ggwithinstats*
 
 - [`ggwithinstatsWithPriorNormalityCheckAsterisk()`](https://m-colley.github.io/colleyRstats/reference/ggwithinstatsWithPriorNormalityCheckAsterisk.md)
   [`plot_within_stats_asterisk()`](https://m-colley.github.io/colleyRstats/reference/ggwithinstatsWithPriorNormalityCheckAsterisk.md)
   :
 
-  Check the data's distribution. If non-normal, take the non-parametric
-  variant of *ggwithinstats*. x and y have to be in parentheses, e.g.,
-  "ConditionID". Add Asterisks instead of p-values.
+  Compare within-subjects conditions with *ggwithinstats* and asterisks
 
 - [`generateEffectPlot()`](https://m-colley.github.io/colleyRstats/reference/generateEffectPlot.md)
   [`plot_effect()`](https://m-colley.github.io/colleyRstats/reference/generateEffectPlot.md)
@@ -176,7 +168,7 @@ APA-compliant, LaTeX-ready sentences and tables for each model family.
 
 - [`reportArtCon()`](https://m-colley.github.io/colleyRstats/reference/reportArtCon.md)
   [`report_art_con()`](https://m-colley.github.io/colleyRstats/reference/reportArtCon.md)
-  : Report significant ART contrasts (art.con) as LaTeX text
+  : Report ART contrasts (art.con) as LaTeX text
 
 - [`reportArtConTable()`](https://m-colley.github.io/colleyRstats/reference/reportArtConTable.md)
   [`report_art_con_table()`](https://m-colley.github.io/colleyRstats/reference/reportArtConTable.md)
@@ -208,7 +200,7 @@ APA-compliant, LaTeX-ready sentences and tables for each model family.
 
 - [`reportggstatsplotPostHoc()`](https://m-colley.github.io/colleyRstats/reference/reportggstatsplotPostHoc.md)
   [`report_ggstatsplot_posthoc()`](https://m-colley.github.io/colleyRstats/reference/reportggstatsplotPostHoc.md)
-  : Report significant post-hoc pairwise comparisons
+  : Report post-hoc pairwise comparisons of a ggstatsplot object
 
 - [`reportMeanAndSD()`](https://m-colley.github.io/colleyRstats/reference/reportMeanAndSD.md)
   [`report_mean_sd()`](https://m-colley.github.io/colleyRstats/reference/reportMeanAndSD.md)

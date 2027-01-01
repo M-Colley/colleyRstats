@@ -19,7 +19,7 @@ not as \(p_{adj}\)."></head><body>
 
     <a class="navbar-brand me-2" href="../index.html">colleyRstats</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.3.2</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.4.0</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -157,8 +157,10 @@ against the test.</p>
 <code>\mdn</code>, <code>\iqr</code>, <code>\m</code>, <code>\sd</code> and
 <code>\newcommand{\rankbiserial}[1]{$r_{rb} = #1$}</code>.</p>
 <p>The rank-biserial correlation is printed with its two-sided 95% confidence
-interval. Dunn's test assumes independent groups; pass <code>subject</code> to have the
-function stop when a subject occurs in more than one level of <code>iv</code>.</p>
+interval. A correlation of 1 or -1 has no interval, because Fisher's
+transformation has no value there. Dunn's test assumes independent groups;
+pass <code>subject</code> to have the function stop when a subject occurs in more than
+one level of <code>iv</code>.</p>
     </div>
     <div class="section level2">
     <h2 id="naming">Naming<a class="anchor" aria-label="anchor" href="#naming"></a></h2>

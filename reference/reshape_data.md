@@ -31,7 +31,8 @@ reshape_data(
 - sheetName:
 
   String, the name of the sheet to read from the Excel file. Default is
-  "Results".
+  "Results". When the file has no such sheet, the first one is read and
+  a message says so.
 
 - marker:
 
@@ -45,12 +46,13 @@ reshape_data(
 
 - output_filepath:
 
-  String, the file path for the output Excel file.
+  String, the file path for the output Excel file. An existing file is
+  kept: the data are then written to `<name>_1.xlsx` (or the next free
+  number) and a message names the file.
 
 ## Value
 
-None, writes the reshaped data to an Excel file specified by
-output_filepath.
+Invisibly, the path of the Excel file that was written.
 
 ## Details
 
@@ -89,6 +91,7 @@ if (requireNamespace("writexl", quietly = TRUE) &&
   out <- readxl::read_excel(tmp_out)
   print(out)
 }
+#> No sheet 'Results' in the file; reading the first sheet, 'Sheet1'.
 #> # A tibble: 4 × 2
 #>      ID rating
 #>   <dbl>  <dbl>

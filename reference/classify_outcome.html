@@ -13,7 +13,7 @@ Poisson, cumulative-link) before any distributional assumption is checked."></he
 
     <a class="navbar-brand me-2" href="../index.html">colleyRstats</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.3.2</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.4.0</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -56,7 +56,7 @@ Poisson, cumulative-link) before any distributional assumption is checked.</p>
 
     <div class="section level2">
     <h2 id="ref-usage">Usage<a class="anchor" aria-label="anchor" href="#ref-usage"></a></h2>
-    <div class="sourceCode"><pre class="sourceCode r"><code><span><span class="fu">classify_outcome</span><span class="op">(</span><span class="va">y</span>, ordinal_max_levels <span class="op">=</span> <span class="fl">7L</span><span class="op">)</span></span></code></pre></div>
+    <div class="sourceCode"><pre class="sourceCode r"><code><span><span class="fu">classify_outcome</span><span class="op">(</span><span class="va">y</span>, ordinal_max_levels <span class="op">=</span> <span class="fl">11L</span><span class="op">)</span></span></code></pre></div>
     </div>
 
     <div class="section level2">
@@ -69,7 +69,7 @@ Poisson, cumulative-link) before any distributional assumption is checked.</p>
 
 <dt id="arg-ordinal-max-levels">ordinal_max_levels<a class="anchor" aria-label="anchor" href="#arg-ordinal-max-levels"></a></dt>
 <dd><p>Integer. Integer-valued numerics with at most this
-many distinct values are treated as ordinal (Likert-like). Default 7.</p></dd>
+many distinct values are treated as ordinal (Likert-like). Default 11 (covers 0-10 and 1-11 scales).</p></dd>
 
 </dl></div>
     <div class="section level2">
@@ -95,13 +95,18 @@ distinct values (a Likert-type item) \(\rightarrow\) <code>"ordinal"</code>;</p>
 <li><p>non-negative whole numbers that are all multiples of 5 within
 \([0, 100]\) (the shape of a raw NASA-TLX subscale or a 0–100 slider
 in steps of 5) \(\rightarrow\) <code>"continuous"</code>, with a message;</p></li>
-<li><p>any other non-negative whole numbers \(\rightarrow\)
-<code>"count"</code>. This is always announced with a message that says how to
-override it, and the message becomes a <em>warning</em> when the values
-lie in a closed range without zeros (\([1, 100]\)) – the typical
-shape of a summed questionnaire score or a 1–10 rating, which a Poisson
-model would misdescribe;</p></li>
-<li><p>any other numeric \(\rightarrow\) <code>"continuous"</code>.</p></li>
+<li><p>whole numbers within \([0, 100]\) with zeros and more than 20
+distinct values (the shape of a 0–100 slider or visual analogue scale)
+\(\rightarrow\) <code>"continuous"</code>, with a message;</p></li>
+<li><p>other non-negative whole numbers containing zeros (more than
+<code>ordinal_max_levels</code> distinct values) \(\rightarrow\)
+<code>"count"</code>, announced with a message that says how to override it;</p></li>
+<li><p>other whole numbers without zeros (a summed questionnaire score)
+\(\rightarrow\) <code>"continuous"</code>, with a message. Integer values
+alone never imply a count; pass <code>outcome_type = "count"</code> for
+counts without zeros;</p></li>
+<li><p>any other numeric, a time difference or a date \(\rightarrow\)
+<code>"continuous"</code>.</p></li>
 </ul><p>The heuristics can never be perfect (a 1–7 Likert item and a small count are
 genuinely ambiguous); pass an explicit <code>outcome_type</code> to
 <code><a href="recommend_test.html">recommend_test()</a></code> or <code><a href="fit_recommended.html">fit_recommended()</a></code> when you want to override them.</p>
@@ -116,8 +121,7 @@ genuinely ambiguous); pass an explicit <code>outcome_type</code> to
 <span class="r-in"><span><span class="fu">classify_outcome</span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/sample.html" class="external-link">sample</a></span><span class="op">(</span><span class="fl">0</span><span class="op">:</span><span class="fl">1</span>, <span class="fl">50</span>, <span class="cn">TRUE</span><span class="op">)</span><span class="op">)</span> <span class="co"># "binary"</span></span></span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> [1] "binary"</span>
 <span class="r-in"><span><span class="fu">classify_outcome</span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/stats/Poisson.html" class="external-link">rpois</a></span><span class="op">(</span><span class="fl">50</span>, <span class="fl">3</span><span class="op">)</span><span class="op">)</span> <span class="co"># "count", with a message</span></span></span>
-<span class="r-msg co"><span class="r-pr">#&gt;</span> The outcome holds non-negative whole numbers (9 distinct values, 0-8), so it is classified as a count and modelled with a Poisson (or, if over-dispersed, negative-binomial) model. If it is a rating, a summed questionnaire score or another bounded scale rather than a count of events, pass outcome_type = "continuous" (or "ordinal").</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> [1] "count"</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> [1] "ordinal"</span>
 </code></pre></div>
     </div>
   </main><aside class="col-md-3"><nav id="toc" aria-label="Table of contents"><h2>On this page</h2>

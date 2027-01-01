@@ -121,4 +121,5 @@ for (seed in seeds) {
   if (!isTRUE(same)) cat("Seed", seed, "\n ", call, "\n ", same, "\n")
   results <- c(results, paste(fit$model_function, if (isTRUE(same)) "same result" else "ANOTHER RESULT"))
 }
-print(as.data.frame(table(results), responseName = "designs"), row.names = FALSE)
+designs <- sort(table(results), decreasing = TRUE)
+cat(sprintf("%4d  %s\n", designs, names(designs)), sep = "")

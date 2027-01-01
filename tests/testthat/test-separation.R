@@ -272,6 +272,8 @@ test_that("the conditions that are infinite under a null hypothesis are found", 
   expect_identical(.can_cancel(diag(2), cbind(c(1, 0), c(0, 1), c(-1, -1), c(1, 1))), rep(TRUE, 4))
   expect_identical(.can_cancel(diag(2), cbind(c(1, 0), c(0, 1), c(-1, 0))), c(TRUE, FALSE, TRUE))
   expect_identical(.can_cancel(diag(1), matrix(0, 1, 0)), logical(0))
+  # 39 conditions: all but the first one have a partner with the opposite sign.
+  expect_identical(.can_cancel(diag(20), cbind(diag(20), -diag(20)[, -1L])), c(FALSE, rep(TRUE, 38)))
   # Rounding errors are no coefficients.
   expect_identical(.can_cancel(t(c(0, 1)), cbind(c(5, 1e-15), c(3, 2e-15))), c(TRUE, TRUE))
 })

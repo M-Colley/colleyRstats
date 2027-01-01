@@ -1721,9 +1721,7 @@
         data, cluster, predictors, outcome,
         context = if (isTRUE(verbose)) paste0("nparLD analysis of '", outcome, "': ") else NULL
       )$data
-      data[c(predictors, cluster)] <- lapply(data[c(predictors, cluster)], function(v) {
-        if (is.factor(v)) droplevels(v) else v
-      })
+      data <- .drop_unused_levels(data, c(predictors, cluster))
       f <- .fit_formula(outcome, predictors)
       # nparLD before 2.3.0 prints a description of the design to stdout and
       # offers no argument to turn it off, so it is captured rather than passed.
@@ -3130,10 +3128,8 @@ fit_recommended <- function(data, outcome, predictors = NULL, cluster = NULL,
       )
     }
     data <- data[complete, , drop = FALSE]
-    data[c(predictors, cluster)] <- lapply(data[c(predictors, cluster)], function(v) {
-      if (is.factor(v)) droplevels(v) else v
-    })
   }
+  data <- .drop_unused_levels(data, c(predictors, cluster))
 
   # nparLD needs complete participants rather than merely complete rows. Apply
   # this exclusion before the final recommendation, so its assumptions and
@@ -3144,10 +3140,7 @@ fit_recommended <- function(data, outcome, predictors = NULL, cluster = NULL,
       context = if (isTRUE(verbose)) paste0("nparLD analysis of '", outcome, "': ") else NULL
     )$data
     if (nrow(completed) != nrow(data)) {
-      data <- completed
-      data[c(predictors, cluster)] <- lapply(data[c(predictors, cluster)], function(v) {
-        if (is.factor(v)) droplevels(v) else v
-      })
+      data <- .drop_unused_levels(completed, c(predictors, cluster))
       rec <- recommend(type = rec$outcome_type)
     }
   }

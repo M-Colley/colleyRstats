@@ -2184,6 +2184,33 @@ test_that("the coding of a factor does not change the SD of the random effects",
   expect_warning(suppressMessages(reportGLMM(sum_coding, dv = "hit")), "have SD = 17 on the scale of the linear predictor", fixed = TRUE)
 })
 
+test_that("levels that subset() leaves without data do not change the result", {
+  skip_if_not_installed("coin")
+  skip_if_not_installed("lme4")
+  set.seed(4)
+  k <- expand.grid(trial = 1:4, cond = factor(c("a", "b", "c", "d")), id = factor(1:18))
+  k$n <- stats::rpois(nrow(k), exp(1 + stats::rnorm(18, 0, 0.5)[k$id] + stats::rnorm(72, 0, 0.7)[interaction(k$id, k$cond)]))
+  k$pick <- sample(c("left", "middle", "right"), nrow(k), TRUE)
+  # 16 participants are enough for 3 random coefficients, but not for 4.
+  part <- subset(k, cond != "d" & as.integer(id) < 17)
+  results <- function(data, ...) {
+    f <- suppressMessages(fit_recommended(data, predictors = "cond", cluster = "id", contrasts = FALSE, verbose = FALSE, ...))
+    f[c("random", "anova", "methods")]
+  }
+  count <- results(part, outcome = "n", outcome_type = "count")
+  expect_identical(count$random, "(1 + cond | id)")
+  expect_equal(count, results(droplevels(part), outcome = "n", outcome_type = "count"))
+  part$n[5] <- NA
+  expect_identical(
+    recommend_test(part, "n", "cond", cluster = "id", outcome_type = "count")$random$term, "(1 + cond | id)"
+  )
+  # table() counted the participants without data: "7 of 20 levels of `id`".
+  part <- subset(k, trial == 1 & as.integer(id) < 9)
+  choice <- expect_no_warning(results(part, outcome = "pick"))
+  expect_equal(choice, results(droplevels(part), outcome = "pick"))
+})
+
+
 test_that("correlated slopes of a count need five clusters per random coefficient", {
   skip_on_cran() # slow
   skip_if_not_installed("lme4")

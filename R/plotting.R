@@ -89,6 +89,16 @@
 .is_time <- function(x) inherits(x, c("difftime", "Date", "POSIXct"))
 
 
+# Internal: `data` without the unused levels of the factors `vars`, which subset() leaves.
+# stats::model.matrix() and table() count them.
+.drop_unused_levels <- function(data, vars) {
+  for (v in vars) {
+    if (is.factor(data[[v]])) data[[v]] <- droplevels(data[[v]])
+  }
+  data
+}
+
+
 # Internal: `data` with a numeric outcome. ggplot2 draws text, factors and logical values
 # at the positions 1, 2, 3, ... whatever they say, so "5" could be drawn at 2 with an
 # axis that says 5.

@@ -1108,6 +1108,7 @@ recommend_test <- function(data, outcome, predictors = NULL, cluster = NULL,
   if (nrow(d) == 0L) {
     stop("No row has `", outcome, "`, the predictors and the cluster all non-missing.", call. = FALSE)
   }
+  d <- .drop_unused_levels(d, c(predictors, cluster))
   for (v in c(outcome, predictors)) {
     what <- paste0("The ", if (v == outcome) "outcome" else "predictor", " `", v, "` has ")
     if (is.numeric(d[[v]]) && any(is.infinite(d[[v]]))) {

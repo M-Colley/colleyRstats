@@ -2228,6 +2228,7 @@ test_that("a singular generalized mixed model is reduced to uncorrelated compone
 
 
 test_that("a cluster without a variance of its own gets no random intercept", {
+  skip_on_cran() # slow
   # lme4 2.1-0 computes no Hessian when a variance is zero. The test of `a` had p = .053 or
   # .046, depending on the order of the levels; it is .053 with 'glmmTMB'.
   skip_if_not_installed("lme4")

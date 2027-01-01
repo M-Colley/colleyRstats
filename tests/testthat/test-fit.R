@@ -2090,7 +2090,7 @@ test_that("binary mixed models are fitted at the maximum of the likelihood", {
   expect_equal(f$anova$p[2], 0.629, tolerance = 1e-3)
   expect_match(
     f$recommendation$fit_call,
-    'control = lme4::glmerControl(optimizer = "bobyqa", tolPwrss = 1e-10, optCtrl = list(maxfun = 2e+05))',
+    'control = lme4::glmerControl(optimizer = "bobyqa", tolPwrss = 1e-10)',
     fixed = TRUE
   )
 
@@ -2265,7 +2265,73 @@ test_that("correlated slopes with an extreme SD are replaced by uncorrelated com
   expect_match(fit$methods, "or correlated slopes with one above 5): full model, `(1 + ui | id)` was singular;", fixed = TRUE)
 
   m <- suppressMessages(lme4::glmer(hit ~ ui + (1 + ui | id), d, stats::binomial))
-  expect_warning(suppressMessages(reportGLMM(m, dv = "hit")), "correlated random slopes, the p-values can be far too small", fixed = TRUE)
+  expect_warning(suppressMessages(reportGLMM(m, dv = "hit")), "SD of the random effects of this model is 18", fixed = TRUE)
+})
+
+test_that("one value per participant and condition is compared when a model has an extreme SD", {
+  skip_on_cran() # slow
+  skip_if_not_installed("lme4")
+  skip_if_not_installed("afex")
+  # 12, 11 and 8 successes in 24 trials. The mixed model has p = .0003.
+  hits <- as.integer(strsplit("000202222202202220020000020010220000", "")[[1]])
+  d <- expand.grid(trial = 1:2, ui = c("a", "b", "c"), id = factor(1:12))
+  d$hit <- factor(ifelse(d$trial <= rep(hits, each = 2), "yes", "no"))
+  shares <- data.frame(ui = gl(3, 1, 36, c("a", "b", "c")), id = gl(12, 3), hit = hits / 2)
+  expected <- suppressMessages(fit_recommended(shares, "hit", "ui", "id", outcome_type = "continuous", verbose = FALSE))
+
+  tex <- withr::local_tempfile(fileext = ".tex")
+  expect_warning(fit <- fit_recommended(d, "hit", "ui", "id", verbose = FALSE, sink_to = tex), "GLMM), binomial (`lme4::glmer`) is not reliable", fixed = TRUE)
+  expect_identical(fit$engine, "afex_rm")
+  expect_equal(fit$anova, expected$anova)
+  expect_equal(fit$contrasts, expected$contrasts)
+  expect_identical(fit$recommendation$outcome_type, "continuous")
+  text <- "The analysis uses the share of `hit` = yes for each combination of `id` and `ui` instead."
+  expect_match(fit$warnings, text, fixed = TRUE, all = FALSE)
+  expect_match(fit$methods, paste("The SD of its random effects is 3[0-9] on the scale of the linear predictor, .*", text), perl = TRUE)
+  expect_identical(readLines(tex)[[1]], fit$methods_tex)
+
+  # The printed call gives the result with the raw data, also with missing values.
+  d[["user id"]] <- d$id
+  d$hit[5] <- NA
+  expect_message(fit <- suppressWarnings(fit_recommended(d, "hit", "ui", "user id")), "summarise(hit = mean(hit == \"yes\")", fixed = TRUE)
+  again <- suppressMessages(eval(str2lang(fit$recommendation$fit_call), list(your_data = d)))
+  expect_equal(again$anova_table[["Pr(>F)"]], fit$anova$p)
+
+  # A model of the user has a warning, and the old reduction keeps its model.
+  m <- suppressMessages(lme4::glmer(hit ~ ui + (1 | id) + (1 | id:ui), d, stats::binomial))
+  expect_warning(suppressMessages(reportGLMM(m, dv = "hit")), "Compare one value per participant and condition instead", fixed = TRUE)
+  expect_warning(fit <- fit_recommended(d, "hit", "ui", "id", verbose = FALSE, re_reduction = "legacy"), "p-values can be far too small", fixed = TRUE)
+  expect_identical(fit$engine, "glmer")
+  expect_match(fit$methods, "is not reliable for these data", fixed = TRUE)
+})
+
+test_that("a random term that cannot be estimated is not simply left out", {
+  skip_on_cran() # slow
+  skip_if_not_installed("ordinal")
+  skip_if_not_installed("afex")
+  # clmm() stops with the random intercept for participant and condition. Without it, p = .0008.
+  ratings <- "122111111223333111122111111112111111445111111444122445555555112111111555455445222555555233222335111445222555"
+  d <- expand.grid(trial = 1:3, ui = c("a", "b", "c"), id = factor(1:12))
+  d$y <- as.integer(strsplit(ratings, "")[[1]])
+  means <- stats::aggregate(y ~ ui + id, d, mean)
+  p <- fit_recommended(means, "y", "ui", "id", outcome_type = "continuous", contrasts = FALSE, verbose = FALSE)$anova$p
+  text <- "It could not be estimated with the random effects `(1 | id) + (1 | id:ui)`, and its tests are not valid without them."
+  for (y in list(d$y, ordered(d$y), factor(letters[d$y], ordered = TRUE))) {
+    d$rating <- y
+    expect_warning(fit <- fit_recommended(d, "rating", "ui", "id", outcome_type = "ordinal", contrasts = FALSE, verbose = FALSE), text, fixed = TRUE)
+    expect_equal(fit$anova$p, p)
+  }
+  expect_match(fit$methods, "the mean of `rating` (the categories as numbers from 1) for each combination", fixed = TRUE)
+})
+
+test_that("a model with an extreme SD stays when the values per condition have no test", {
+  skip_if_not_installed("lme4")
+  # Every participant has the same difference, so the shares have no error variance.
+  d <- data.frame(id = factor(rep(1:12, 2)), g = rep(c("a", "b"), each = 12), y = rep(0:1, each = 12))
+  local_mocked_bindings(.extreme_sd = function(...) 45)
+  expect_warning(fit <- suppressMessages(fit_recommended(d, "y", "g", cluster = "id")), "is not possible: .*no error variance")
+  expect_identical(fit$engine, "glmer")
+  expect_match(fit$methods, "The SD of its random effects is 45 on the scale", fixed = TRUE)
 })
 
 test_that("the coding of a factor does not change the SD of the random effects", {
@@ -2281,7 +2347,7 @@ test_that("the coding of a factor does not change the SD of the random effects",
   expect_equal(.re_sds(sum_coding)[["sum"]], 17, tolerance = 0.01)
   expect_equal(.re_sds(fit("(1 + ui | id)"))[["sum"]], 17, tolerance = 0.01)
   expect_equal(.re_sds(fit("(0 + ui | id)"))[["sum"]], 17, tolerance = 0.01)
-  expect_warning(suppressMessages(reportGLMM(sum_coding, dv = "hit")), "have SD = 17 on the scale of the linear predictor", fixed = TRUE)
+  expect_warning(suppressMessages(reportGLMM(sum_coding, dv = "hit")), "is 17 on the scale of the linear predictor", fixed = TRUE)
 })
 
 test_that("levels that subset() leaves without data do not change the result", {

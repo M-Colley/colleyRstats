@@ -2777,8 +2777,6 @@ print.colley_recommendation <- function(x, ...) {
   )
   separation <- .separation(model, info)
   if (!is.null(separation) && nrow(eff) > 0L) eff <- .lrt_coefficients(eff, model, exponentiate, conf_level)
-  extreme <- .extreme_sd_text(model, info)
-  if (!is.null(extreme)) warning(extreme, call. = FALSE)
 
   dropped <- .dropped_coefs(model)
   if (length(dropped)) {
@@ -2996,6 +2994,7 @@ reportGLMM <- function(model, dv = "Testdependentvariable", exponentiate = "auto
   info <- .mixed_model_info(model)
   exp <- if (identical(exponentiate, "auto")) info$exponentiate else isTRUE(exponentiate)
   .check_glmer(model)
+  .warn_extreme_sd(model)
 
   .report_mixed(
     model = model, dv = dv, info = info, exponentiate = exp,
@@ -3085,6 +3084,7 @@ reportCLMM <- function(model, dv = "Testdependentvariable", exponentiate = "auto
   if (inherits(model, "clmm")) {
     model <- .without_flat_directions(model)
     if (is.null(.separation(model, info))) .check_clmm(model)
+    .warn_extreme_sd(model)
   }
 
   .report_mixed(

@@ -209,7 +209,11 @@
 # reached the highest likelihood there and in 87 data sets with one random intercept, in
 # less than half the time. The tolerance is smaller than the default because of the standard
 # errors, see .check_glmer().
-.glmer_control <- quote(lme4::glmerControl(optimizer = "bobyqa", tolPwrss = 1e-10, optCtrl = list(maxfun = 2e5)))
+#
+# bobyqa stops after 10,000 evaluations. When participants differ extremely, the likelihood of
+# correlated slopes can increase with every step. Without this limit, one fit took 142 s
+# (121,391 evaluations). 322 fits with usual data and no variance of zero needed at most 1740.
+.glmer_control <- quote(lme4::glmerControl(optimizer = "bobyqa", tolPwrss = 1e-10))
 
 
 # Internal: the arguments of `fun` that are not the defaults. A clmm() or glmer() with one
@@ -270,10 +274,11 @@
 # standard errors that are far too small. Significant tests in simulated yes/no data
 # without an effect (461 data sets with 2 or 3 trials and an effect that differs much
 # between participants), by the standard deviation of the sum:
-#                           up to 5   5 to 8   8 to 10   above 10
-#   correlated slopes          5%       22%       30%        35%
-#   uncorrelated components    5%        6%        3%         7%
-# Correlated slopes with a standard deviation above 5 therefore count as singular.
+#                           up to 5   5 to 8   8 to 10
+#   correlated slopes          5%       22%       30%
+#   uncorrelated components    5%        6%        3%
+# Correlated slopes with a standard deviation above 5 therefore count as singular. For
+# uncorrelated components with a larger one, see .extreme_sd().
 .re_singular_tol <- 0.01
 .re_extreme_sd <- 5
 .re_sds <- function(m) {
@@ -464,7 +469,7 @@
   ),
   glmer = list(
     `bobyqa with larger steps` = quote(
-      lme4::glmerControl(optimizer = "bobyqa", tolPwrss = 1e-10, optCtrl = list(maxfun = 2e5, rhobeg = 0.2))
+      lme4::glmerControl(optimizer = "bobyqa", tolPwrss = 1e-10, optCtrl = list(rhobeg = 0.2))
     ),
     nlminbwrap = quote(lme4::glmerControl(optimizer = "nlminbwrap", tolPwrss = 1e-10))
   )
@@ -478,6 +483,12 @@
 # with a positive variance stays: without it, the test of its fixed effect has too
 # small an error term. Returns what .fit_mixed() returns plus `steps` (one row per
 # structure), the terms kept (`slopes`) and the call string of the final model.
+#
+# `lost` names structures that could not be estimated or did not converge, although no
+# component was zero. This happens when participants differ extremely, and never in 703
+# simulated data sets with usual differences. A component is then removed without evidence,
+# so the tests of the final model are not valid: with ordinal outcomes, 52% of 54 such tests
+# were significant without an effect.
 #
 # The random intercept of the cluster is the last one to be removed, when its variance
 # is zero and another component stays. That does not change the model, but it does change
@@ -536,8 +547,9 @@
     res <- fit_with(fml, args)
     correlated <- identical(step, "full model") && length(kept) > 0L
     # The likelihood is flat where a variance is almost zero, so each optimizer stops
-    # at another value there. A singular fit with the same likelihood decides.
-    if (!isTRUE(res$converged) || res$smallest < 5 * .re_singular_tol) {
+    # at another value there. A singular fit with the same likelihood decides. Correlated
+    # slopes with an extreme SD are replaced in any case.
+    if (!(correlated && isTRUE(res$extreme)) && (!isTRUE(res$converged) || res$smallest < 5 * .re_singular_tol)) {
       for (optimizer in names(controls)) {
         args$control <- controls[[optimizer]]
         new <- fit_with(fml, args)
@@ -571,6 +583,7 @@
   }
   keep <- re$components
   final <- NULL
+  lost <- NULL
   if (!uncorrelated) {
     fit <- try_fit("full model", re$full, names(keep))
     if (is.null(fit$error) && fit$converged && !fit$singular) final <- fit
@@ -583,6 +596,7 @@
     if (is.null(fit$error) && fit$converged && !any(sds < .re_singular_tol)) final <- fit
     if (!is.null(final) || length(keep) == 0L) break
     drop <- if (is.null(sds)) length(keep) else max(which(sds == min(sds)))
+    if (is.null(sds) || sds[[drop]] >= .re_singular_tol) lost <- c(lost, fit$random)
     step <- if (is.null(sds)) paste("removed", names(keep)[[drop]]) else removed(names(keep)[[drop]], fit, sds[[drop]])
     keep <- keep[-drop]
   }
@@ -616,7 +630,70 @@
     "singular (a variance component at or near zero, or a correlation at or near +/-1)"
   }
   final$steps <- do.call(rbind, steps)
+  final$lost <- lost
   final
+}
+
+
+# Internal: why the tests of a mixed model for yes/no answers, ratings or counts are not
+# valid, or NULL. fit_recommended() then compares one value per cluster and condition. In
+# simulated yes/no data and ratings of participants who differ extremely (600 data sets for
+# each of five designs, no effect), 3% to 5% of the tests of these values were significant.
+.invalid_tests <- function(fit, outcome) {
+  if (!fit$engine %in% c("glmer", "glmmtmb", "clmm")) {
+    return(NULL)
+  }
+  if (!is.null(fit$lost)) {
+    return(paste0(
+      "It could not be estimated with the random effects `", gsub("`", "", fit$lost[[1L]], fixed = TRUE),
+      "`, and its tests are not valid without them."
+    ))
+  }
+  sd <- .extreme_sd(fit$model)
+  if (!is.null(sd)) {
+    paste0(
+      "The SD of its random effects is ", .fmt_num(sd, 0), " on the scale of the linear predictor, so `", outcome,
+      "` hardly varies within a cluster and condition. The p-values can be far too small then."
+    )
+  }
+}
+
+
+# Internal: the analysis `out` of the values of .cell_means(), which replaces a model whose
+# tests are not valid. `why` is the reason, and `call` the code that computes the values.
+.instead <- function(out, why, call, sink_to, verbose) {
+  out$recommendation$fit_call <- gsub("your_data", call, out$recommendation$fit_call, fixed = TRUE)
+  out$warnings <- c(why, out$warnings)
+  out$methods <- paste(why, out$methods)
+  out$methods_tex <- .methods_tex(out$methods)
+  out$sentences <- c(out$methods_tex, out$text)
+  warning(why, call. = FALSE)
+  if (isTRUE(verbose)) message("Fitted: ", out$recommendation$recommendation, " -- ", out$recommendation$fit_call)
+  if (!is.null(sink_to)) .write_tex(out$sentences, sink_to)
+  out
+}
+
+
+# Internal: one value per cluster and combination of the predictors: the share of the second
+# value of a binary outcome, otherwise the mean. `call` is the code for the raw data.
+.cell_means <- function(raw, rec) {
+  x <- raw[[rec$outcome]]
+  y <- .bt(rec$outcome)
+  by <- .bt(c(rec$cluster, rec$predictors))
+  if (identical(rec$outcome_type, "binary")) {
+    event <- levels(factor(x))[[2L]]
+    value <- paste(y, "==", if (is.numeric(x) || is.logical(x)) event else deparse(event))
+    what <- paste0("the share of `", rec$outcome, "` = ", event)
+  } else {
+    value <- if (is.numeric(x)) y else paste0("as.integer(", if (is.factor(x)) y else paste0("factor(", y, ")"), ")")
+    what <- paste0("the mean of `", rec$outcome, "`", if (!is.numeric(x)) " (the categories as numbers from 1)")
+  }
+  what <- paste0(what, " for each combination of ", .and_list(paste0("`", c(rec$cluster, rec$predictors), "`")))
+  call <- paste0(
+    "dplyr::ungroup(your_data) |> tidyr::drop_na(", paste(c(y, by), collapse = ", "), ") |> ",
+    "dplyr::summarise(", y, " = mean(", value, "), .by = c(", paste(by, collapse = ", "), "))"
+  )
+  list(data = eval(str2lang(call), list(your_data = raw)), call = call, what = what)
 }
 
 
@@ -1436,9 +1513,9 @@
                      converged = NULL, warnings = character(0), messages = character(0),
                      notes = character(0), art_error = NULL, re_steps = NULL,
                      rm_within = NULL, con_model = NULL, level_map = NULL, slopes = NULL,
-                     scaled = NULL) {
+                     scaled = NULL, lost = NULL) {
     list(art_error = art_error, re_steps = re_steps, rm_within = rm_within, con_model = con_model,
-      level_map = level_map, slopes = slopes, scaled = scaled,
+      level_map = level_map, slopes = slopes, scaled = scaled, lost = lost,
       model = model, engine = engine, reporter = reporter, fun = fun,
       call_str = call_str, report_object = report_object, anova = anova,
       random = random, dropped = dropped, singular = singular,
@@ -1459,7 +1536,7 @@
         r$model, engine, reporter, r$fun, r$call_str,
         random = r$random, dropped = r$dropped, singular = r$singular,
         converged = r$converged, warnings = r$warnings, messages = r$messages,
-        re_steps = r$steps, slopes = r$slopes, scaled = scaled
+        re_steps = r$steps, slopes = r$slopes, scaled = scaled, lost = r$lost
       ))
     }
     r <- .fit_mixed(fun, outcome, predictors, cluster, candidates, data,
@@ -2800,12 +2877,22 @@
 #' far too small, in 2 of 1460 simulated models.
 #'
 #' @section Participants who differ extremely:
-#' Participants who give almost the same answer in all conditions lead to random
-#' intercepts with a very large SD. Above 5 on the logit scale, the standard errors of
+#' Some participants give almost the same answer in all trials of a condition. The random
+#' effects of a model for yes/no answers or ratings then have a very large SD, and its
+#' p-values can be far too small. \code{fit_recommended()} compares one value per cluster and
+#' combination of the predictors instead: the share of successes or the mean rating. A
+#' warning and \code{$methods} say so, and \code{recommendation$outcome_type} is
+#' \code{"continuous"}. In simulated data without an effect, 3% to 5% of these tests were
+#' significant. With the mixed model, it was up to 84%.
+#'
+#' This happens when a model with several random terms has an SD above 10 (ratings: above 5)
+#' on the scale of the linear predictor, or a model with one random intercept an SD above 30.
+#' It also happens when a model cannot be estimated with one of its random terms, although
+#' no variance is zero.
+#'
+#' With one random intercept and an SD above 5, the standard errors of
 #' \code{ordinal::clmm()} are not reliable. All tests of such a model are
-#' likelihood-ratio tests, and its estimates have no confidence interval. Above 30, the
-#' p-values of all logistic and ordinal mixed models can be far too small, and a warning
-#' says so.
+#' likelihood-ratio tests, and its estimates have no confidence interval.
 #'
 #' With few trials per condition, a model with correlated random slopes can have a huge SD
 #' and p-values that are far too small. Above 5, uncorrelated components replace the
@@ -3213,6 +3300,26 @@ fit_recommended <- function(data, outcome, predictors = NULL, cluster = NULL,
   .check_fixed_effects(rec, data, interaction)
 
   fit <- .fit_dispatch(rec, data, interaction = interaction, verbose = verbose, re_reduction = re_reduction)
+
+  invalid <- .invalid_tests(fit, outcome)
+  if (!is.null(invalid)) {
+    invalid <- paste0("A ", rec$recommendation, " (`", fit$fun, "`) is not reliable for these data. ", invalid)
+    if (identical(re_reduction, "stepwise")) {
+      if (!is.null(eq_bounds)) .check_equivalence_supported(fit, rec, eq_bounds)
+      means <- .cell_means(raw, rec)
+      out <- tryCatch(fit_recommended(
+        means$data, outcome, predictors, cluster,
+        outcome_type = "continuous", interaction = interaction, contrasts = contrasts,
+        adjust = adjust, verbose = FALSE, factors = names(which(rec$categorical)), alpha = alpha,
+        selection = selection, rm_method = rm_method, art_error = art_error
+      ), error = identity)
+      if (!inherits(out, "error")) {
+        return(.instead(out, paste0(invalid, " The analysis uses ", means$what, " instead."), means$call, sink_to, verbose))
+      }
+      invalid <- paste0(invalid, " An analysis of ", means$what, " is not possible: ", conditionMessage(out))
+    }
+    fit$warnings <- c(fit$warnings, invalid)
+  }
   fit$call_str <- .raw_data_call(fit$call_str, raw, utils::modifyList(rec, list(random = list(term = fit$random))))
   if (isTRUE(verbose)) {
     message("Fitted: ", rec$recommendation, " -- ", fit$call_str)
@@ -3527,7 +3634,7 @@ fit_recommended <- function(data, outcome, predictors = NULL, cluster = NULL,
     notes <- c(notes, "The model did not converge cleanly, so its estimates should be interpreted with caution.")
     warning("The ", rec$recommendation, " did not converge cleanly; see $methods.", call. = FALSE)
   }
-  if (by_likelihood) notes <- c(notes, .extreme_sd_text(fit$model))
+  notes <- c(notes, invalid)
   if (!is.null(con)) {
     notes <- c(notes, .contrasts_methods_text(
       posthoc_engine, adjust, simple, simple_adjust,

@@ -66,6 +66,17 @@ designs <- list(
     d$y <- rbinom(nrow(d), 1, plogis(eta))
     if (min(table(factor(d$y, 0:1))) >= 10) list(d, c("a", "b"), "binary")
   },
+  # Participants who give almost the same answer in all trials of a condition.
+  binary_extreme = function() {
+    d <- crossed(pick(12, 20, 40), a = levels_of(3), trial = seq_len(pick(2:5)))
+    d$y <- rbinom(nrow(d), 1, plogis(extreme(d)))
+    list(d, "a", "binary")
+  },
+  ordinal_extreme = function() {
+    d <- crossed(pick(12, 20, 40), a = levels_of(3), trial = seq_len(pick(2:5)))
+    d$y <- factor(findInterval(extreme(d) + rlogis(nrow(d)), c(-4, -1.5, 1.5, 4)) + 1, ordered = TRUE)
+    list(d, "a", "ordinal")
+  },
   # Independent observations with three to eight successes.
   binary_rare = function() {
     d <- crossed(pick(8, 12, 20), a = levels_of(2), b = levels_of(pick(2, 3)))
@@ -97,6 +108,9 @@ six_levels <- function(sd) {
   d$y <- rpois(nrow(d), exp(1 + 0.6 * (rnorm(24)[d$id] + effects[interaction(d$id, d$a)])))
   list(d, "a", "count")
 }
+extreme <- function(d) {
+  rnorm(nlevels(d$id), 0, pick(1, 3, 6))[d$id] + rnorm(3 * nlevels(d$id), 0, pick(3, 6, 10))[interaction(d$id, d$a)]
+}
 # Participants differ in their preferences and in the effect of `a`.
 nominal <- function(d, predictors) {
   differ <- function(g, sd) rnorm(nlevels(g), 0, sd)[g]
@@ -123,7 +137,7 @@ chosen <- if (length(arguments) > 2) arguments[-(1:2)] else names(designs)
 stopifnot("Unknown design" = chosen %in% names(designs))
 cluster <- parallel::makePSOCKcluster(workers)
 invisible(parallel::clusterCall(cluster, function(paths) .libPaths(paths), .libPaths()))
-parallel::clusterExport(cluster, c("pick", "crossed", "levels_of", "designs", "six_levels", "nominal", "one"))
+parallel::clusterExport(cluster, c("pick", "crossed", "levels_of", "designs", "six_levels", "extreme", "nominal", "one"))
 cat("colleyRstats", format(utils::packageVersion("colleyRstats")), "\n")
 for (design in chosen) {
   results <- do.call(rbind, parallel::parLapplyLB(cluster, seq_len(runs), one, design = design, chunk.size = 1))

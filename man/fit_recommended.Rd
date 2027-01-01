@@ -368,12 +368,22 @@ far too small, in 2 of 1460 simulated models.
 
 \section{Participants who differ extremely}{
 
-Participants who give almost the same answer in all conditions lead to random
-intercepts with a very large SD. Above 5 on the logit scale, the standard errors of
+Some participants give almost the same answer in all trials of a condition. The random
+effects of a model for yes/no answers or ratings then have a very large SD, and its
+p-values can be far too small. \code{fit_recommended()} compares one value per cluster and
+combination of the predictors instead: the share of successes or the mean rating. A
+warning and \code{$methods} say so, and \code{recommendation$outcome_type} is
+\code{"continuous"}. In simulated data without an effect, 3\% to 5\% of these tests were
+significant. With the mixed model, it was up to 84\%.
+
+This happens when a model with several random terms has an SD above 10 (ratings: above 5)
+on the scale of the linear predictor, or a model with one random intercept an SD above 30.
+It also happens when a model cannot be estimated with one of its random terms, although
+no variance is zero.
+
+With one random intercept and an SD above 5, the standard errors of
 \code{ordinal::clmm()} are not reliable. All tests of such a model are
-likelihood-ratio tests, and its estimates have no confidence interval. Above 30, the
-p-values of all logistic and ordinal mixed models can be far too small, and a warning
-says so.
+likelihood-ratio tests, and its estimates have no confidence interval.
 
 With few trials per condition, a model with correlated random slopes can have a huge SD
 and p-values that are far too small. Above 5, uncorrelated components replace the

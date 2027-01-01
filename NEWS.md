@@ -213,6 +213,10 @@ corrections under "Wrong or missing results" apply to every setting.
   `fit_recommended()` fits these models with adaptive quadrature now
   (`nAGQ = 20`, or 50 if participants differ very much), and the methods text says so.
   `reportGLMM()` uses quadrature for the likelihood-ratio tests of such a model.
+- `fit_recommended()` left participants with missing values out of a linear mixed model that
+  could use them. This happened when the residuals were normal only without these
+  participants. 'nparLD' stays the test then, and `$methods` says how many participants it
+  excludes.
 - With `selection = "pretest"`, a few repeated rows led to a recommendation for 'nparLD',
   which needs one value per participant and condition, so `fit_recommended()` stopped. The
   recommendation is a linear mixed model now.

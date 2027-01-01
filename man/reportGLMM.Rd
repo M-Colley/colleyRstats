@@ -33,7 +33,8 @@ report_glmm(
 }
 \arguments{
 \item{model}{A fitted model (\code{lmer}, \code{glmer}, \code{glmmTMB},
-\code{lm}, \code{aov}, \code{glm}, or \code{glm.nb}). Other classes give a warning.}
+\code{lm}, \code{aov} without \code{Error()}, \code{glm}, or \code{glm.nb}). Other
+classes give a warning.}
 
 \item{dv}{Name of the dependent variable, used in the sentence text.}
 
@@ -110,10 +111,25 @@ numerical errors when a predictor has very large values, very small values, or a
 from zero. Examples are times in milliseconds and a year. In 600 simulated data sets without
 an effect (20 participants, the years 2016 to 2025), 74\% of the Wald tests of \code{year} in
 a logistic \code{glmer()} were significant, and 3\% of those of \code{scale(year)}. The
-reports check such models with a second fit. They stop when estimates or standard errors are
-more than 25\% off, and say by how much. They also stop for models with
+reports check such models with a second calculation. They stop when an estimate is wrong by
+a quarter of its standard error, or a standard error by 25\%. A warning says when no check is
+possible, for example for a random slope of a year. The reports also stop for models with
 \code{autoscale = TRUE}, because \pkg{lme4} 2.1-0 does not convert all results into the
 units of the data.
+
+\strong{Unit of the outcome.} \code{glmmTMB()} can stop before the maximum of the likelihood
+when the standard deviation of a continuous outcome is far from 1. In 1000 simulated data
+sets of times in milliseconds without an effect (20 participants with an SD of 150, residual
+SD 250), the estimated SD of the participants was almost zero in 18\% of the linear models, and
+in 58\% with \code{REML = TRUE}. In these models, 30\% of the tests of a condition between
+participants were significant. \code{reportGLMM()} stops for such models. Use seconds, or
+\code{lme4::lmer()}.
+
+\strong{Random slopes.} When the variance of a random slope is almost zero, or a correlation
+almost 1, the standard errors of \code{glmer()} and \code{glmmTMB()} can be wrong, and
+\code{glmer()} can stop at a local maximum of the likelihood. \code{reportGLMM()} stops for
+such a model when its results are wrong. Simplify the random effects then, as
+\code{\link[=fit_recommended]{fit_recommended()}} does.
 
 \strong{Response times.} For a \code{glmer()} with an estimated dispersion, such as a
 Gamma model of response times, \pkg{lme4} 2.1-0 can return standard errors that are far too
@@ -127,9 +143,9 @@ warning and the text say so.
 
 \strong{R squared and ICC.} They are left out with a message when \pkg{insight} 1.8.0 has no
 valid residual variance for the family and link of the model. Examples are an identity or
-inverse link of a Gamma model, the inverse Gaussian family, \code{nbinom1()} and a formula
-for the dispersion. They would depend on the unit of the outcome or differ much from the
-variance of simulated values.
+inverse link of a Gamma model, the inverse Gaussian family, \code{nbinom1()}, a formula
+for the dispersion, and the zeros in a model of a continuous outcome. They would depend on
+the unit of the outcome or differ much from the variance of simulated values.
 
 \strong{Settings of \code{glmer()}.} With the defaults of \pkg{lme4}, the fit can stop
 below the maximum of the likelihood, and the standard errors can be far too small, both

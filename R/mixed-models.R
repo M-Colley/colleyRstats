@@ -2689,7 +2689,7 @@ print.colley_recommendation <- function(x, ...) {
 .re_table <- function(model) {
   v <- .re_covariances(model)
   tab <- do.call(rbind, lapply(seq_along(v), function(i) {
-    sds <- sqrt(diag(v[[i]])) * if (inherits(model, "merMod")) stats::sigma(model) else 1
+    sds <- sqrt(diag(v[[i]])) * .re_scale(model)
     r <- stats::cov2cor(v[[i]])
     k <- which(lower.tri(r), arr.ind = TRUE)
     nm <- sub("^\\(Intercept\\)$", "Intercept", rownames(r))
@@ -2780,7 +2780,9 @@ print.colley_recommendation <- function(x, ...) {
       re$kind, " ", plain(re$name), " (", plain(re$group), ") = ", .fmt_num(re$value),
       ifelse(is.na(re$low + re$high), "", paste0(", 95\\% CI $[", .fmt_num(re$low), ", ", .fmt_num(re$high), "]$"))
     )
-    if (identical(info$family, "gaussian")) one <- c(one, paste0("SD of the residuals = ", .fmt_num(stats::sigma(model))))
+    if (identical(info$family, "gaussian") && .has_one_dispersion(model)) {
+      one <- c(one, paste0("SD of the residuals = ", .fmt_num(stats::sigma(model))))
+    }
     out <- c(out, paste0("The random effects had ", paste(one, collapse = "; "), "."))
   }
   out
@@ -2792,17 +2794,33 @@ print.colley_recommendation <- function(x, ...) {
 # with the variance of simulated values for the families of 'glmmTMB'. It was within 5% for
 # the families and links below. It was wrong, and could depend on the unit of the outcome, for
 # nbinom1, nbinom12, truncated_genpois, ordbeta and t, for a negative binomial model with a
-# square-root link, and for an identity or inverse link of other families. 'insight' also
-# ignores a formula for the dispersion.
+# square-root link, and for an identity or inverse link of other families. With a part for
+# additional zeros, it was within 3% for counts and wrong for Gamma and lognormal. 'insight'
+# also ignores a formula for the dispersion.
 .has_valid_r2 <- function(model, info) {
-  if (inherits(model, "glmmTMB") && length(glmmTMB::fixef(model)$disp) > 1L) return(FALSE)
-  if (isTRUE(info$gaussian)) return(TRUE)
-  if (info$link %in% c("logit", "probit", "cloglog")) return(!identical(info$family, "ordbeta"))
+  zeros <- .has_zero_part(model)
+  if (!.has_one_dispersion(model)) return(FALSE)
+  if (!zeros && isTRUE(info$gaussian)) return(TRUE)
+  if (!zeros && info$link %in% c("logit", "probit", "cloglog")) return(!identical(info$family, "ordbeta"))
+  counts <- "poisson|negative binomial( .NB2.)?|genpois|truncated_(poisson|nbinom[12])"
   families <- switch(as.character(info$link),
-    log = "^(poisson|negative binomial( .NB2.)?|genpois|compois|truncated_(poisson|nbinom[12])|Gamma|lognormal|tweedie)$",
-    sqrt = "^(poisson|genpois|compois)$"
+    log = if (zeros) counts else paste0(counts, "|compois|Gamma|lognormal|tweedie"),
+    sqrt = if (!zeros) "poisson|genpois|compois"
   )
-  !is.null(families) && grepl(families, info$family)
+  !is.null(families) && grepl(paste0("^(", families, ")$"), info$family)
+}
+
+
+# Internal: do all observations have the same dispersion, for example the same residual
+# variance? A formula of glmmTMB() can change it.
+.has_one_dispersion <- function(model) {
+  !inherits(model, "glmmTMB") || deparse(model$modelInfo$allForm$dispformula)[[1L]] %in% c("~1", "~0")
+}
+
+
+# Internal: does a model of glmmTMB() have a part for additional zeros?
+.has_zero_part <- function(model) {
+  inherits(model, "glmmTMB") && !identical(deparse(model$modelInfo$allForm$ziformula), "~0")
 }
 
 
@@ -2980,10 +2998,25 @@ print.colley_recommendation <- function(x, ...) {
 #' from zero. Examples are times in milliseconds and a year. In 600 simulated data sets without
 #' an effect (20 participants, the years 2016 to 2025), 74% of the Wald tests of \code{year} in
 #' a logistic \code{glmer()} were significant, and 3% of those of \code{scale(year)}. The
-#' reports check such models with a second fit. They stop when estimates or standard errors are
-#' more than 25% off, and say by how much. They also stop for models with
+#' reports check such models with a second calculation. They stop when an estimate is wrong by
+#' a quarter of its standard error, or a standard error by 25%. A warning says when no check is
+#' possible, for example for a random slope of a year. The reports also stop for models with
 #' \code{autoscale = TRUE}, because \pkg{lme4} 2.1-0 does not convert all results into the
 #' units of the data.
+#'
+#' \strong{Unit of the outcome.} \code{glmmTMB()} can stop before the maximum of the likelihood
+#' when the standard deviation of a continuous outcome is far from 1. In 1000 simulated data
+#' sets of times in milliseconds without an effect (20 participants with an SD of 150, residual
+#' SD 250), the estimated SD of the participants was almost zero in 18% of the linear models, and
+#' in 58% with \code{REML = TRUE}. In these models, 30% of the tests of a condition between
+#' participants were significant. \code{reportGLMM()} stops for such models. Use seconds, or
+#' \code{lme4::lmer()}.
+#'
+#' \strong{Random slopes.} When the variance of a random slope is almost zero, or a correlation
+#' almost 1, the standard errors of \code{glmer()} and \code{glmmTMB()} can be wrong, and
+#' \code{glmer()} can stop at a local maximum of the likelihood. \code{reportGLMM()} stops for
+#' such a model when its results are wrong. Simplify the random effects then, as
+#' [fit_recommended()] does.
 #'
 #' \strong{Response times.} For a \code{glmer()} with an estimated dispersion, such as a
 #' Gamma model of response times, \pkg{lme4} 2.1-0 can return standard errors that are far too
@@ -2997,9 +3030,9 @@ print.colley_recommendation <- function(x, ...) {
 #'
 #' \strong{R squared and ICC.} They are left out with a message when \pkg{insight} 1.8.0 has no
 #' valid residual variance for the family and link of the model. Examples are an identity or
-#' inverse link of a Gamma model, the inverse Gaussian family, \code{nbinom1()} and a formula
-#' for the dispersion. They would depend on the unit of the outcome or differ much from the
-#' variance of simulated values.
+#' inverse link of a Gamma model, the inverse Gaussian family, \code{nbinom1()}, a formula
+#' for the dispersion, and the zeros in a model of a continuous outcome. They would depend on
+#' the unit of the outcome or differ much from the variance of simulated values.
 #'
 #' \strong{Settings of \code{glmer()}.} With the defaults of \pkg{lme4}, the fit can stop
 #' below the maximum of the likelihood, and the standard errors can be far too small, both
@@ -3024,7 +3057,8 @@ print.colley_recommendation <- function(x, ...) {
 #' [latex_preamble()].
 #'
 #' @param model A fitted model (\code{lmer}, \code{glmer}, \code{glmmTMB},
-#'   \code{lm}, \code{aov}, \code{glm}, or \code{glm.nb}). Other classes give a warning.
+#'   \code{lm}, \code{aov} without \code{Error()}, \code{glm}, or \code{glm.nb}). Other
+#'   classes give a warning.
 #' @param dv Name of the dependent variable, used in the sentence text.
 #' @param exponentiate \code{"auto"} (default; exponentiate for logit-link
 #'   binomial and log-link count families), or \code{TRUE}/\code{FALSE} to
@@ -3067,6 +3101,13 @@ reportGLMM <- function(model, dv = "Testdependentvariable", exponentiate = "auto
   not_empty(dv)
   .check_alpha(alpha)
 
+  if (inherits(model, "aovlist")) {
+    stop(
+      "`reportGLMM()` cannot report a model of `aov()` with `Error()`. Use `fit_recommended()` with `cluster`, or fit ",
+      "`lme4::lmer()` with a random intercept.",
+      call. = FALSE
+    )
+  }
   if (inherits(model, "aov")) class(model) <- "lm" # the same model
   known <- c("lm", "glm", "negbin", "lmerMod", "lmerModLmerTest", "glmerMod", "glmmTMB", "clm", "clmm", "clmm2")
   if (!class(model)[[1]] %in% known) {
@@ -3172,11 +3213,9 @@ reportCLMM <- function(model, dv = "Testdependentvariable", exponentiate = "auto
 
   info <- .mixed_model_info(model)
   exp <- if (identical(exponentiate, "auto")) info$exponentiate else isTRUE(exponentiate)
-  if (inherits(model, "clmm")) {
-    model <- .without_flat_directions(model)
-    .check_estimates(model, info)
-    .warn_extreme_sd(model)
-  }
+  if (inherits(model, "clmm")) model <- .without_flat_directions(model)
+  .check_estimates(model, info)
+  if (inherits(model, "clmm")) .warn_extreme_sd(model)
 
   .report_mixed(
     model = model, dv = dv, info = info, exponentiate = exp,

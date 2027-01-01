@@ -19,8 +19,9 @@
   if (!is.null(stats::getCall(model)$priors)) {
     return(NULL)
   }
-  # lme4::glmer.nb() returns a model of lme4::glmer() with the estimated dispersion.
-  if (isS4(model) && startsWith(stats::family(model)$family, "Negative Binomial")) quote(lme4::glmer.nb) else .ml_functions[[class(model)[[1L]]]]
+  # lme4::glmer.nb() returns a model of lme4::glmer() with the estimated dispersion and this
+  # attribute. In a glmer() with MASS::negative.binomial(), the dispersion is given.
+  if (!is.null(attr(model, "nevals"))) quote(lme4::glmer.nb) else .ml_functions[[class(model)[[1L]]]]
 }
 
 
@@ -457,102 +458,333 @@
 }
 
 
-# Internal: can the values of a predictor lead to numerical errors? `X` is a .design(). lme4
-# and clmm() compute second derivatives with steps of 1e-4 for all coefficients, and glmmTMB
-# with steps of 1e-3. For a predictor x, the relative error of a step h grows with
-# h * mean(x^2) / sd(x), so with large values and with a mean far from zero. Examples are
-# times in milliseconds and a year. In 600 simulated data sets without an effect (20
-# participants, the years 2016 to 2025), 74% of the Wald tests of the year in a logistic
-# glmer() were significant, 58% in a Poisson model, and 3% and 5% after scale(). Rounding
-# errors dominate for very small values, when the standard error is above about 10. lm(),
-# glm(), clm() and lmer() have no such errors, and linear models of glmmTMB only for an SD of
-# 1e-6.
+# Internal: can the values of a predictor lead to numerical errors, in the `fixed` or the
+# `random` part of a model? lme4 and clmm() compute second derivatives with steps of 1e-4 for
+# all coefficients, and glmmTMB with steps of 1e-3. For a predictor x, the relative error of
+# a step h grows with h * mean(x^2) / sd(x), so with large values and with a mean far from
+# zero. Examples are times in milliseconds and a year. In 600 simulated data sets without an
+# effect (20 participants, the years 2016 to 2025), 74% of the Wald tests of the year in a
+# logistic glmer() were significant, 58% in a Poisson model, and 3% and 5% after scale().
+# Rounding errors dominate for very small values, when the standard error is above about 10.
+# lm(), glm(), clm() and lmer() have no such errors.
 #
-# With these limits, .check_estimates() found 99% of 1409 wrong fits in simulated data (17
-# types of models, 25 combinations of mean and SD). It stopped none of 3227 right ones.
-.extreme_units <- function(X) {
-  norm <- attr(X, "norm")
-  centered <- norm * sqrt(colSums(scale(X, scale = FALSE)^2))
-  any(centered > 0 & (centered < 0.15 | norm^2 / sqrt(nrow(X)) > 500 * centered))
+# The limit is mean(x^2) / sd(x) = 500, and 850 is an age of 65 (SD 5). Wrong results occurred
+# from 3.6e5 in clmm2(), and for random slopes from 850 in glmmTMB() and clmm() (25% and 10% of
+# 40 models) and from 5000 in glmer().
+.extreme_units <- function(model) {
+  extreme <- function(X, limit = 500) {
+    norm <- sqrt(colSums(X^2))
+    centered <- sqrt(colSums(scale(X, scale = FALSE)^2))
+    any(centered > 0 & (centered < 0.15 | norm^2 / sqrt(nrow(X)) > limit * centered))
+  }
+  if (inherits(model, "clmm2")) {
+    return(c(fixed = extreme(.fixed_matrix(model), 5e4), random = FALSE))
+  }
+  other <- if (inherits(model, "glmmTMB")) lapply(c("Xzi", "Xdisp"), function(x) as.matrix(glmmTMB::getME(model, x)))
+  c(
+    fixed = any(vapply(c(list(.fixed_matrix(model)), other), extreme, logical(1))),
+    random = any(vapply(.re_designs(model), extreme, logical(1), limit = if (isS4(model)) 4000 else 500))
+  )
 }
 
 
-# Internal: stop when the results of a generalized mixed model are wrong. The right ones come
-# from a second fit, whose predictors are uncorrelated and have the same size. It is
-# necessary in three cases:
-# (1) The units of the predictors lead to numerical errors, see .extreme_units().
-# (2) The standard errors of a glmer() are smaller than those for known variances of the
-#     random effects. lme4 gets them from finite differences between the likelihood at the
-#     end of the optimization and new values next to it. Both have small numerical errors,
-#     and these can dominate the differences. In lme4 2.1-0, this happened in 2 of 1460
-#     simulated binary models with the default tolerance, and in none with that of
-#     .glmer_control.
-# (3) A clmm() has one random intercept and too few quadrature points, see .is_coarse().
-.check_estimates <- function(model, info) {
-  if (!inherits(model, c("glmerMod", "glmmTMB", "clmm")) || isTRUE(info$gaussian)) {
+# Internal: is the standard deviation of a continuous outcome of glmmTMB() far from 1? Its
+# optimization starts with standard deviations of 1, and it can stop there.
+.has_extreme_outcome <- function(model) {
+  families <- c("Gamma", "lognormal", "tweedie", "inverse.gaussian", if (!.has_zero_part(model)) c("gaussian", "t", "skewnormal"))
+  if (!inherits(model, "glmmTMB") || !stats::family(model)$family %in% families) {
+    return(FALSE)
+  }
+  unit <- stats::sd(.model_frame(model)[[1L]])
+  isTRUE(unit > 5 || unit < 0.2)
+}
+
+
+# Internal: stop when glmmTMB() did not find the maximum of the likelihood because of the unit
+# of its outcome. A second fit of the same model to the outcome divided by its standard
+# deviation has a higher likelihood then. In 1000 simulated data sets of times in milliseconds
+# without an effect (20 participants with an SD of 150, residual SD 250), glmmTMB 1.1.15-2
+# estimated an SD of the participants of almost 0 in 18% of the models, and in 58% with REML.
+# 30% of the tests of a condition between participants were significant in these models.
+# This function found all of them and no other model.
+.check_unit <- function(model) {
+  X <- .design(model)
+  fit <- tryCatch(.refit(model, X, seq_len(nrow(X)), same = TRUE), error = function(e) NULL)
+  if (is.null(fit)) {
     return(invisible())
   }
-  glmer <- inherits(model, "glmerMod")
-  if (glmer && model@devcomp$dims[["useSc"]] == 1L) {
-    return(invisible()) # see .corrected_glmer()
+  loglik <- fit$loglik
+  if (model$modelInfo$REML) { # an integral over the coefficients, which have other units in the second fit
+    change <- determinant(qr.solve(X, fit$B) / attr(X, "norm"))$modulus
+    loglik <- loglik + as.numeric(change) + ncol(X) * .link_power(model) * log(fit$unit)
   }
+  if (isTRUE(loglik > .loglik(model) + 0.03)) {
+    stop(
+      "The estimates of this `glmmTMB()` model are wrong, because 'glmmTMB' stopped before the maximum of the likelihood. Its ",
+      "log-likelihood is ", signif(loglik - .loglik(model), 2), " too low. This can occur when the standard deviation of the ",
+      "outcome is far from 1. Change the unit of the outcome, for example from milliseconds to seconds, and fit the model again.",
+      call. = FALSE
+    )
+  }
+}
+
+
+# Internal: the power of the unit of the outcome in the unit of a coefficient. With a log
+# link, the unit only changes the intercept, so .refit() can use an offset.
+.link_power <- function(model) {
+  c(identity = 1, log = 0, inverse = -1, "1/mu^2" = -2, sqrt = 0.5)[[stats::family(model)$link]]
+}
+
+
+# Internal: the estimates `b` and standard errors `se` of the fixed effects at the maximum of
+# the likelihood of a glmer() or glmmTMB(). The optimization starts at the results of the
+# model. It uses the likelihood function of the model itself, uncorrelated predictors of the
+# same size, and steps of a tenth of a standard error, which change the log-likelihood by
+# 0.005. So the values of the predictors and small errors of the likelihood do not matter.
+# The second derivatives come from values of the likelihood, because the gradient of glmmTMB
+# has large errors when the covariance matrix of the random effects is almost singular. The
+# result is NULL when optim() does not find the maximum.
+.exact_estimates <- function(model) {
+  if (isS4(model)) {
+    par <- model@optinfo$val
+    # This function changes the objects of the model, so it gets copies of them.
+    model@pp <- model@pp$copy()
+    model@resp <- model@resp$copy()
+    deviance <- lme4::getME(model, "devfun")
+    value <- function(p) deviance(p) / 2
+    gradient <- NULL
+    designs <- list(lme4::getME(model, "X"))
+    fixed <- list(length(par) - rev(seq_len(ncol(designs[[1L]]))) + 1L)
+    V <- NULL
+  } else {
+    par <- model$fit$par
+    value <- function(p) as.numeric(model$obj$fn(p))
+    gradient <- function(z) drop(crossprod(root, as.numeric(model$obj$gr(par + drop(root %*% z)))))
+    designs <- lapply(c("X", "Xzi", "Xdisp"), function(x) as.matrix(glmmTMB::getME(model, x)))
+    fixed <- lapply(c("beta", "betazi", "betadisp"), function(x) which(names(par) == x))
+    V <- model$sdr$cov.fixed
+    state <- .keep_state(model)
+    on.exit(state())
+  }
+  root <- diag(length(par))
+  for (i in which(lengths(fixed) > 0L)) {
+    s <- svd(designs[[i]])
+    root[fixed[[i]], fixed[[i]]] <- s$v %*% diag(1 / s$d, length(s$d)) # an error with a `map` for some of them
+  }
+  at <- function(z) value(par + drop(root %*% z))
+  zero <- numeric(length(par))
+  top <- at(zero)
+  if (!isTRUE(abs(top + .loglik(model)) < 1e-4)) stop("The likelihood of the model is not available.")
+
+  # Some parameters do not change the likelihood, for example the logarithm of an SD that is
+  # almost zero. Long steps of other parameters than the coefficients give wrong derivatives.
+  limit <- rep(0.05, length(par))
+  limit[fixed[[1L]]] <- if (stats::family(model)$link %in% c("identity", "inverse", "sqrt", "1/mu^2")) Inf else 1
+  known <- tryCatch(0.1 * sqrt(diag(solve(root, t(solve(root, V))))), error = function(e) zero, warning = function(w) zero)
+  steps <- vapply(seq_along(par), function(i) {
+    h <- min(if (isTRUE(known[[i]] > 0)) known[[i]] else 1e-3, limit[[i]])
+    for (attempt in 1:20) {
+      z <- replace(zero, i, h)
+      change <- suppressWarnings((at(z) + at(-z)) / 2 - top)
+      if (isTRUE(change < 0.05) && (change > 0.001 || h == limit[[i]])) break
+      h <- min(limit[[i]], h * if (is.finite(change)) min(max(sqrt(0.005 / max(change, 1e-12)), 0.1), 10) else 0.1)
+    }
+    h
+  }, numeric(1))
+  root <- root %*% diag(10 * steps, length(steps))
+  control <- list(ndeps = rep(0.1, length(par)))
+  fit <- suppressWarnings(stats::optim(zero, at, gradient, method = "BFGS", control = control))
+  if (fit$convergence != 0) {
+    return(NULL)
+  }
+  H <- suppressWarnings(stats::optimHess(fit$par, at, control = control))
+
+  # The information about the fixed effects, when the other parameters are estimated, too.
+  # Those that do not change the likelihood are left out.
+  i <- fixed[[1L]]
+  information <- H[i, i, drop = FALSE]
+  if (length(i) < length(par)) {
+    e <- eigen(H[-i, -i, drop = FALSE], symmetric = TRUE)
+    shared <- H[i, -i, drop = FALSE] %*% e$vectors
+    information <- information - shared %*% (ifelse(e$values > 1e-3, 1 / e$values, 0) * t(shared))
+  }
+  e <- eigen(information, symmetric = TRUE) # An infinite coefficient has an eigenvalue of zero.
+  out <- cbind(
+    b = (par + drop(root %*% fit$par))[i],
+    se = sqrt(drop((root[i, i, drop = FALSE] %*% e$vectors)^2 %*% (1 / pmax(e$values, 1e-5))))
+  )
+  rownames(out) <- colnames(designs[[1L]])
+  out
+}
+
+
+# Internal: a function that restores the last and the best parameters in the environment of a
+# glmmTMB(), which other functions use.
+.keep_state <- function(model) {
+  env <- model$obj$env
+  state <- mget(grep("^(last\\.par|value\\.best)", ls(env), value = TRUE), envir = env)
+  function() invisible(list2env(state, envir = env))
+}
+
+
+# Internal: the values of .exact_estimates() for a clmm(), whose likelihood function is not
+# available. They come from a second fit with uncorrelated predictors of the same size.
+# `coarse` is the value of .is_coarse().
+.refitted_estimates <- function(model, coarse) {
   X <- .design(model)
-  units <- .extreme_units(X)
-  coarse <- inherits(model, "clmm") && .is_coarse(model)
-  noise <- glmer && !isTRUE(model@devcomp$cmp[["tolPwrss"]] <= 1e-10) && is.null(.extreme_sd(model)) &&
-    any(.glmer_se(model) < 0.9 * .glmer_se(model, use.hessian = FALSE))
-  if (!units && (!(coarse || noise) || !is.null(.separation(model, info)))) {
+  fit <- .refit(model, X, seq_len(nrow(X)), same = !coarse)
+  if (coarse) fit$model <- .without_flat_directions(fit$model)
+  if (!.has_standard_errors(fit$model)) stop("The second fit has no standard errors.")
+  if (!coarse && fit$loglik < .loglik(model) - 0.01) stop("The second fit is not at the maximum of the likelihood.")
+  G <- qr.solve(X, fit$B)
+  est <- .fixed_estimates(fit$model, colnames(G))
+  cbind(b = drop(G %*% est$b), se = sqrt(rowSums((G %*% est$V) * G))) / attr(X, "norm")
+}
+
+
+# Internal: is the covariance matrix of correlated random effects almost singular?
+.is_almost_singular <- function(model) {
+  any(vapply(.re_covariances(model), nrow, integer(1)) > 1L) && .re_sds(model)[["smallest"]] < 0.05
+}
+
+
+# Internal: are the results of a glmer() or glmmTMB() close to those for known variances of the
+# random effects, and is the gradient close to zero? This check is fast.
+.is_plausible <- function(model) {
+  if (isS4(model)) {
+    known <- as.matrix(suppressWarnings(stats::vcov(model, use.hessian = FALSE)))
+    se <- .glmer_se(model)
+    gradient <- rev(rev(model@optinfo$derivs$gradient)[seq_along(se)]) / 2
+    if (length(gradient) == 0L) gradient <- numeric(length(se))
+  } else {
+    par <- model$fit$par
+    i <- names(par) == "beta"
+    V <- model$sdr$cov.fixed[i, i, drop = FALSE]
+    root <- tryCatch(t(chol(V)), error = function(e) NULL)
+    if (is.null(root)) {
+      return(FALSE)
+    }
+    state <- .keep_state(model)
+    on.exit(state())
+    slope <- function(h) suppressWarnings(as.numeric(model$obj$gr(par + replace(numeric(length(par)), i, h))))
+    se <- sqrt(diag(V))
+    gradient <- slope(0)
+    if (!isTRUE(max(abs(gradient[!i]), 0) < 1)) {
+      return(FALSE)
+    }
+    gradient <- gradient[i]
+    information <- vapply(seq_len(ncol(root)), function(j) {
+      drop(crossprod(root, (slope(0.01 * root[, j]) - slope(-0.01 * root[, j]))[i])) / 0.02
+    }, gradient)
+    known <- tryCatch(root %*% solve(information, t(root)), error = function(e) NA * V)
+  }
+  ratio <- se / suppressWarnings(sqrt(diag(known)))
+  isTRUE(all(ratio > 0.9 & ratio < 1.25)) && isTRUE(all(abs(known %*% gradient) < 0.1 * se))
+}
+
+
+# Internal: stop when the estimates or standard errors of a mixed model are wrong, because of
+# errors of lme4, glmmTMB or clmm(). Four causes are known:
+# (1) The values of a predictor or of the outcome, see .extreme_units() and .check_unit().
+# (2) The covariance matrix of the random effects is almost singular. Then a glmer() can stop
+#     at a local maximum where a variance is zero, lme4 returns the standard errors for known
+#     variances, and the gradient of glmmTMB has large errors.
+# (3) The likelihood of a glmer() has small errors with the default tolerance, and these can
+#     dominate the finite differences. In lme4 2.1-0, the standard errors of 2 of 1460
+#     simulated binary models were too small, and of none with .glmer_control.
+# (4) A clmm() has one random intercept and too few quadrature points, see .is_coarse().
+.check_estimates <- function(model, info) {
+  package <- c(glmerMod = "lme4", glmmTMB = "glmmTMB", clmm = "ordinal", clmm2 = "ordinal")[class(model)[[1L]]]
+  if (is.na(package)) {
+    return(invisible())
+  }
+  outcome <- .has_extreme_outcome(model)
+  if (outcome) .check_unit(model)
+  # .corrected_glmer() handles a glmer() with an estimated dispersion. The other errors do not
+  # occur in REML models of glmmTMB.
+  if (package == "lme4" && model@devcomp$dims[["useSc"]] == 1L || package == "glmmTMB" && model$modelInfo$REML) {
+    return(invisible())
+  }
+  units <- .extreme_units(model)
+  separation <- .separation(model, info)
+  coarse <- inherits(model, "clmm") && .is_coarse(model) && is.null(separation)
+  singular <- package != "ordinal" && .is_almost_singular(model)
+  needed <- any(units) || coarse || singular || (package != "ordinal" && !.is_plausible(model))
+  # With a condition of one outcome value, all results come from .limit_model().
+  if (!needed || (length(separation) > 0L && !units[["random"]])) {
     return(invisible())
   }
 
-  names <- intersect(colnames(X), names(.fixed_coef(model)))
-  right <- if (length(names) > 0L && !is.null(.ml_function(model))) {
-    tryCatch({
-      fit <- .refit(model, X, seq_len(nrow(X)), same = !coarse)
-      if (coarse) fit$model <- .without_flat_directions(fit$model)
-      if (!.has_standard_errors(fit$model)) stop("no standard errors")
-      G <- qr.solve(X, fit$B)
-      est <- .fixed_estimates(fit$model, colnames(G))
-      cbind(b = drop(G %*% est$b), se = sqrt(rowSums((G %*% est$V) * G)))[names, , drop = FALSE] / attr(X, "norm")[names]
-    }, error = function(e) NULL)
-  }
-  package <- if (glmer) "lme4" else if (inherits(model, "glmmTMB")) "glmmTMB" else "ordinal"
-  if (is.null(right) || anyNA(right)) {
-    if (units && length(names) > 0L) {
-      warning(
-        "The results of this model can be wrong. '", package, "' has numerical errors when a predictor has very large or very ",
-        "small values. Standardize numeric predictors with `scale()`, and fit the model again.",
-        call. = FALSE
-      )
+  right <- tryCatch(
+    if (package != "ordinal") {
+      .exact_estimates(model)
+    } else if (!units[["random"]] && is.null(attr(separation, "why"))) {
+      .refitted_estimates(model, coarse)
+    },
+    error = function(e) NULL
+  )
+  wrong <- .wrong_estimates(model, right,
+    only_se = coarse && !any(units), # Quadrature changes the estimates, too.
+    missing = any(units) || outcome,
+    infinite = !is.null(separation)
+  )
+  advice <- paste0(
+    "with very large or very small values of numeric predictors", if (outcome) " or the outcome",
+    ". Standardize the predictors with `scale()`, ", if (outcome) "change the unit of the outcome, ", "and fit the model again."
+  )
+  if (is.null(wrong)) {
+    # Errors of the random slopes change the reference, too.
+    if (units[["random"]] || is.null(right) && (any(units) || outcome)) {
+      warning("The results of this model can be wrong. Errors of '", package, "' can occur ", advice, call. = FALSE)
     }
     return(invisible())
   }
+  if (singular && !any(units)) {
+    advice <- paste(
+      "when a variance of the random effects is almost zero or a correlation almost 1. Simplify the random effects, for",
+      "example with fewer random slopes, and fit the model again."
+    )
+  } else if (coarse && !any(units)) {
+    advice <- paste0("with one random intercept. Fit the model again with `nAGQ = ", .points(model), "`.")
+  } else if (package == "lme4" && !any(units)) {
+    advice <- paste0(
+      "with the default settings. Standardize numeric predictors with `scale()`, and fit the model again with ",
+      "`control = lme4::glmerControl(optimizer = \"bobyqa\", tolPwrss = 1e-10)`."
+    )
+  }
+  stop(wrong, ", so its tests are not valid. This error of '", package, "' can occur ", advice, call. = FALSE)
+}
 
-  found <- cbind(b = .fixed_coef(model)[names], se = sqrt(diag(.fixed_vcov(model)))[names])
-  off <- cbind(b = abs(found[, "b"] - right[, "b"]) / right[, "se"], se = abs(log(found[, "se"] / right[, "se"])))
-  if (!units && coarse) off[, "b"] <- 0 # Quadrature changes the estimates, too.
-  off[is.na(off)] <- Inf
-  wrong <- rowSums(off > log(1.25)) > 0
-  if (!any(wrong)) {
-    return(invisible())
+
+# Internal: an example of a wrong estimate or standard error of a model as a text, or NULL.
+# `right` are the right ones. An estimate is wrong when it is off by a quarter of its standard
+# error, and a standard error when it is off by 25%. `missing` standard errors can be wrong,
+# too. An `infinite` coefficient has no standard error.
+.wrong_estimates <- function(model, right, only_se, missing, infinite) {
+  names <- intersect(rownames(right), names(.fixed_coef(model)))
+  if (length(names) == 0L) {
+    return(NULL)
+  }
+  right <- right[names, , drop = FALSE]
+  found <- cbind(b = .fixed_coef(model)[names], se = suppressWarnings(sqrt(diag(.fixed_vcov(model))))[names])
+  off <- cbind(b = abs(found[, "b"] - right[, "b"]) / right[, "se"] / 0.25, se = abs(log(found[, "se"] / right[, "se"])) / log(1.25))
+  if (only_se) off[, "b"] <- 0
+  off[is.na(off)] <- if (missing) Inf else 0
+  if (infinite) {
+    size <- apply(.fixed_matrix(model), 2L, stats::sd)[names]
+    size[names == "(Intercept)"] <- 1
+    off[right[, "se"] * size > 10, ] <- 0
+  }
+  if (max(off) <= 1) {
+    return(NULL)
   }
   # An example, if possible of a predictor
   predictors <- names != "(Intercept)"
-  if (any(wrong[predictors])) off[!predictors, ] <- 0
+  if (any(off[predictors, ] > 1)) off[!predictors, ] <- 0
   i <- arrayInd(which.max(off), dim(off))
-  settings <- c(
-    if (units || noise) "Standardize numeric predictors with `scale()`, and fit the model ",
-    if (!units && !noise) "Fit the model ",
-    if (noise) "with `control = lme4::glmerControl(optimizer = \"bobyqa\", tolPwrss = 1e-10)`." else
-      if (coarse) paste0("with `nAGQ = ", .points(model), "`.") else "again."
-  )
-  stop(
-    "The ", if (i[[2L]] == 1L) "estimates" else "standard errors", " of this `", c(lme4 = "glmer", glmmTMB = "glmmTMB", ordinal = "clmm")[[package]],
-    "()` model are wrong, for example ", signif(found[i], 2), " instead of ", signif(right[i], 2), " for `", names[[i[[1L]]]],
-    "`, so its tests are not valid. This numerical error of '", package, "' can occur with ",
-    if (units) "very large or very small values of a predictor" else if (noise) "the default tolerance" else "one random intercept",
-    ". ", settings,
-    call. = FALSE
+  paste0(
+    "The ", if (i[[2L]] == 1L) "estimates" else "standard errors", " of this `", sub("Mod$", "", class(model)[[1L]]),
+    "()` model are wrong, for example ", signif(found[i], 2), " instead of ", signif(right[i], 2), " for `", names[[i[[1L]]]], "`"
   )
 }
 
@@ -582,7 +814,7 @@
   right <- sqrt(diag(known))
   off <- abs(log(.glmer_se(model) / right))
   no_derivatives <- isTRUE(all.equal(.glmer_se(model), .glmer_se(model, use.hessian = FALSE)))
-  if (anyNA(off) || !(no_derivatives || max(right) > 10 || .extreme_units(.design(model))) || max(off) < log(1.1)) {
+  if (anyNA(off) || !(no_derivatives || max(right) > 10 || any(.extreme_units(model))) || max(off) < log(1.1)) {
     return(NULL)
   }
   new <- .with_hessian(model, tryCatch(
@@ -679,8 +911,9 @@
 # `keep` of its model frame. The other parts of the model stay the same. All variables come
 # from the model frame, because the data can have changed since the fit, and a function that
 # fitted the model has taken its data with it. The likelihood is computed with quadrature if
-# the model needs it, or in the `same` way. Returns the `model`, its `loglik` and its design
-# matrix `B` with the intercept.
+# the model needs it, or in the `same` way. An outcome that glmmTMB() cannot fit in its `unit`
+# is divided by its standard deviation, see .has_extreme_outcome(). Returns the `model`, its
+# design matrix `B` with the intercept, and the `loglik` for the outcome in its own unit.
 .refit <- function(model, W, keep, same = FALSE) {
   fun <- if (.is_glmer_model(model)) quote(lme4::glmer) else .ml_function(model)
   by_lme4 <- identical(fun[[2L]], quote(lme4))
@@ -742,15 +975,26 @@
     if (!is.null(given$map) && is.null(given$start) && !is.null(original$start)) stop("the values of `start` are not available")
     cl <- c(cl, list(family = stats::family(model)), model$modelInfo$allForm[c("ziformula", "dispformula")])
     cl <- c(cl, lapply(given, function(values) values[setdiff(names(values), "beta")]))
+    if (same && model$modelInfo$REML) cl$REML <- TRUE
   } else if (inherits(model, "negbin")) {
     cl$link <- stats::family(model)$link
   } else if (!identical(fun, quote(lme4::glmer.nb))) {
     cl$family <- stats::family(model)
   }
   cl <- lapply(Filter(Negate(is.null), cl), function(a) if (inherits(a, "formula")) rename(a) else a)
+  unit <- 1
+  if (.has_extreme_outcome(model) && is.null(given$map)) { # Given parameters have the unit of the outcome.
+    unit <- stats::sd(mf[[1L]])
+    data$.v1 <- data$.v1 / unit
+    power <- .link_power(model)
+    if (is.null(offset)) offset <- numeric(nrow(mf))
+    offset <- if (power == 0) offset - log(unit) else offset / unit^power
+    start <- stats::family(model)$linkfun(mean(data$.v1)) - mean(offset)
+    cl$start <- list(beta = c(if (intercept) start, numeric(ncol(Z))))
+  }
   if (!is.null(offset)) {
     data$.offset <- offset[keep]
-    random <- c(random, quote(offset(.offset)))
+    random <- c(quote(offset(.offset)), random) # clmm() stops when it follows a random effect
   }
   if (!is.null(stats::model.weights(mf))) {
     data$.weights <- stats::model.weights(mf)[keep]
@@ -787,7 +1031,13 @@
     best <- fit()
   }
   if (inherits(best, "error")) stop(best)
-  list(model = best, loglik = .loglik(best), B = cbind("(Intercept)" = if (intercept) one, Z))
+  loglik <- .loglik(best)
+  if (unit != 1) {
+    # The density of y is that of y / unit divided by the unit, but a zero can have a probability.
+    dense <- data$.v1 != 0 | !(stats::family(model)$family == "tweedie" || .has_zero_part(model))
+    loglik <- loglik - sum(if (is.null(data$.weights)) dense else data$.weights[dense]) * log(unit)
+  }
+  list(model = best, loglik = loglik, B = cbind("(Intercept)" = if (intercept) one, Z), unit = unit)
 }
 
 

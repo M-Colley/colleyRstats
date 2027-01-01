@@ -240,8 +240,21 @@ corrections under "Wrong or missing results" apply to every setting.
   years 2016 to 2025), 74% of the tests of `year` in a logistic `glmer()` were significant, and
   3% of those of `scale(year)`. In another data set, 'glmmTMB' gave p = .0004, .106 and .673
   for three units of the same predictor, without a message. `reportGLMM()` and `reportCLMM()`
-  check such models with a second fit, and stop when estimates or standard errors are more than
-  25% off. **Standardize numeric predictors with `scale()`, and re-run such models.**
+  check such models with a second calculation. They stop when an estimate is wrong by a quarter
+  of its standard error, or a standard error by 25%. A warning says when no check is possible,
+  for example for a random slope of a year. **Standardize numeric predictors with `scale()`,
+  and re-run such models.**
+- `glmmTMB::glmmTMB()` can stop before the maximum of the likelihood when the standard deviation
+  of a continuous outcome is far from 1. In 1000 simulated data sets of times in milliseconds
+  without an effect (20 participants with an SD of 150, residual SD 250), the SD of the
+  participants in `rt ~ g + (1 | id)` was almost zero in 18% of the models, and in 58% with
+  `REML = TRUE`. In these models, 30% of the tests of `g`, which varies between participants, were
+  significant. 'glmmTMB' warns about the convergence of most of them, and `reportGLMM()` stops for
+  them now. **Use seconds, or `lme4::lmer()`, and re-run such models.**
+- `reportGLMM()` stops for a generalized mixed model with random slopes when a variance of almost
+  zero leads to wrong results. `lme4::glmer()` and 'glmmTMB' can have wrong standard errors then,
+  and `lme4::glmer()` can stop at a local maximum of the likelihood. `fit_recommended()` simplifies
+  such random effects.
 - `reportGLMM()` stops for a model of 'lme4' with `autoscale = TRUE`. 'lme4' 2.1-0, 'lmerTest'
   3.2-1 and 'insight' 1.8.0 do not convert all results into the units of the data. For
   `Reaction ~ Days + (1 | Subject)` and the data `lme4::sleepstudy`, the slope was 30.1
@@ -472,14 +485,16 @@ corrections under "Wrong or missing results" apply to every setting.
 - `reportGLMM()` leaves out R squared and the ICC with a message when 'insight' 1.8.0 has no
   valid residual variance for the model. This applies to a Gamma model with an identity or
   inverse link, the inverse Gaussian family, a Gaussian family with a log link, `nbinom1()`, a
-  negative binomial model with a square-root link, and a formula for the dispersion. A model
+  negative binomial model with a square-root link, a formula for the dispersion, and a continuous
+  outcome with a model of its zeros. A model
   of times in milliseconds had a conditional R squared of 1. For Poisson counts, the ICC was
   .02 with `nbinom1()`, .20 with `nbinom2()` and .21 with `poisson()`.
 - `reportGLMM()` stopped for a `lme4::glmer()` with `family = gaussian("log")`, and called a
   `glm()` with this family a linear model. `reportCLMM()` stopped for the link `"loglog"`.
 - `reportGLMM()` accepts models of `aov()`. It used to write a sentence without numbers about
-  "the coefficient Residuals". It warns about a class that it does not know, and it does not
-  call such a model, e.g. of `nlme::lme()`, a generalized linear model.
+  "the coefficient Residuals". It stops for `aov()` with `Error()`. It warns about a class that it
+  does not know, and it does not call such a model, e.g. of `nlme::lme()`, a generalized linear
+  model.
 - `add_pareto_emoa_column()` and `add_pareto_moocore_column()` ignored the names of
   `maximise`. With `maximise = c(workload = FALSE, trust = TRUE)` and the objectives in
   the opposite order, workload was maximised and trust was minimised. **Check Pareto

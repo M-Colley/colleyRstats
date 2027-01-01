@@ -16,6 +16,7 @@ make_mixed_df <- function(seed = 42, n_id = 20) {
 # ---- classify_outcome ----------------------------------------------------
 
 test_that("classify_outcome maps common variable shapes to the right scale", {
+  set.seed(1)
   expect_identical(classify_outcome(rnorm(50)), "continuous")
   expect_identical(classify_outcome(factor(sample(1:5, 50, TRUE), ordered = TRUE)), "ordinal")
   expect_identical(classify_outcome(sample(1:5, 50, TRUE)), "ordinal") # Likert integers

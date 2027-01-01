@@ -166,6 +166,7 @@ test_that("not_empty names the offending argument in its default message", {
 })
 
 test_that("column checks name the missing column and list available ones", {
+  set.seed(1)
   df <- data.frame(group = rep(c("A", "B"), each = 5), value = rnorm(10))
 
   expect_error(
@@ -251,6 +252,7 @@ test_that("n_fun returns median and label", {
 })
 
 test_that("check_homogeneity_by_group handles missing rstatix", {
+  set.seed(1)
   df <- data.frame(group = rep(c("A", "B"), each = 5), value = rnorm(10))
   if (requireNamespace("rstatix", quietly = TRUE)) {
     expect_true(is.logical(check_homogeneity_by_group(df, "group", "value")))
@@ -290,6 +292,7 @@ test_that("rFromNPAV produces latex-friendly effect size output", {
 })
 
 test_that("debug_contr_error summarizes factor levels", {
+  set.seed(1)
   dat <- data.frame(
     group = factor(rep(letters[1:3], each = 2)),
     score = rnorm(6)

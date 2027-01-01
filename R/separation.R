@@ -464,15 +464,16 @@
 # times in milliseconds and a year. In 600 simulated data sets without an effect (20
 # participants, the years 2016 to 2025), 74% of the Wald tests of the year in a logistic
 # glmer() were significant, 58% in a Poisson model, and 3% and 5% after scale(). Rounding
-# errors dominate for very small values. lm(), glm(), clm() and lmer() have no such errors, and
-# linear models of glmmTMB only for an SD of 1e-6.
+# errors dominate for very small values, when the standard error is above about 10. lm(),
+# glm(), clm() and lmer() have no such errors, and linear models of glmmTMB only for an SD of
+# 1e-6.
 #
 # With these limits, .check_estimates() found 99% of 1409 wrong fits in simulated data (17
 # types of models, 25 combinations of mean and SD). It stopped none of 3227 right ones.
 .extreme_units <- function(X) {
   norm <- attr(X, "norm")
-  sds <- norm * apply(X, 2L, stats::sd)
-  any(sds > 0 & (sds < 0.01 | norm^2 / nrow(X) > 500 * sds))
+  centered <- norm * sqrt(colSums(scale(X, scale = FALSE)^2))
+  any(centered > 0 & (centered < 0.15 | norm^2 / sqrt(nrow(X)) > 500 * centered))
 }
 
 

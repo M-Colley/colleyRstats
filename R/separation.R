@@ -388,6 +388,51 @@
 }
 
 
+# Internal: stop when the standard errors of a glmer() are wrong. lme4 gets them from finite
+# differences between the likelihood at the end of the optimization and new values next to
+# it. Both have small numerical errors, and these can dominate the differences. The standard
+# errors are then far too small, often without a message. In lme4 2.1-0, this happened in 2
+# of 1460 simulated binary models with the default tolerance, and in none with that of
+# .glmer_control.
+#
+# The standard errors for known variances of the random effects need no finite differences,
+# and they are usually smaller. If they are larger, a second Hessian decides. It has larger
+# steps and a smaller tolerance.
+.check_glmer <- function(model) {
+  if (!inherits(model, "glmerMod") || isTRUE(model@devcomp$cmp[["tolPwrss"]] <= 1e-10)) {
+    return(invisible())
+  }
+  se <- function(...) sqrt(diag(as.matrix(suppressWarnings(stats::vcov(model, ...)))))
+  wrong <- se()
+  known <- se(use.hessian = FALSE)
+  if (!any(wrong < 0.9 * known) || !is.null(.extreme_sd_text(model))) {
+    return(invisible())
+  }
+  model@devcomp$cmp[["tolPwrss"]] <- 1e-10
+  theta <- lme4::getME(model, "theta")
+  right <- tryCatch(
+    {
+      H <- stats::optimHess(
+        c(theta, lme4::fixef(model)), lme4::getME(model, "devfun"),
+        control = list(ndeps = c(rep(1e-3, length(theta)), known / 100))
+      )
+      suppressWarnings(sqrt(diag(2 * solve(H)))[-seq_along(theta)])
+    },
+    error = function(e) NA
+  )
+  i <- which.min(wrong / right)
+  if (length(i) == 1L && wrong[[i]] < 0.8 * right[[i]]) {
+    stop(
+      "The standard errors of this `glmer()` model are wrong, for example ", signif(wrong[[i]], 2), " instead of ",
+      signif(right[[i]], 2), " for `", names(wrong)[[i]], "`, so its tests are not valid. This numerical error of 'lme4' ",
+      "can occur with the default tolerance. Standardize numeric predictors with `scale()`, and fit the model with ",
+      "`control = lme4::glmerControl(optimizer = \"bobyqa\", tolPwrss = 1e-10)`.",
+      call. = FALSE
+    )
+  }
+}
+
+
 # Internal: stop when the standard errors of a clmm() are wrong.
 .check_clmm <- function(model) {
   if (!inherits(model, "clmm") || !.is_coarse(model) || length(model$beta) == 0L) {

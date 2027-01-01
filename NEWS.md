@@ -222,8 +222,14 @@ corrections under "Wrong or missing results" apply to every setting.
   default of `lme4::glmer()` often stops below the maximum of the likelihood without a
   message, and where it stops can depend on the order of the rows. In simulated binary data
   with several random effects, this changed p-values by up to .065, and by more than .02 in
-  5% of the data sets. `bobyqa` takes half the time. Use it in your own models, too:
-  `glmer(..., control = glmerControl(optimizer = "bobyqa"))`.
+  5% of the data sets. `bobyqa` takes half the time.
+- With the default tolerance of `lme4::glmer()`, numerical noise can make the standard
+  errors far too small without a message. For one data set, 0.3.2 gave p = .458, and p =
+  .0009 with the rows in reverse order. In 'lme4' 2.1-0, this happened in 2 of 1460
+  simulated models. `fit_recommended()` uses a smaller tolerance, and `reportGLMM()` stops
+  for a model with such standard errors. In your own models, standardize numeric predictors
+  with `scale()` and use `control = glmerControl(optimizer = "bobyqa", tolPwrss = 1e-10)`.
+  **Re-run binary and count mixed models.**
 - `fit_recommended()` left participants with missing values out of a linear mixed model that
   could use them. This happened when the residuals were normal only without these
   participants. 'nparLD' stays the test then, and `$methods` says how many participants it

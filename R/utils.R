@@ -143,7 +143,8 @@ n_fun <- function(x) {
 #'
 #' @param fun function
 #' @param geom geom to be shown
-#' @param ... Additional arguments passed to stat_summary
+#' @param ... Additional arguments passed to stat_summary. \code{colour}
+#'   (default red) and \code{width} (default 0.2) can be set here as well.
 #'
 #' @return A \code{ggplot2} layer that can be added to a ggplot object.
 #' @export
@@ -159,11 +160,19 @@ n_fun <- function(x) {
 #'     stat_sum_df(mean_fun)
 #' }
 stat_sum_df <- function(fun, geom = "crossbar", ...) {
-  ggplot2::stat_summary(fun.data = fun, colour = "red", geom = geom, width = 0.2, ...)
+  args <- list(...)
+  if (!is.null(names(args))) names(args) <- ggplot2::standardise_aes_names(names(args))
+  defaults <- list(colour = "red", width = 0.2)
+  args <- c(args, defaults[setdiff(names(defaults), names(args))])
+  do.call(ggplot2::stat_summary, c(list(fun.data = fun, geom = geom), args))
 }
 
 #' This function normalizes the values in a vector to the range \[new_min, new_max\]
 #' based on their original range \[old_min, old_max\].
+#'
+#' @details
+#' 'datawizard' has another function with this name. Write \code{colleyRstats::normalize()}
+#' when 'datawizard' or 'easystats' is attached after this package.
 #'
 #' @param x_vector A numeric vector that you want to normalize.
 #' @param old_min The minimum value in the original scale of the data.
@@ -200,6 +209,15 @@ normalize <- function(x_vector, old_min, old_max, new_min, new_max) {
   writeLines(body, con = path)
   message("Wrote results to '", path, "'.")
   invisible(path)
+}
+
+
+# Internal: say that an earlier file stays as it is, because a manuscript that
+# \input{}s it would silently keep the old numbers.
+.warn_not_written <- function(sink_to) {
+  if (!is.null(sink_to)) {
+    warning("Nothing to report, so '", sink_to, "' was not written.", call. = FALSE)
+  }
 }
 
 
@@ -308,11 +326,17 @@ latex_escape <- function(x) {
 #' \code{options(colleyRstats.macros = FALSE)}.
 #'
 #' @param x A character vector of report text.
+#' @param format `"latex"` (default), or `"markdown"` for Quarto and R Markdown.
+#'   Pandoc leaves LaTeX commands out of HTML and Word documents, so the names in
+#'   \code{\\textit{}} and \code{\\texttt{}} disappear there. `"markdown"` writes
+#'   them as Markdown. The statistics stay LaTeX math, which Pandoc converts.
 #' @return The text with the macros expanded to standard LaTeX math.
 #' @export
 #' @examples
 #' expand_latex_macros("A significant effect (\\F{2}{57}{4.50}, \\p{0.012}).")
-expand_latex_macros <- function(x) {
+#' expand_latex_macros("\\textit{A} vs.\\ \\textit{B} (\\p{0.012})", format = "markdown")
+expand_latex_macros <- function(x, format = c("latex", "markdown")) {
+  format <- match.arg(format)
   x <- as.character(x)
   rp <- function(pat, repl) x <<- gsub(pat, repl, x, perl = TRUE)
   # three-argument F macro first
@@ -330,29 +354,55 @@ expand_latex_macros <- function(x) {
   rp("\\\\rankbiserial\\{([^{}]*)\\}", "$r_{rb} = \\1$")
   rp("\\\\effectsize\\{([^{}]*)\\}", "$r = \\1$")
   rp("\\\\chisq", "$\\\\chi^2$")
-  x
+  if (format == "markdown") .latex_text_to_markdown(x) else x
+}
+
+# Internal: the text commands of latex_escape() and of the sentences as Markdown. Escaped
+# characters such as "\_" are the same in both.
+.latex_text_to_markdown <- function(x) {
+  symbols <- c(asciitilde = "~", asciicircum = "^", less = "<", greater = ">", backslash = "\\")
+  for (s in names(symbols)) {
+    x <- gsub(paste0("\\text", s, "{}"), paste0("\\", symbols[[s]]), x, fixed = TRUE)
+  }
+  replace <- function(command, f) {
+    at <- gregexpr(paste0("\\\\", command, "\\{(?:[^{}\\\\]|\\\\.)*\\}"), x, perl = TRUE)
+    regmatches(x, at) <<- lapply(regmatches(x, at), function(m) {
+      f(substr(m, nchar(command) + 3L, nchar(m) - 1L))
+    })
+  }
+  replace("textit", function(s) paste0("*", gsub("([*`[])", "\\\\\\1", s), "*"))
+  replace("texttt", function(s) paste0("`", gsub("\\\\(.)", "\\1", s), "`"))
+  # A name that is a command, such as "\cond{}"
+  gsub("\\\\([A-Za-z]+)\\{\\}", "\\1", x)
 }
 
 # Internal: number formatting for reported statistics (fixed decimal places).
+# A value that rounds to zero is printed without a minus sign.
 .fmt_num <- function(x, digits = 2) {
-  sprintf(paste0("%.", digits, "f"), x)
+  sub("^-(0(\\.0*)?)$", "\\1", sprintf("%.*f", as.integer(digits), x))
 }
+
+# Internal: the number of decimals for values that differ by about `width`: two, or
+# more when `width` is below .05. A slope per millisecond is not "0.00 [0.00, 0.00]".
+.decimals <- function(width) {
+  if (isTRUE(width > 0 && width < 0.05)) 1 + ceiling(-log10(width)) else 2
+}
+
+# Internal: an estimate and its confidence limits, c(estimate, low, high), as text.
+.fmt_estimate <- function(x) .fmt_num(x, .decimals(x[[3L]] - x[[2L]]))
 
 # Internal: degrees of freedom for display. Integer dfs stay integers; the
 # fractional ones produced by Greenhouse-Geisser corrections or Kenward-Roger /
 # Welch approximations are rounded, so a sentence reads "F(1.81, 66.92)"
-# instead of "F(1.80875305770353, 66.9238631350305)".
+# instead of "F(1.80875305770353, 66.9238631350305)". sprintf() does not depend on
+# options(digits) and options(OutDec), as format() does.
 .fmt_df <- function(x, digits = 2) {
   if (is.null(x) || length(x) == 0) {
     return(x)
   }
   num <- suppressWarnings(as.numeric(x))
-  ifelse(is.na(num), as.character(x),
-    ifelse(num == round(num),
-      format(round(num), trim = TRUE, scientific = FALSE),
-      format(round(num, digits), trim = TRUE, scientific = FALSE)
-    )
-  )
+  whole <- is.infinite(num) | abs(num - round(num)) < 1e-6
+  ifelse(is.na(num), as.character(x), ifelse(whole, sprintf("%.0f", num), .fmt_num(num, digits)))
 }
 
 # Internal: "An" before a word that is read starting with a vowel sound, "A"
@@ -406,6 +456,12 @@ expand_latex_macros <- function(x) {
 # such column keeps whatever it did before.
 .adjustment_is_none <- function(adjust) {
   !is.null(adjust) && tolower(adjust) %in% c("none", "no")
+}
+
+
+# Internal: TRUE for the test that adjusts its p-values for all pairs by itself.
+.is_games_howell <- function(test) {
+  if (is.null(test)) FALSE else tolower(trimws(as.character(test))) %in% "games-howell"
 }
 
 
@@ -463,6 +519,14 @@ expand_latex_macros <- function(x) {
   out
 }
 
+# Internal: a confidence level as a percentage, such as 95 or 99.5.
+.fmt_percent <- function(level) sub("\\.?0+$", "", .fmt_num(100 * level, 3))
+
+# Internal: a significance level for display, with all of its decimals.
+.fmt_alpha <- function(alpha) {
+  .fmt_bounded(alpha, max(2L, nchar(sub("^[^.]*\\.?", "", format(alpha, scientific = FALSE)))))
+}
+
 # Internal: the LaTeX rendering of a statsExpressions effect size.
 #
 # `ggstatsplot::extract_stats(p)$subtitle_data` carries the effect size in
@@ -478,16 +542,43 @@ expand_latex_macros <- function(x) {
 # within [-1, 1]. Only the bounded ones may lose their leading zero under APA
 # style, which is what .fmt_bounded() does; the rest go through .fmt_num().
 #
+# `n_welch` is the number of observations of a Welch ANOVA, see .omega2().
+#
 # Unrecognised names are printed verbatim rather than guessed at. The robust
 # tests in particular return long descriptive names ("Explanatory measure of
 # effect size") that already read as English.
 .effect_size_tex <- function(name, value, digits = 2, low = NULL, high = NULL,
-                             conf_level = 0.95, f = NULL, df = NULL, df_error = NULL) {
+                             conf_level = 0.95, f = NULL, df = NULL, df_error = NULL,
+                             n_welch = NULL) {
   base <- .effect_size_tex_point(name, value, digits)
   if (!nzchar(base)) {
     return(base)
   }
+  if (!is.null(n_welch)) {
+    lim <- .fmt_bounded(.omega2_ci(f, df, df_error, conf_level, n_welch), digits)
+    return(paste0(base, ", ", .fmt_percent(conf_level), "\\% CI: [", lim[[1L]], ", ", lim[[2L]], "]"))
+  }
   paste0(base, .effect_ci_text(name, value, low, high, conf_level, f, df, df_error, digits))
+}
+
+# Internal: omega squared of a one-way design from the F statistic and the number
+# of observations. effectsize::F_to_omega2() (1.0.3) replaces the latter by
+# df1 + df2 + 1. For Welch's test this sum is too small, because its df2 is: with
+# equal variances and five groups, the effect came out twice as large.
+.omega2 <- function(f, df1, n) {
+  max(0, df1 * (f - 1) / (df1 * (f - 1) + n))
+}
+
+# Internal: two-sided confidence limits of omega squared from an F statistic. The
+# limits of the noncentrality parameter are those behind effectsize::F_to_eta2(),
+# and the population value of omega squared is ncp / (ncp + n).
+# effectsize::F_to_omega2() (1.0.3) applies the bias correction of the estimate to
+# the limits as well, so its interval is too narrow and can be [0, 0].
+.omega2_ci <- function(f, df1, df2, conf_level = 0.95, n = df1 + df2 + 1) {
+  eta <- effectsize::F_to_eta2(f, df1, df2, ci = conf_level, alternative = "two.sided")
+  eta <- c(eta$CI_low, eta$CI_high)
+  ncp <- df2 * eta / (1 - eta)
+  ncp / (ncp + n)
 }
 
 # Internal: the confidence interval that follows an effect size, always
@@ -497,10 +588,11 @@ expand_latex_macros <- function(x) {
 # eta, omega and epsilon squared and Kendall's W of its ANOVA-type and rank
 # tests (effectsize's default `alternative = "greater"`); printing such a
 # bound as "95% CI: [low, 1.00]" misstates it. For an F-based eta or omega
-# squared the two-sided interval is recomputed with effectsize::F_to_*(...,
-# alternative = "two.sided") from the test's F and df, provided that reproduces
-# the reported point estimate; otherwise (and for the rank-based coefficients)
-# the one-sided lower bound is printed and named as such.
+# squared the two-sided interval is recomputed from the test's F and df
+# (effectsize::F_to_eta2(..., alternative = "two.sided"), .omega2_ci()), provided
+# that effectsize::F_to_*() reproduces the reported point estimate; otherwise (and
+# for the rank-based coefficients) the one-sided lower bound is printed and named
+# as such.
 .effect_ci_text <- function(name, value, low, high, conf_level = 0.95,
                             f = NULL, df = NULL, df_error = NULL, digits = 2) {
   num <- function(x) if (is.null(x) || length(x) == 0L) NA_real_ else suppressWarnings(as.numeric(x)[1])
@@ -509,13 +601,14 @@ expand_latex_macros <- function(x) {
   hi <- num(high)
   cl <- num(conf_level)
   if (is.na(cl)) cl <- 0.95
-  if (is.na(lo) || is.na(hi)) {
+  key <- tolower(if (is.null(name) || length(name) == 0L || is.na(name[1])) "" else as.character(name)[1])
+  rank_biserial <- grepl("rank biserial", key, fixed = TRUE)
+  if (is.na(lo) || is.na(hi) || (rank_biserial && anyNA(.rb_limits(est, lo, hi)))) {
     return("")
   }
-  key <- tolower(if (is.null(name) || length(name) == 0L || is.na(name[1])) "" else as.character(name)[1])
   pct <- paste0(format(round(100 * cl, 1), trim = TRUE), "\\%")
   squared_or_w <- grepl("eta2|omega2|epsilon2|kendall's w|cramer|cohen's w|pearson's c", key)
-  bounded <- squared_or_w || grepl("rank biserial", key, fixed = TRUE)
+  bounded <- squared_or_w || rank_biserial
   fmt <- if (bounded) .fmt_bounded else .fmt_num
 
   if (squared_or_w && is.finite(hi) && hi >= 1 - 1e-8) {
@@ -537,8 +630,8 @@ expand_latex_macros <- function(x) {
       )
       if (!is.null(two) && all(c("CI_low", "CI_high") %in% names(two)) &&
           is.finite(est) && abs(two[[1]][1] - est) < 0.005) {
-        return(paste0(", ", pct, " CI: [", fmt(two$CI_low[1], digits), ", ",
-                      fmt(two$CI_high[1], digits), "]"))
+        lim <- if (grepl("omega2", key)) .omega2_ci(fv, d1, d2, cl) else c(two$CI_low[1], two$CI_high[1])
+        return(paste0(", ", pct, " CI: [", fmt(lim[[1]], digits), ", ", fmt(lim[[2]], digits), "]"))
       }
     }
     return(paste0(", lower bound of the one-sided ", pct, " CI: ", fmt(lo, digits)))
@@ -729,11 +822,21 @@ check_normality_by_group <- function(data, x, y, subject = NULL, p_adjust = "hol
   if (!is.numeric(data[[y]])) {
     val <- data[[y]]
     if (is.factor(val)) val <- as.character(val)
-    val <- suppressWarnings(as.numeric(val))
-    if (all(is.na(val))) {
+    if (is.character(val)) val[!nzchar(trimws(val))] <- NA
+    num <- suppressWarnings(as.numeric(val))
+    text <- unique(val[is.na(num) & !is.na(val)])
+    if (length(text)) {
+      warning(
+        "`", y, "` holds text that is not a number (", paste0("'", utils::head(text, 3), "'", collapse = ", "),
+        if (length(text) > 3) ", ..." else "", "); ",
+        if (all(is.na(num))) "normality cannot be tested." else "these values are left out of the normality check.",
+        call. = FALSE
+      )
+    }
+    if (all(is.na(num))) {
       return(FALSE)
-    } # Non-numeric data
-    data[[y]] <- val
+    }
+    data[[y]] <- num
   }
 
   if (is.null(subject)) {
@@ -992,7 +1095,7 @@ check_homogeneity_by_group <- function(data, x, y) {
   # grouped tibble, and only the first of those results would be read below.
   # The grouping column becomes a factor, because car::leveneTest() refuses a
   # numeric one ("not appropriate with quantitative explanatory variables").
-  d <- as.data.frame(data)[, c(x, y), drop = FALSE]
+  d <- .plain_numbers(as.data.frame(data)[, c(x, y), drop = FALSE], y)
   d[[x]] <- if (is.factor(d[[x]])) droplevels(d[[x]]) else factor(d[[x]])
 
   # reformulate() + backticks, not paste(): "Mental Demand ~ cond" does not parse
@@ -1056,7 +1159,8 @@ check_homogeneity_by_group <- function(data, x, y) {
 #' \eqn{r} is returned as a magnitude (non-negative); read the direction of the
 #' effect from the data. With an exact p-value (small samples without ties) the
 #' recovered \eqn{z} is the normal deviate matching that p-value rather than
-#' the test's normal-approximation statistic.
+#' the test's normal-approximation statistic, and \eqn{r} can be above 1. Use
+#' \code{exact = FALSE} in [stats::wilcox.test()].
 #'
 #' @param wilcoxModel the Wilcox model (an \code{htest} object from
 #'   [stats::wilcox.test()]); its \code{alternative} is taken into account.
@@ -1100,10 +1204,17 @@ rFromWilcox <- function(wilcoxModel, N) {
   # direction (a two-sided p always yields a negative z), so the raw quotient
   # would report a sign unrelated to the true direction.
   r <- abs(z / sqrt(N))
+  if (isTRUE(r > 1)) {
+    warning(
+      "r is above 1. The formula needs the normal approximation (`exact = FALSE` in wilcox.test()) ",
+      "and the number of all observations as `N`.",
+      call. = FALSE
+    )
+  }
 
   msg <- sprintf(
-    "%s Effect Size, r = %.3f, z = %.3f",
-    wilcoxModel$data.name, r, z
+    "%s Effect Size, r = %s, z = %s",
+    wilcoxModel$data.name, .fmt_bounded(r, 3), .fmt_num(z, 3)
   )
   message(msg)
 
@@ -1178,8 +1289,8 @@ rFromWilcoxAdjusted <- function(wilcoxModel, N, adjustFactor) {
   r <- abs(z / sqrt(N))
 
   msg <- sprintf(
-    "%s Effect Size, r = %.3f, z = %.3f",
-    wilcoxModel$data.name, r, z
+    "%s Effect Size, r = %s, z = %s",
+    wilcoxModel$data.name, .fmt_bounded(r, 3), .fmt_num(z, 3)
   )
   message(msg)
   invisible(list(r = r, z = z, text = msg))
@@ -1260,11 +1371,7 @@ rFromNPAV <- function(pvalue, N, alternative = "two.sided", df1 = NULL) {
   # would report a sign unrelated to the true direction.
   r <- abs(z / sqrt(N))
 
-  stringtowrite <- sprintf(
-    "\\effectsize{%s}, Z=%s",
-    format(round(r, 3), trim = TRUE, nsmall = 3),
-    format(round(z, 2), trim = TRUE, nsmall = 2)
-  )
+  stringtowrite <- sprintf("\\effectsize{%s}, Z=%s", .fmt_bounded(r, 3), .fmt_num(z))
   message(stringtowrite)
   invisible(list(r = r, z = z, text = stringtowrite))
 }
@@ -1374,8 +1481,11 @@ debug_contr_error <- function(dat, subset_vec = NULL) {
 #'   between-subject factors (those constant within a participant), with the
 #'   Brown-Forsythe test across their groups at each combination of the
 #'   within-subject factors (Holm-corrected). For within-subject factors the
-#'   corresponding assumption is sphericity, which [rstatix::anova_test()]
-#'   tests (Mauchly) and corrects (Greenhouse-Geisser) itself. More than one
+#'   corresponding assumption is sphericity; apply the Greenhouse-Geisser
+#'   correction unconditionally with
+#'   \code{rstatix::get_anova_table(res, correction = "GG")} (the default
+#'   \code{"auto"} corrects only after a significant Mauchly test, which has
+#'   low power at small samples). More than one
 #'   row per participant and cell is an error: aggregate repeated trials
 #'   first.
 #'
@@ -1452,7 +1562,7 @@ checkAssumptionsForAnova <- function(data, y, factors, subject = NULL) {
   }
 
   # Work on a copy holding only the analysed columns, with complete rows.
-  d <- as.data.frame(data)[, unique(c(y, factors, subject)), drop = FALSE]
+  d <- .plain_numbers(as.data.frame(data)[, unique(c(y, factors, subject)), drop = FALSE], y)
   d <- d[stats::complete.cases(d), , drop = FALSE]
   not_empty(d, msg = "No complete rows in `data` for the given `y`, `factors` and `subject`.")
   if (!is.numeric(d[[y]])) {
@@ -1487,9 +1597,6 @@ checkAssumptionsForAnova <- function(data, y, factors, subject = NULL) {
     cells <- interaction(d[factors], drop = TRUE, sep = ":")
   }
 
-  fmt_p <- function(p) {
-    if (is.na(p)) "p = NA" else if (p < 0.001) "p < 0.001" else paste0("p = ", .fmt_p_number(p))
-  }
   rhs <- paste(.bt(factors), collapse = " * ")
   model_txt <- paste(y, "~", paste(factors, collapse = " * "))
 
@@ -1566,7 +1673,7 @@ checkAssumptionsForAnova <- function(data, y, factors, subject = NULL) {
   # Decide, naming the first assumption that fails.
   res_row <- residual_tests[1, ]
   res_txt <- paste0("Shapiro-Wilk on ", res_label, ": ",
-                    if (isTRUE(res_row$testable)) paste0("W = ", .fmt_num(res_row$W, 3), ", ", fmt_p(res_row$p_value)) else "not testable")
+                    if (isTRUE(res_row$testable)) paste0("W = ", .fmt_num(res_row$W, 3), ", ", .fmt_p_text(res_row$p_value)) else "not testable")
   text <- NULL
   if (!isTRUE(res_row$testable)) {
     text <- paste0("Normality of the model residuals (", model_txt, ") could not be assessed ",
@@ -1587,7 +1694,7 @@ checkAssumptionsForAnova <- function(data, y, factors, subject = NULL) {
       text <- paste0("You must take the non-parametric ANOVA as normality assumption by groups is violated ",
                      "(Shapiro-Wilk per cell, ", sub("^Shapiro-Wilk test per cell \\((.*)\\)$", "\\1", method[["groupwise"]]),
                      "; cell ", gt$group[worst], ": W = ", .fmt_num(gt$W[worst], 3), ", ",
-                     fmt_p(gt$p_adjusted[worst]), ").")
+                     .fmt_p_text(gt$p_adjusted[worst]), ").")
     }
   }
   if (is.null(text) && !is.null(homogeneity)) {
@@ -1600,7 +1707,7 @@ checkAssumptionsForAnova <- function(data, y, factors, subject = NULL) {
       text <- paste0("You must take the non-parametric ANOVA as the ", .BROWN_FORSYTHE, " is significant (",
                      if (nrow(homogeneity) > 1) paste0("at ", hr$cell, ", Holm-adjusted: ") else "",
                      "F(", .fmt_df(hr$df1), ", ", .fmt_df(hr$df2), ") = ", .fmt_num(hr$statistic),
-                     ", ", fmt_p(hr$p_adjusted), ").")
+                     ", ", .fmt_p_text(hr$p_adjusted), ").")
     }
   }
 
@@ -1613,13 +1720,15 @@ checkAssumptionsForAnova <- function(data, y, factors, subject = NULL) {
     if (!is.null(homogeneity)) {
       hr <- homogeneity[which.min(homogeneity$p_adjusted), ]
       checks <- c(checks, paste0(.BROWN_FORSYTHE, ": F(", .fmt_df(hr$df1), ", ", .fmt_df(hr$df2), ") = ",
-                                 .fmt_num(hr$statistic), ", ", fmt_p(hr$p_adjusted),
+                                 .fmt_num(hr$statistic), ", ", .fmt_p_text(hr$p_adjusted),
                                  if (nrow(homogeneity) > 1) " (smallest Holm-adjusted)" else ""))
     }
     if (design != "between") {
       checks <- c(checks, paste0(
         "sphericity of the within-subject factor(s) ", paste(within, collapse = ", "),
-        " is tested (Mauchly) and corrected (Greenhouse-Geisser) by rstatix::anova_test()"
+        " is corrected by rstatix::anova_test(); take the Greenhouse-Geisser-corrected table with ",
+        "rstatix::get_anova_table(res, correction = \"GG\") rather than the default ",
+        "correction = \"auto\", which depends on a significant Mauchly test"
       ))
     }
     text <- paste0("You may take parametric ANOVA (function anova_test). Checks: ",
@@ -1642,9 +1751,14 @@ checkAssumptionsForAnova <- function(data, y, factors, subject = NULL) {
 #'
 #' @description
 #' Replace all occurrences of given values in all columns of a data frame.
-#' Factor levels are preserved (and extended by the replacement values), and
-#' numeric/logical columns are only touched where a value actually matches, so
+#' The levels of a factor are renamed in place, so their order does not change, and
+#' an ordered factor stays ordered. A replacement by \code{NA} removes the level.
+#' Numeric and logical columns are only touched where a value actually matches, so
 #' unrelated entries keep their exact binary representation.
+#'
+#' @details
+#' 'dplyr' (1.2.0 and later) has another function with this name for vectors. Write
+#' \code{colleyRstats::replace_values()} when 'dplyr' is attached after this package.
 #'
 #' @param data The input data frame to be modified.
 #' @param to_replace A vector of values to be replaced within the data frame. This must be the same length as `replace_with`.
@@ -1667,79 +1781,88 @@ checkAssumptionsForAnova <- function(data, y, factors, subject = NULL) {
 #' )
 #' }
 replace_values <- function(data, to_replace, replace_with) {
+  if (!is.data.frame(data)) {
+    stop("`data` must be a data frame. For a vector, use dplyr::replace_values().", call. = FALSE)
+  }
   if (length(to_replace) != length(replace_with)) {
     stop("Length of 'to_replace' and 'replace_with' must be the same.")
   }
 
-  # Create a named vector for replacements
-  replace_map <- setNames(replace_with, to_replace)
+  if (is.factor(to_replace)) to_replace <- as.character(to_replace)
+  if (is.factor(replace_with)) replace_with <- as.character(replace_with)
 
-  # Apply replacements column-wise. Only the matching entries are touched:
-  # round-tripping a whole numeric column through as.character()/as.numeric()
-  # would silently lose precision in values that were never replaced
-  # (as.character() keeps only 15 significant digits).
+  # Numbers as text without the scientific notation of as.character(100000).
+  as_text <- function(v) {
+    out <- as.character(v)
+    if (is.numeric(v)) {
+      ok <- !is.na(v)
+      out[ok] <- vapply(v[ok], format, character(1), digits = 15, scientific = FALSE, trim = TRUE)
+    }
+    out
+  }
+  # Numbers in one notation: 100000L is "100000", 100000 is "1e+05".
+  as_number <- function(v) as.character(suppressWarnings(as.numeric(v)))
+
+  # For each value, its position in `to_replace`, or NA. Text can hold a number
+  # in either notation.
+  position <- function(column) {
+    at <- if (is.numeric(column)) {
+      match(as_number(column), as_number(as_text(to_replace)))
+    } else {
+      column <- as.character(column)
+      plain <- match(column, as_text(to_replace))
+      ifelse(is.na(plain), match(column, as.character(to_replace)), plain)
+    }
+    at[is.na(column) & !is.nan(column)] <- NA
+    at
+  }
+
+  # Only the matching entries are touched: round-tripping a whole numeric column
+  # through as.character()/as.numeric() would silently lose precision in values
+  # that were never replaced (as.character() keeps only 15 significant digits).
   data[] <- lapply(data, function(column) {
-    # Convert factors to characters and restore factor levels after replacement
     if (is.factor(column)) {
-      column_chr <- as.character(column)
-      hits <- !is.na(column_chr) & column_chr %in% names(replace_map)
-      if (!any(hits)) {
-        return(column)
-      }
-      column_chr[hits] <- replace_map[column_chr[hits]]
-      new_levels <- unique(c(levels(column), replace_with))
-      return(factor(column_chr, levels = new_levels))
+      # Renamed in place: ordered factors stay ordered, and the order of the levels
+      # does not change.
+      at <- position(levels(column))
+      levels(column)[!is.na(at)] <- as_text(replace_with[at[!is.na(at)]])
+      return(column)
     }
+    if (!is.character(column) && !is.logical(column) && !is.numeric(column)) {
+      return(column)
+    }
+    at <- position(column)
+    hits <- !is.na(at)
+    if (!any(hits)) {
+      return(column)
+    }
+    new <- replace_with[at[hits]]
 
-    # Replace values for character columns
     if (is.character(column)) {
-      hits <- !is.na(column) & column %in% names(replace_map)
-      if (any(hits)) {
-        column[hits] <- replace_map[column[hits]]
-      }
+      column[hits] <- as_text(new)
       return(column)
     }
 
-    # Logical/numeric columns: match on the character representation, replace
-    # in place, and only if the replacements are type-compatible
-    if (is.logical(column) || is.numeric(column)) {
-      column_chr <- as.character(column)
-      hits <- !is.na(column_chr) & column_chr %in% names(replace_map)
-      if (!any(hits)) {
-        return(column)
-      }
-      replacement_chr <- unname(replace_map[column_chr[hits]])
-
-      if (is.logical(column)) {
-        coerced <- as.logical(replacement_chr)
-        if (any(is.na(coerced) & !is.na(replacement_chr))) {
-          stop("Replacement values are incompatible with logical columns.")
-        }
-        column[hits] <- coerced
-        return(column)
-      }
-
-      coerced <- suppressWarnings(as.numeric(replacement_chr))
-      if (any(is.na(coerced) & !is.na(replacement_chr))) {
-        stop("Replacement values are incompatible with numeric columns.")
-      }
-      if (is.integer(column)) {
-        fits_integer <- is.na(coerced) | (
-          is.finite(coerced) & coerced == trunc(coerced) &
-            coerced >= -.Machine$integer.max & coerced <= .Machine$integer.max
-        )
-        if (all(fits_integer)) {
-          coerced <- as.integer(coerced)
-        } else {
-          # Preserve fractional or large replacements instead of truncating
-          # them (or turning an integer overflow into NA).
-          column <- as.numeric(column)
-        }
-      }
-      column[hits] <- coerced
-      return(column)
+    # Logical and numeric columns: replace in place, and only if the
+    # replacements are type-compatible.
+    coerced <- if (is.logical(column)) as.logical(new) else suppressWarnings(as.numeric(new))
+    if (any(is.na(coerced) & !is.na(new))) {
+      stop("Replacement values are incompatible with ", if (is.logical(column)) "logical" else "numeric", " columns.")
     }
-
+    if (is.integer(column)) {
+      fits_integer <- is.na(coerced) | (
+        is.finite(coerced) & coerced == trunc(coerced) &
+          coerced >= -.Machine$integer.max & coerced <= .Machine$integer.max
+      )
+      if (all(fits_integer)) {
+        coerced <- as.integer(coerced)
+      } else {
+        # Preserve fractional or large replacements instead of truncating them
+        # (or turning an integer overflow into NA).
+        column <- as.numeric(column)
+      }
+    }
+    column[hits] <- coerced
     column
   })
 
@@ -1761,11 +1884,14 @@ replace_values <- function(data, to_replace, replace_with) {
 #'
 #' @param input_filepath String, the file path of the input Excel file.
 #' @param sheetName String, the name of the sheet to read from the Excel file. Default is "Results".
+#'   When the file has no such sheet, the first one is read and a message says so.
 #' @param marker String, the string that identifies the start of a new section of columns. Default is "videoinfo".
 #' @param id_col String, the name of the column to use as the ID column. Default is "ID".
-#' @param output_filepath String, the file path for the output Excel file.
+#' @param output_filepath String, the file path for the output Excel file. An
+#'   existing file is kept: the data are then written to \code{<name>_1.xlsx}
+#'   (or the next free number) and a message names the file.
 #'
-#' @return None, writes the reshaped data to an Excel file specified by output_filepath.
+#' @return Invisibly, the path of the Excel file that was written.
 #' @export
 #'
 #' @examples
@@ -1804,11 +1930,11 @@ reshape_data <- function(input_filepath, sheetName = "Results", marker = "videoi
     stop("Packages 'readxl' and 'writexl' are required for reshape_data(). Please install them.")
   }
 
-  # Read the Excel file into a data frame. If the requested sheet is missing,
-  # fall back to the first available sheet to keep the helper robust for
-  # single-sheet workbooks created on the fly (e.g., in tests).
   available_sheets <- readxl::excel_sheets(input_filepath)
   sheet_to_read <- if (sheetName %in% available_sheets) sheetName else available_sheets[[1]]
+  if (!identical(sheet_to_read, sheetName)) {
+    message("No sheet '", sheetName, "' in the file; reading the first sheet, '", sheet_to_read, "'.")
+  }
   df <- readxl::read_excel(input_filepath, sheet = sheet_to_read)
 
   .check_columns(df, id_col, data_arg = "the sheet")
@@ -1866,8 +1992,13 @@ reshape_data <- function(input_filepath, sheetName = "Results", marker = "videoi
     counter <- counter + 1
   }
 
+  if (!identical(new_output_filepath, output_filepath)) {
+    message("'", output_filepath, "' exists already; writing to '", new_output_filepath, "'.")
+  }
+
   # Write the long-form data frame to a new Excel file
   writexl::write_xlsx(long_df, new_output_filepath)
+  invisible(new_output_filepath)
 }
 
 
@@ -1885,6 +2016,16 @@ reshape_data <- function(input_filepath, sheetName = "Results", marker = "videoi
       "per objective (no NAs).",
       call. = FALSE
     )
+  }
+  if (!is.null(names(maximise))) {
+    if (!setequal(names(maximise), objectives) || length(maximise) != length(objectives)) {
+      stop(
+        "The names of `maximise` (", paste(names(maximise), collapse = ", "), ") must be the objectives (",
+        paste(objectives, collapse = ", "), ").",
+        call. = FALSE
+      )
+    }
+    return(unname(maximise[objectives]))
   }
   n <- length(objectives)
   if (length(maximise) == 1L) {
@@ -1928,8 +2069,9 @@ reshape_data <- function(input_filepath, sheetName = "Results", marker = "videoi
 #'   other rating-scale outcomes -- or a logical vector with one entry per
 #'   objective for a mixed problem, e.g.
 #'   \code{c(TRUE, TRUE, FALSE)} to maximise the first two and minimise the
-#'   third. Objectives flagged \code{TRUE} are negated internally, so you no
-#'   longer need to pass negated copies of your own columns.
+#'   third. A vector with names is matched to \code{objectives} by name. Objectives
+#'   flagged \code{TRUE} are negated internally, so you no longer need to pass
+#'   negated copies of your own columns.
 #'
 #' @return A data frame with the same columns as `data`, along with an additional column, `PARETO_EMOA`, which is `TRUE` for rows that are on the Pareto front and `FALSE` otherwise.
 #'   Identical rows share one verdict (a copy of a non-dominated point is
@@ -2018,8 +2160,9 @@ add_pareto_emoa_column <- function(data, objectives, maximise = FALSE) {
 #'   better for every objective -- as it is for trust, acceptance, perceived
 #'   safety and most other rating-scale outcomes -- or a logical vector with one
 #'   entry per objective for a mixed problem, e.g. \code{c(TRUE, TRUE, FALSE)}
-#'   to maximise the first two and minimise the third. This removes the need to
-#'   pass negated copies of your own columns.
+#'   to maximise the first two and minimise the third. A vector with names is
+#'   matched to \code{objectives} by name. This removes the need to pass negated
+#'   copies of your own columns.
 #'
 #' @return A data frame with the same columns as `data`, along with an additional column, `PARETO_MOOCORE`, which is `TRUE` for rows that are on the Pareto front and `FALSE` otherwise.
 #'   Identical rows share one verdict: every copy of a non-dominated point is
@@ -2302,13 +2445,15 @@ remove_outliers_REI <- function(df, header = FALSE, variables = "", range = c(1,
       "row is flagged.",
       call. = FALSE
     )
-    testDF$Percentile <- NA_real_
+    percentile <- rep(NA_real_, length(rei))
   } else {
-    testDF$Percentile <- round(stats::pnorm(rei, mean = mean(rei, na.rm = TRUE), sd = rei_sd), digits = 2) * 100
+    percentile <- 100 * stats::pnorm(rei, mean = mean(rei, na.rm = TRUE), sd = rei_sd)
   }
+  # Flags use the exact percentile; rounding first would flag the outer 5.5%.
+  testDF$Percentile <- round(percentile)
   testDF$Suspicious <- "No"
-  testDF$Suspicious[which(testDF$Percentile <= 10 | testDF$Percentile >= 90)] <- "Maybe"
-  testDF$Suspicious[which(testDF$Percentile <= 5 | testDF$Percentile >= 95)] <- "Yes"
+  testDF$Suspicious[which(percentile <= 10 | percentile >= 90)] <- "Maybe"
+  testDF$Suspicious[which(percentile <= 5 | percentile >= 95)] <- "Yes"
   testDF$Suspicious[is.na(rei)] <- NA_character_
 
   return(testDF)

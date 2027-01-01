@@ -3,8 +3,7 @@
 \name{ggbetweenstatsWithPriorNormalityCheck}
 \alias{ggbetweenstatsWithPriorNormalityCheck}
 \alias{plot_between_stats}
-\title{Check the data's distribution. If non-normal, take the non-parametric variant of \emph{ggbetweenstats}.
-x and y have to be in parentheses, e.g., "ConditionID".}
+\title{Compare independent groups with \emph{ggbetweenstats}}
 \usage{
 ggbetweenstatsWithPriorNormalityCheck(
   data,
@@ -13,7 +12,8 @@ ggbetweenstatsWithPriorNormalityCheck(
   ylab,
   xlabels = NULL,
   showPairwiseComp = TRUE,
-  plotType = "boxviolin"
+  plotType = "boxviolin",
+  selection = c("prespecified", "pretest")
 )
 
 plot_between_stats(
@@ -23,7 +23,8 @@ plot_between_stats(
   ylab,
   xlabels = NULL,
   showPairwiseComp = TRUE,
-  plotType = "boxviolin"
+  plotType = "boxviolin",
+  selection = c("prespecified", "pretest")
 )
 }
 \arguments{
@@ -31,11 +32,13 @@ plot_between_stats(
 
 \item{x}{the independent variable, most likely "ConditionID"}
 
-\item{y}{the dependent variable under investigation}
+\item{y}{the dependent variable under investigation. A time difference
+keeps its unit, which a message names.}
 
 \item{ylab}{label to be shown for the dependent variable}
 
-\item{xlabels}{labels to be used for the x-axis}
+\item{xlabels}{labels to be used for the x-axis: one per level of \code{x}, in the
+order of the levels, or named by level, e.g. \code{c(a = "Baseline")}}
 
 \item{showPairwiseComp}{whether to show the significant pairwise comparisons
 (\code{TRUE}, default) or none (\code{FALSE}). With \code{FALSE} no
@@ -43,21 +46,44 @@ pairwise table is computed either, so \code{\link[=reportggstatsplotPostHoc]{rep
 nothing to report from the plot.}
 
 \item{plotType}{either "box", "violin", or "boxviolin" (default)}
+
+\item{selection}{\code{"prespecified"} (default) always uses the parametric
+test (Welch's for independent groups; a paired t-test or a
+Greenhouse-Geisser-corrected repeated-measures ANOVA within subjects) and
+labels the means; the test is chosen from the design, not from a
+normality check. \code{"pretest"} reproduces colleyRstats 0.3.2: a
+Shapiro-Wilk check chooses between the parametric and the rank-based
+test (known problem: a non-significant Shapiro-Wilk test is not evidence
+of normality).}
 }
 \value{
 A \code{ggplot} object produced by \code{ggstatsplot::ggbetweenstats}, which can be printed or further modified with \code{+}.
 }
 \description{
-For independent groups: one row per participant. If the group-wise
-normality check (\code{\link[=check_normality_by_group]{check_normality_by_group()}}) passes, ggstatsplot runs
-Welch's t-test (two groups) or Welch's one-way ANOVA with Games-Howell
-post-hoc tests and labels the means; none of these assume equal variances,
-which is why no Levene test is run. Otherwise it runs a Wilcoxon rank-sum
-(Mann-Whitney) or Kruskal-Wallis test with Dunn post-hoc tests and labels
-the medians. Post-hoc p-values are Holm-adjusted. Rows without a group or an
-outcome are dropped, and the grouping column is treated as a factor, so
-numeric condition codes are categories.
+For independent groups: one row per participant. By default
+(\code{selection = "prespecified"}) the figure shows Welch's t-test (two groups)
+or Welch's one-way ANOVA with Games-Howell post-hoc tests, and labels the
+means; none of these assume equal variances, which is why no Levene test is
+run. Omega squared of Welch's ANOVA has the value of \code{\link[=reportggstatsplot]{reportggstatsplot()}},
+which is smaller than the one of 'ggstatsplot'. With \code{selection = "pretest"} a group-wise normality check
+(\code{\link[=check_normality_by_group]{check_normality_by_group()}}) decides: if it passes, the same tests are
+used, otherwise a Wilcoxon rank-sum (Mann-Whitney) or Kruskal-Wallis test
+with Dunn post-hoc tests, and the medians are labelled. The Games-Howell test
+adjusts its p-values for all pairs by itself. Those of Dunn's test are
+Holm-adjusted. \code{x} and \code{y} are column names given as strings, e.g.
+\code{"ConditionID"}. Rows without a group or an outcome are dropped, and the
+grouping column is treated as a factor, so numeric condition codes are
+categories.
 }
+\section{Groups without variation}{
+
+Welch's ANOVA is not defined when all values of a group are equal, e.g. because
+nobody made an error there. This group gets a tiny variance, as in
+\code{\link[=fit_recommended]{fit_recommended()}}, and a message says so. Without a defined test, the figure
+shows the data only, and a warning gives the reason, e.g. that a group has a
+single value, or that several groups are constant with different values.
+}
+
 \section{Naming}{
 
 \code{plot_between_stats()} is the spelling used throughout the documentation and

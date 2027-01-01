@@ -15,7 +15,8 @@
 #' @param fit A \code{colley_fit} returned by [fit_recommended()].
 #' @param x Predictor column to display. Defaults to the first predictor; an
 #'   intercept-only fit is displayed as one group.
-#' @param ylab Outcome axis label. Defaults to the outcome column name.
+#' @param ylab Outcome axis label. Defaults to the outcome column name, or to the value that
+#'   replaced it, such as "share of hit = yes".
 #' @param xlabels Optional labels for a categorical predictor, in factor order.
 #' @param show_test Logical. Include the stored omnibus statistics in the
 #'   subtitle. The model name is always shown.
@@ -96,7 +97,7 @@ plot_fit <- function(fit, x = NULL, ylab = NULL, xlabels = NULL, show_test = TRU
   }
   if (identical(fit$converged, FALSE)) caption <- paste(caption, "The model did not converge cleanly.")
   p + ggplot2::labs(x = if (is.null(x)) "" else x,
-    y = if (is.null(ylab)) outcome else ylab,
+    y = if (is.null(ylab)) .outcome_label(rec) else ylab,
     subtitle = paste(stringr::str_wrap(strsplit(subtitle, "\n", fixed = TRUE)[[1L]],
                                       width = 45), collapse = "\n"),
     caption = stringr::str_wrap(caption, width = 45))
@@ -111,15 +112,9 @@ plot_fit <- function(fit, x = NULL, ylab = NULL, xlabels = NULL, show_test = TRU
     row <- tests[i, , drop = FALSE]
     label <- if (row$stat_name == "chisq") "chi-squared" else row$stat_name
     dfs <- c(row$df1, row$df2)
-    dfs <- dfs[!is.na(dfs)]
+    dfs <- dfs[is.finite(dfs)]
     if (length(dfs)) label <- paste0(label, "(", paste(vapply(dfs, .fmt_df, character(1)), collapse = ", "), ")")
-    p <- if (is.na(row$p)) {
-      "p unavailable"
-    } else if (row$p < 0.001) {
-      "p < 0.001"
-    } else {
-      paste0("p = ", .fmt_p_number(row$p))
-    }
+    p <- if (is.na(row$p)) "p unavailable" else .fmt_p_text(row$p)
     paste0(row$term, ": ", label, " = ", .fmt_num(row$statistic), ", ", p)
   }, character(1))
 }

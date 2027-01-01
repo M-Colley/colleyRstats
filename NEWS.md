@@ -1,76 +1,689 @@
-# colleyRstats (development version)
+# colleyRstats 0.4.0
+
+The design of a study now determines the test for a continuous outcome, and
+non-significant results are reported by default. Both change the output of
+existing scripts. To reproduce the tests and numbers of 0.3.2 with
+`fit_recommended()` and `recommend_test()`, pass `selection = "pretest"`,
+`rm_method = "lmm"`, `art_error = "mixed"` and `re_reduction = "legacy"`, and
+`outcome_type = "count"` for outcomes that 0.3.2 classified as counts. The
+corrections under "Wrong or missing results" apply to every setting.
 
 ## BREAKING CHANGES
 
+### Choice of the test
+
+- Test selection no longer depends on Shapiro-Wilk or Levene pre-tests.
+  `recommend_test()`, `fit_recommended()`, `analyze_and_report()`,
+  `report_all()`, `assumption_methods_text()` and the four
+  `gg*WithPriorNormalityCheck*()` plot wrappers gain
+  `selection = c("prespecified", "pretest")`. The default chooses the test for a
+  continuous outcome from the design: Welch's t-test or one-way ANOVA for
+  independent groups, Type III HC3 tests for a between-subjects factorial, and a
+  repeated-measures ANOVA or a linear mixed model for repeated measures. No
+  rank-based test is chosen for a continuous outcome. The Shapiro-Wilk and
+  Brown-Forsythe results are stored in `$assumptions` as diagnostics, and the
+  methods text states that the test was chosen a priori. In simulations with
+  normal data and SD 1/1/4 (n = 30/20/10), the pre-test route chose
+  Kruskal-Wallis in 91% of runs and had a type I error of .13.
+  `selection = "pretest"` restores the old route. Published p-values change
+  whenever the old route led to a rank test or to Student's test: re-run those
+  analyses.
+- Complete repeated-measures designs with one value per participant and cell are
+  analysed with a repeated-measures ANOVA (`afex::aov_car()`,
+  Greenhouse-Geisser correction, generalized eta squared) when a within-subjects
+  factor has more than two levels or when there are several within-subjects
+  factors. 0.3.2 fitted `lmer(y ~ cond + (1 | id))`. Mixed designs whose
+  between-subjects levels each hold at least two participants are fitted as
+  split-plot ANOVAs. The sentences give the corrected df and epsilon. Each post
+  hoc contrast has its own error term (`emmeans(..., model = "multivariate")`).
+  The levels are renamed for the fit when a condition has the name of another variable,
+  because 'afex' gives wrong tests then without a message.
+  In an example with a non-spherical covariance (N = 16, k = 4), the mixed model
+  gave F(3, 45) = 3.93, p = .014 and the corrected ANOVA F(2.00, 29.98) = 3.93,
+  p = .031. The null rejection rate fell from .075 to .043. `rm_method = "lmm"`
+  gives the model of 0.3.2.
+- The aligned rank transform of these designs, which `selection = "pretest"` can
+  lead to, uses `Error(id/(A*B))`. The result sentences name the error term.
+  `art_error = "mixed"` gives the random intercept of 0.3.2.
+- `classify_outcome()` and `recommend_test()` no longer infer "count" from whole
+  numbers alone. Whole numbers with at most 11 distinct values are "ordinal"
+  (`ordinal_max_levels` was 7). With more distinct values they are "count" when
+  they include zeros and do not look like a 0-100 score, and "continuous"
+  otherwise. A message names the rule that was applied. MISC ratings, 1-10
+  ratings and summed Likert scores used to get a Poisson or negative-binomial
+  model and now get an ordinal or linear one: re-run those analyses.
+- `fit_recommended()` reduces the random effects of mixed models step by step.
+  It fits the full structure with correlated random slopes first. A fit of 'lme4' that
+  is almost singular or does not converge is repeated with two other optimizers, and
+  the highest likelihood decides. If the full structure still fails,
+  uncorrelated variance components replace the slopes: `(1 | id) + (1 | id:a)`
+  for a factor (complex random intercepts, Scandola & Tidoni, 2024,
+  <doi:10.1177/25152459231214454>) and `(0 + scale(x) | id)` for a numeric
+  predictor. Components that are practically zero are then removed one at a
+  time, the smallest first. The random intercept is removed only when its variance
+  is zero and another component stays, because the standard errors of 'lme4' are
+  less accurate with a variance of zero. `$methods` and the new
+  `$random_effects_steps` record every step. The old rule dropped all
+  slopes when one component was degenerate, and the test then had too small an
+  error term. In simulated data without an effect, tests at the .05 level were
+  significant in 16.8% (linear, 20 participants, 6 levels) and 19.5% (negative
+  binomial, 16 participants, 4 levels) of 400 data sets. The new rule gives 7.7%
+  and 6.5%. **Re-run mixed models whose random slopes were dropped.**
+  `re_reduction = "legacy"` restores the old rule.
+- `fit_recommended()` gives a binary, count or ordinal outcome uncorrelated components from
+  the start when there are fewer than five participants per random coefficient, e.g. fewer
+  than 20 participants with four conditions. The tests of such a model with correlated
+  slopes find effects too often. In simulated counts with 24 participants, six conditions
+  and no effect on average, 15% of the tests were significant, and 7% with uncorrelated
+  components. The second rate is higher when the effects of some conditions vary more
+  between participants than those of others: 12% for standard deviations that differ by a
+  factor of 3, and 15% to 24% for a factor of 20. Correlated slopes are not better then. The
+  fits with components are faster: 7 instead of 35 seconds on average for six data sets with
+  12 participants, 3 x 4 conditions and a rating.
+- `fit_recommended()` also replaces correlated random slopes of a binary, count or
+  ordinal model by uncorrelated components when the random effects have a standard
+  deviation above 5. Such a model can have p-values that are far too small. In an
+  example with 15 and 13 successes in 40 trials, the odds ratio was 9260, p = .002. It is
+  2.24 now, p = .66. In simulated data with 2 or 3 trials per condition and an effect that
+  differs much between participants, but is zero on average, 16% of the tests with
+  correlated slopes were significant, and 5% of those with uncorrelated components.
+  `reportGLMM()` and `reportCLMM()` warn about such a model. **Re-run binary mixed models
+  with random slopes.**
+- Mixed, ordinal and multinomial models of `fit_recommended()` get numeric
+  predictors as `scale(x)`. The unit of a predictor used to decide whether such a
+  model converged, which random slopes it kept and how large p was. In an example
+  with an ordinal outcome and 12 participants, the test of the condition gave
+  p = .051 with the predictor in seconds and p = .007 with the same predictor in
+  milliseconds. The sentences give each slope per unit of the data, with as many
+  decimals as its confidence interval needs. The coefficients of `$model` are per
+  standard deviation. `re_reduction = "legacy"` fits the numeric predictors of
+  mixed models as they are.
+
+### Reported results
+
+- `reportART()`, `reportNPAV()`, `reportNparLD()`, `reportDunnTest()`,
+  `reportDunnTestTable()`, `reportArtCon()`, `reportArtConTable()` and
+  `reportggstatsplotPostHoc()` gain `only_significant = FALSE`. By default they
+  report every term or comparison with its statistics, and the tables mark
+  significance in a `Sig.` column. `only_significant = TRUE` restores the shorter
+  output.
+- `fit_recommended()` writes the pairwise sentences of mixed models from the
+  adjusted `$contrasts`, with confidence intervals and the name of the
+  adjustment. The unadjusted coefficient tests against the reference level are no
+  longer part of the text. The omnibus statistics are unchanged.
 - Bounded statistics (p, r, eta squared, omega squared, epsilon squared,
-  rank-biserial r, Kendall's W) are printed without the leading zero by
-  default (APA 7, sec. 6.36): `.03` instead of `0.03`. The option
-  `colleyRstats.leading_zero` now defaults to `FALSE`; set it to `TRUE` to
-  restore the old output. Numbers are unchanged; re-run reports to get the new
-  format.
-- The reporters `reportART()`, `reportNPAV()`, `reportNparLD()`,
-  `reportDunnTest()`, `reportDunnTestTable()`, `reportArtCon()`,
-  `reportArtConTable()` and `reportggstatsplotPostHoc()` gain
-  `only_significant = FALSE`. By default every term or comparison is reported,
-  one sentence each with its statistics ("found no significant main effect of
-  ... (F(1, 33) = 0.18, p = .671, ...)"); tables list all rows and mark
-  significance in a `Sig.` column. `only_significant = TRUE` restores the
-  earlier output. No numbers change; the text gets longer, so re-run reports
-  and check manuscript length.
-
-## BUG FIXES
-
-- `reportArtCon()` and `reportArtConTable()` computed the rank-biserial effect
-  size of within-subject ART-C contrasts as an independent-samples statistic
-  (`paired = FALSE` was the default), which understated it (0.23 and 0.18
-  instead of 0.79 for a 16-participant, 3-condition example). `paired` now
-  defaults to `NULL`: when `id` is given and subjects occur in both conditions,
-  the matched-pairs rank-biserial correlation
-  (`effectsize::rank_biserial(Pair(x, y) ~ 1)`) is used. If `id` is missing and
-  the ART model has a participant term (`(1 | id)` or `Error()`), the functions
-  stop and ask for `id`. `paired = FALSE` keeps the old computation. A one-time
-  message points out that values differ from 0.3.2 and earlier. Previously
-  published ART-C effect sizes from repeated-measures designs change; re-run
-  them with `id = "<subject column>"`.
-- `rFromWilcox()` and `rFromNPAV()` are soft-deprecated in favour of
-  `effectsize::rank_biserial()`. The formula is unchanged; the documentation now
-  states that for paired tests the convention N = 2n (Field et al., 2012) is not
-  comparable to the matched-pairs rank-biserial correlation. Reported r values
-  do not change.
-- Effect sizes are printed with confidence intervals: `reportggstatsplot()`
-  (all tests), and the rank-biserial correlation of `reportDunnTest()`,
-  `reportDunnTestTable()`, `reportArtCon()` and `reportArtConTable()`
-  (two-sided 95% CI in brackets; tables get a `95% CI` column).
-  statsExpressions returns one-sided intervals (upper bound 1) for eta, omega
-  and epsilon squared and Kendall's W. They are never printed as two-sided
-  intervals: for an F-based eta or omega squared the two-sided interval is
-  recomputed with `effectsize::F_to_omega2()` / `F_to_eta2()` when that
-  reproduces the reported estimate, otherwise the one-sided lower bound is
-  printed and labelled as such.
-- The partial eta squared that `reportART()` prints is labelled "computed on
-  aligned ranks".
-- The Shapiro-Wilk subset used above 5000 values in `check_normality_by_group()`
-  is a deterministic, evenly spaced subset instead of a random sample, so the
-  decision no longer depends on the random seed. Results for groups above 5000
-  values can change once; below that nothing changes.
+  rank-biserial r, Kendall's W) are printed without the leading zero (APA 7,
+  sec. 6.36): `.03` instead of `0.03`. `options(colleyRstats.leading_zero = TRUE)`
+  restores the old format. `rFromWilcox()` and `rFromNPAV()` follow the option as
+  well.
+- `score_reliability()` computes omega for the sum of the items as they are, which
+  is what the scores are based on. It used standardized items. The two differ when
+  the items have unequal variances: .87 instead of .81 in an example with raw TLX
+  ratings. The estimates come from maximum likelihood (`stats::factanal()`). With no
+  more complete responses than items, they come from minimum residuals ('psych').
+- `reportCLMM()` and `reportGLMM()` stop for models of `ordinal::clmm2()`, the older version
+  of `ordinal::clmm()`. Its standard errors can be far too small. In simulated ratings of 40
+  participants in three conditions, with scale effects but no other effect, 62% of the tests
+  were significant. 'ordinal' gave a warning for 98% of the wrong models, and the report did
+  not mention it. Fit the same model with `ordinal::clmm()`. For scale or nominal effects,
+  use a rank-based analysis ('nparLD'). **Re-run analyses with `ordinal::clmm2()`.**
+- `emit_overleaf()` writes full-width figures by default (`columns = 2`), because the
+  test results in the figures of the pipeline do not fit into one column. `columns = 1`
+  restores the old size.
 
 ## NEW FEATURES
 
-- `reportNparLD()` appends the relative treatment effects with confidence
-  intervals (`rte = TRUE`); nparLD 2.3.4 (`$effects`) and older result
-  structures are read.
-- `reportDunnTest()` and `reportDunnTestTable()` take `subject`; they stop if a
-  subject occurs in more than one group (Dunn's test assumes independent
-  groups) and point to Durbin-Conover or paired Wilcoxon tests with Holm.
+- Welch's ANOVA is followed by pairwise Welch t-tests (Holm-adjusted by default)
+  in `fit_recommended()`. 0.3.2 computed no comparisons for it.
+- `fit_recommended()` writes every post hoc contrast as a sentence, including
+  those of ANOVA, HC3 and repeated-measures ANOVA fits, Dunn's test and the
+  aligned rank transform. ART-C sentences give t, the adjusted p and a
+  rank-biserial correlation with its 95% CI, stored as `r_rb`, `r_rb_low` and
+  `r_rb_high`. `$contrasts` names the two compared levels in `level1` and
+  `level2`.
+- The result sentences carry effect sizes with two-sided 95% confidence
+  intervals: partial eta squared from the F statistic (labelled approximate for
+  Satterthwaite, asymptotic and HC3 tests), generalized eta squared for
+  repeated-measures ANOVA, omega squared for Welch's test, rank epsilon squared
+  for Kruskal-Wallis and the rank-biserial correlation for the Wilcoxon test.
+  Omega squared and its interval do not come from `effectsize::F_to_omega2()`. This
+  function takes the degrees of freedom of Welch's test for the number of
+  observations, which doubled the effect with five groups. Its interval is too
+  narrow and covered a true value of .03 in 61% of simulated samples instead of 95%.
+- `fit_recommended()` gains `equivalence_bounds` in units of the outcome. Each
+  contrast is then also tested for equivalence with two one-sided tests, using
+  'emmeans' or 'TOSTER'. `$equivalence` holds the results, and every
+  non-significant contrast gets a sentence.
+- `fit_recommended()` gains `omnibus_test = c("Wald", "LRT")`. `"LRT"` gives Type III
+  likelihood-ratio tests for all models of binary, count, ordinal and nominal outcomes.
+  Wald chi-square tests of mixed models are liberal with few clusters.
+- The texts say when a binary outcome with likelihood-ratio tests has fewer than 10
+  successes or fewer than 10 failures, because these tests can find effects too often then.
+  They also say when a category of a nominal outcome has few answers: fewer than 15 with a
+  cluster, and fewer than five per coefficient without one.
+- `fit_recommended()` checks the proportional-odds assumption of cumulative link
+  models with `ordinal::nominal_test()` and `ordinal::scale_test()` on the
+  fixed-effects model. The result is in `$methods` and `$proportional_odds`. The text
+  names the terms that could not be tested, which is common in small studies because
+  not every rating occurs in every condition.
+- `fit_recommended()`, `reportGLMM()` and `reportCLMM()` gain `alpha`.
+- `reportGLMM()` and `reportCLMM()` add the number of observations and clusters,
+  marginal and conditional R squared, the adjusted ICC, and the random-effect SDs
+  and correlations. The SDs of 'glmmTMB' models have 95% Wald intervals.
+  `coefficients = FALSE` leaves out the coefficient sentences, which are now
+  labelled as unadjusted contrasts against the reference level.
+- R squared and the ICC can differ from those of `performance::r2_nakagawa()` and
+  `performance::icc()`. The variance of the random effects is its mean over the observations
+  (Johnson, 2014). 'insight' 1.8.0 leaves out random effects without a fixed effect and
+  autocorrelated trials, such as `ar1()`. For `cbind(hits, misses)`, the residual variance is that
+  of one trial, so the same model of single trials has the same ICC. 'insight' divides it by the
+  number of trials. In an example with 40 trials, the ICC is .22, and .92 in 'insight'.
+- Both values are left out with a message for beta-binomial models, and when the residual variance
+  differs between observations, for example with `weights` in `lmer()`. They are also left out
+  when 'insight' has no valid residual variance for the model. This applies to a Gamma model with
+  an identity or inverse link, the inverse Gaussian family, a Gaussian family with a log link,
+  `nbinom1()`, a negative binomial model with a square-root link, and a continuous outcome with a
+  model of its zeros. For Poisson counts, the ICC of 'insight' was .02 with `nbinom1()` and .21
+  with `poisson()`.
+- `analyze_and_report()` and `report_all()` warn when a dependent variable looks
+  like an ordinal rating, because their pipeline treats it as metric or by ranks.
+- `recommend_test()` stores the convergence status of the models behind its
+  diagnostics in `$assumptions$probe`.
+- `reportNparLD()` adds the relative treatment effects with confidence intervals
+  (`rte = TRUE`).
+- `reportDunnTest()` and `reportDunnTestTable()` gain `subject` and stop when a
+  subject occurs in more than one group. Dunn's test assumes independent groups.
 - `reportMeanAndSD()` gains `descriptives = c("mean", "median", "trimmed")`.
 - `generateEffectPlot()`, `generateMoboPlot()` and `generateMoboPlot2()` gain
-  `seed` for reproducible bootstrap error bars (`withr::with_seed()`; default
-  `NULL` keeps them unseeded). 'withr' moved from Suggests to Imports.
-- `score_reliability()` adds Feldt confidence intervals for alpha
-  (`psych::alpha.ci()`) and robust-ML intervals for omega
-  (`MBESS::ci.reliability()`; 'MBESS' added to Suggests), plus optional ordinal
-  alpha and omega from polychoric correlations (`ordinal = TRUE`). New columns
-  only; existing columns are unchanged. `ci = FALSE` skips the intervals.
+  `seed` for reproducible bootstrap error bars.
+- `expand_latex_macros()` gains `format = "markdown"` for Quarto and R Markdown.
+- `score_reliability()` adds confidence intervals for alpha (Feldt,
+  `psych::alpha.ci()`) and omega (robust maximum likelihood, 'lavaan'), and
+  ordinal alpha and omega from polychoric correlations (`ordinal = TRUE`).
+
+## BUG FIXES
+
+### Wrong or missing results
+
+- `reverse_code()` used the position of a factor level instead of its label. The
+  answers 1, 3 and 5 of a factor with the levels 5, 3 and 1 became 3, 4 and 5
+  instead of 5, 3 and 1. It also turned text into missing values. Factors are now
+  read by label and text is an error. **Check scores that were computed with
+  `reverse_code()` on a factor.** `score_questionnaire()` is not affected.
+- `fit_recommended()`, `reportGLMM()` and `reportCLMM()` missed the largest effects on
+  binary, count and ordinal outcomes. When a condition has only the lowest or only the
+  highest value, for example no error at all, a coefficient of the model is infinite,
+  and its Wald test is not significant. With 7, 9 and 0 successes of 15 participants,
+  p was .766. These models get likelihood-ratio tests now, which give p < .001 in the
+  example. The text names the condition and gives the ratio as infinity or zero.
+  `$separation` holds the condition. In a model with interactions, the main effect of
+  another factor is not defined when all its levels have the same single value in one
+  condition. The same applies to the slope of a numeric predictor, which had p = 1.000
+  then. Such an effect has no test, and a warning says so. **Re-run models with a condition that
+  has 0% or 100% successes, only zero counts, or only the lowest or the highest rating.**
+- Tests of ordinal mixed models with one random intercept could be wrong. With its
+  default, `ordinal::clmm()` can return standard errors that are far too small, so that
+  p is 0 without any effect, or none at all. In simulated data without an effect
+  (20 participants, three conditions, one rating per condition), `fit_recommended()`
+  gave p < .000001 in 4% of the data sets and no test in 15%. It fits these models with
+  adaptive quadrature now (`nAGQ = 20`, or 50 if participants differ very much).
+  `reportCLMM()` compares the standard errors of a model without quadrature with those
+  from quadrature, and stops when they differ by more than 25%. **Re-run ordinal mixed
+  models with one random intercept.**
+- Tests of binary and count mixed models with one random intercept used the default of
+  `lme4::glmer()`, the Laplace approximation of the likelihood. It is far off when a
+  participant has few binary answers. In two simulated data sets with 24 participants and
+  three trials, p was .001 and .398. With the exact likelihood, it is .219 and .024.
+  `fit_recommended()` fits these models with adaptive quadrature now
+  (`nAGQ = 20`, or 50 if participants differ very much), and the methods text says so.
+  `reportGLMM()` uses quadrature for the likelihood-ratio tests of such a model. It warns
+  when a model without quadrature has random intercepts with an SD above 10 (probit link:
+  above 3). In simulated yes/no data, 44% of the Wald tests of a between-participants factor
+  were then significant without an effect.
+- `fit_recommended()` fits binary and count mixed models with the optimizer `bobyqa`. The
+  default of `lme4::glmer()` often stops below the maximum of the likelihood without a
+  message, and where it stops can depend on the order of the rows. In simulated binary data
+  with several random effects, this changed p-values by up to .065, and by more than .02 in
+  5% of the data sets. `bobyqa` takes half the time.
+- With the default tolerance of `lme4::glmer()`, numerical noise can make the standard
+  errors far too small without a message. For one data set, 0.3.2 gave p = .458, and p =
+  .0009 with the rows in reverse order. In 'lme4' 2.1-0, this happened in 2 of 1460
+  simulated models. `fit_recommended()` uses a smaller tolerance, and `reportGLMM()` stops
+  for a model with such standard errors. In your own models, standardize numeric predictors
+  with `scale()` and use `control = glmerControl(optimizer = "bobyqa", tolPwrss = 1e-10)`.
+  **Re-run binary and count mixed models.**
+- The values of a predictor can make the results of a generalized mixed model wrong.
+  `lme4::glmer()`, 'glmmTMB' and `ordinal::clmm()` have numerical errors when a predictor has
+  very large values, very small values, or a mean far from zero. Examples are times in
+  milliseconds and a year. In 1000 simulated data sets without an effect (20 participants, the
+  years 2016 to 2025), 74% of the tests of `year` in a logistic `glmer()` were significant, and
+  4% of those of `scale(year)`. In another data set, 'glmmTMB' gave p = .0004, .106 and .673
+  for three units of the same predictor, without a message. `reportGLMM()` and `reportCLMM()`
+  check such models with a second calculation. They stop when an estimate is wrong by a quarter
+  of its standard error, or a standard error by 25%. A warning says when no check is possible.
+  **Standardize numeric predictors with `scale()`, and re-run such models.**
+- `lme4::lmer()` and `glmmTMB::glmmTMB(REML = TRUE)` often stop too early when a raw year or day
+  has a random slope. In 1000 simulated data sets without an effect on average (20 participants,
+  the years 2016 to 2025), 17% of the tests of `year` in `lmer(y ~ year + (year | id))` were
+  significant, and 5% of those of `scale(year)`. `reportGLMM()` and `reportCLMM()` fit the same
+  model with standardized predictors. They stop when its log-likelihood is more than 0.1 higher,
+  or when the results differ as described above. **Standardize predictors with random slopes, and
+  re-run such models.**
+- `glmmTMB::glmmTMB()` can stop before the maximum of the likelihood when the standard deviation
+  of a continuous outcome is far from 1. In 1000 simulated data sets of times in milliseconds
+  without an effect (20 participants with an SD of 150, residual SD 250), the SD of the
+  participants in `rt ~ g + (1 | id)` was almost zero in 18% of the models, and in 58% with
+  `REML = TRUE`. In these models, 30% of the tests of `g`, which varies between participants, were
+  significant. 'glmmTMB' warns about the convergence of most of them, and `reportGLMM()` stops for
+  them now. **Use seconds, or `lme4::lmer()`, and re-run such models.**
+- `reportGLMM()` stops for a generalized mixed model with random slopes when a variance of almost
+  zero leads to wrong results. `lme4::glmer()` and 'glmmTMB' can have wrong standard errors then,
+  and `lme4::glmer()` can stop at a local maximum of the likelihood. `fit_recommended()` simplifies
+  such random effects.
+- `reportGLMM()` stops for a `glmer()` with `nAGQ = 0` when its results are wrong. With few trials
+  per participant, this setting can give estimates far from those with the highest likelihood. In
+  an example with two trials per condition, the odds ratio was 13.5 instead of 23.6.
+- `fit_recommended()`, `reportGLMM()` and `reportCLMM()` could use the wrong data. Other packages
+  read the data of a model again from the object that its call names. This object can have changed
+  after the fit, or belong to another analysis. In an example, p was .043 instead of .077. Linear
+  mixed models of `fit_recommended()` were affected when the workspace had a data frame with the
+  name `data`. The reports use the data of the fit now. They stop when a test needs the values of a
+  predictor in a function, such as `log(age)`, and these values are gone. **Re-run reports of models
+  whose data changed after the fit, and linear mixed models that were fitted next to a data frame
+  called `data`.**
+- `reportGLMM()` and `reportCLMM()` stop for a model with a factor and without an intercept, such as
+  `y ~ 0 + cond`. Its tests compare the mean of each condition with zero. The text called them
+  contrasts and the main effect of `cond`, which was significant without any effect.
+- `reportGLMM()` stops for a model of 'lme4' with `autoscale = TRUE`. 'lme4' 2.1-0, 'lmerTest'
+  3.2-1 and 'insight' 1.8.0 do not convert all results into the units of the data. For
+  `Reaction ~ Days + (1 | Subject)` and the data `lme4::sleepstudy`, the slope was 30.1
+  instead of 10.5.
+- `fit_recommended()` left participants with missing values out of a linear mixed model that
+  could use them. This happened when the residuals were normal only without these
+  participants. 'nparLD' stays the test then, and `$methods` says how many participants it
+  excludes.
+- With `selection = "pretest"`, a few repeated rows led to a recommendation for 'nparLD',
+  which needs one value per participant and condition, so `fit_recommended()` stopped. The
+  recommendation is a linear mixed model now.
+- Repeated trials of a participant in one condition counted as independent when fewer than
+  half of the combinations of participant and condition had several rows. The model had
+  random intercepts only. In simulated data with 16 participants, 1, 1 and 6 trials in the
+  three conditions, and an effect that differs between participants, but is zero on average,
+  21% of the tests of a continuous outcome and 24% of those of a count were significant.
+  With random slopes, it is 9% and 8%. A condition gets random slopes now when there is at
+  least one additional row per two participants. **Re-run mixed models of data in which the
+  number of trials per condition varies.**
+- A mixed model of a binary outcome with several within-participants factors and one answer
+  per combination had random slopes for all factors. In 167 simulated data sets without an
+  interaction, 11% of its tests were significant. A slope needs at least three answers per
+  level now, and it is 6%. `random_slopes` adds the other slopes.
+- The figures of three or more independent groups showed pairwise p-values that were
+  adjusted twice, so they missed differences. The Games-Howell test adjusts its p-values
+  for all pairs, and 'ggstatsplot' adds the Holm adjustment by default. In simulated data
+  with five groups of 20, a difference of one SD was significant in 30% of the data sets.
+  With one adjustment it is significant in 62%, and the family-wise error rate is 4.8%.
+  The plot functions for independent groups use the values of the test now.
+  `reportggstatsplotPostHoc()` warns when a figure of 'ggstatsplot' has both adjustments.
+  **Redraw figures with asterisks or pairwise p-values of three or more independent
+  groups.**
+- Binary and ordinal mixed models gave p-values that are far too small when participants
+  give almost the same answer in all trials of a condition. `ordinal::clmm()` often stops
+  for such data with a random intercept per participant and condition. `fit_recommended()`
+  then left this intercept out, and 52% of 54 such tests were significant in simulated
+  ratings without an effect. In an example with 12 participants and three trials, 0.3.2
+  gives p = .0008. `fit_recommended()` compares one value per participant and condition
+  now, the share of successes or the mean rating (p = .291). It does the same when the
+  random effects have an SD that is too large for a valid test. In 400 simulated data sets
+  without an effect, 34% of the tests were significant for yes/no answers and 35% for
+  ratings. It is 2.5% and 5.8% now. A warning and `$methods` say so. `reportGLMM()` and
+  `reportCLMM()` warn about such a model. **Re-run binary and ordinal mixed models with
+  several trials per condition.**
+- Above an SD of 5, the standard errors of `ordinal::clmm()` with one random intercept are
+  not reliable: with an SD between 10 and 30, 18% of the Wald tests were significant in 379
+  simulated data sets without an effect. `fit_recommended()` and `reportCLMM()` use
+  likelihood-ratio tests then (7%).
+- The check for over-dispersion missed most over-dispersed counts of repeated-measures
+  designs, so `recommend_test()` and `fit_recommended()` used a Poisson model whose
+  p-values are too small. With 20 participants, two conditions and one count per
+  condition, the check found 16% of the over-dispersed data sets, and 15.5% of 400
+  data sets without any effect were significant. A likelihood-ratio test against a
+  negative-binomial model decides now. It finds 62%, and 11.0% are significant. A
+  condition with zeros only no longer hides the over-dispersion of the other conditions.
+  With several trials per condition, differences between participants in the effect counted
+  as over-dispersion. The negative-binomial model that followed often did not converge with
+  its random slopes and lost them. The check includes these differences in both models now.
+  **Re-run mixed models of counts.**
+- `reportArtCon()` and `reportArtConTable()` computed the rank-biserial
+  correlation of within-subjects contrasts as if the samples were independent,
+  which understated it (.23 instead of .79 in an example with 16 participants).
+  With `id`, the matched-pairs correlation is now the default. Without `id` they
+  stop when the model has a participant term. **Re-run published ART-C effect
+  sizes of repeated-measures designs.** `paired = FALSE` gives the old value.
+- `reportggstatsplot()` overstated omega squared of Welch's ANOVA: .21 instead of .15
+  in an example with three groups of 20. The value comes from 'effectsize', which
+  uses the degrees of freedom of Welch's test in place of the number of observations.
+  The text and the figures of this package have the corrected value and interval now.
+  A figure of 'ggstatsplot' still shows the old value, and a message says so. **Check
+  published values of omega squared from Welch's ANOVA.**
+- A between-subjects factorial with a cell in which all values are equal stopped with
+  an error about a singular covariance matrix. It is analysed with a tiny variance in
+  this cell now, and the methods text says so. Welch's test handles such a group in
+  the same way, and the printed calls contain this variance. With one observation in a
+  group, the error names the group. Two groups that are constant with different values have
+  no test, and a warning names them. The same applies to two conditions of a
+  repeated-measures ANOVA whose difference is the same for all participants.
+- The four plot wrappers treat groups without variation as `fit_recommended()` does.
+  When no test is defined, e.g. because all values are equal, the figure shows the data
+  only, and a warning gives the reason. Such data used to stop the wrappers with
+  "arguments imply differing number of rows: 0, 1".
+- Figures of repeated measures could have a test without the Greenhouse-Geisser correction.
+  'afex' leaves it out, without a message, when there are fewer participants than
+  conditions or when two conditions have the same value for every participant, for example
+  no errors in both. With 4 participants, 5 conditions and unequal variances, 10.5% of
+  these tests were significant in simulated data without an effect. The figures and
+  `fit_recommended()` add the correction now (3.4%), also to interactions such as 4 x 4
+  conditions with 8 participants.
+- The factorial and the repeated-measures ANOVA of `fit_recommended()` are of Type III
+  whatever `afex_options(type = )` says. With Type II in this option, the text named
+  Type III and gave the tests of Type II.
+- Degrees of freedom, equivalence bounds and the test statistics in tables do not depend
+  on `options(digits = )` and `options(OutDec = )`. A sentence could have "24.2" or
+  "25,79" instead of "24.20" and "25.79".
+- A time difference such as `end - start` stopped the plot wrappers with "missing value
+  where TRUE/FALSE needed" and `fit_recommended()` with "Cannot classify an outcome". Its
+  numbers are analysed now, and a message names their unit. Dates and times as predictors
+  count from the first one. Times had no test before.
+- `check_homogeneity_by_group()` stopped with "non-conformable arrays" for an outcome from
+  `scale()`.
+- `reportGLMM()` and `reportCLMM()` left out the contrast of a level with the sign `|` in
+  its name, e.g. "tap|swipe", without a message.
+- `report_all()` lost all results when one dependent variable could not be analysed. It
+  continues with the other ones now, and a warning names the variable and the reason.
+- `reportggstatsplotPostHoc()` names the pairs of conditions that have no test, e.g. two
+  conditions in which all participants have the value 0. 'ggstatsplot' leaves such pairs
+  out of its table, so they were missing in the text.
+- Contrasts and covariate tests of linear mixed models with more than 3000 rows
+  were z-tests and chi-square tests, although the methods text named Satterthwaite
+  degrees of freedom. 'emmeans' switches to them for large data sets. In an example
+  with 16 participants, p was .027 instead of .054.
+- `fit_recommended()` gave wrong main effects in an aligned rank transform when a
+  factor carried its own contrasts (`contrasts(data$x) <- ...`): p = .015 instead
+  of .231 in an example. The Type III tests need sum-to-zero contrasts.
+- `replace_values()` stopped with an error of 'conflicted' after
+  `colleyRstats_setup(set_conflicts = TRUE)`, because 'dplyr' 1.2.0 has a function with the
+  same name. The same happened to `normalize()` with 'datawizard'. The functions of this
+  package have preference then. The help pages say how to call them in other scripts.
+  `replace_values()` stops for a vector and names the function of 'dplyr'.
+- `fit_recommended()` tests the predictors of a nominal outcome. It used to return
+  the fitted model without any test or sentence. Independent observations get
+  likelihood-ratio tests, a single condition that varies within participants gets a
+  permutation test, and mixed models get Wald tests.
+- The likelihood-ratio tests of a multinomial regression do not come from `car::Anova()`.
+  When a category never occurs in a condition, the effects of other variables on it are not
+  defined there. 'car' counts them in the degrees of freedom, which gave p = .176 instead of
+  .085 in an example. In such data, 'car' 3.1-5 can also stop too early, so that the
+  p-values were wrong by up to .07 and depended on the order of the categories.
+- The mixed model for a nominal outcome is fitted with 'glmmTMB' instead of 'mclogit'.
+  'mclogit' 0.9.15 did not reach the optimum for three or more categories and warned
+  about "false convergence" for every model. With its numeric gradient, it reported
+  no variation between participants in up to 28% of simulated data sets that had
+  such variation. The new model is the equivalent Poisson model of the counts (Chen &
+  Kuo, 2001), and `$model` is this 'glmmTMB' object. Its tests do not depend on the
+  reference category.
+- A nominal outcome with one condition that varies within participants is analysed with a
+  permutation test of 'coin'. With one answer per participant and condition, it is the
+  generalized Cochran-Mantel-Haenszel test (`coin::cmh_test()`). With several answers, the
+  same test compares the shares of the answers (`coin::independence_test()`). The p-value
+  comes from 99,999 random permutations with a fixed seed. In simulations with 16
+  participants, three conditions and no effect, 5% of these tests were significant. With one
+  answer per condition, it was 16% for a mixed model. `random_slopes` requests the mixed
+  model.
+- With several predictors and a cluster, a nominal outcome gets a mixed model. A model
+  whose random effects have an SD above 20 gets no likelihood-ratio tests. In an example
+  without an effect, the interaction had chi-square(2) = 100.
+- The mixed model for a nominal outcome has random effects per participant and
+  condition when trials repeat. A test with random intercepts only was significant in
+  17% to 37% of simulated data sets without an effect. With the new random effects, it
+  is 0% to 6%. The model gets likelihood-ratio tests when a category never occurs in a
+  condition.
+- `reportCLMM()` called exp(b) an odds ratio for a model of `ordinal::clm()` with scale
+  effects. The odds ratio differs between the ratings then. The coefficients of such a
+  model are now on the logit scale, and the text names its scale and nominal effects.
+- Unusual column names no longer change the results of `fit_recommended()`. With a
+  numeric predictor such as `log(x)` or `cost $`, the main effect of the condition
+  was tested where this predictor is zero (p = .481 instead of p < .001 in an
+  example), and other tests were missing. With a cluster such as `P ID`, models of
+  counts had an R squared and an ICC of 1.00. A predictor named `pi` had no tests,
+  because 'emmeans' reads it as the number. The model is now fitted on syntactic
+  names, which `$model` shows. All other results have the names of the data.
+  **Re-run analyses with such names.**
+  `reportGLMM()` says so when it has to leave out a test or R squared for this
+  reason.
+- Printing a multinomial model no longer shows the source code of
+  `nnet::multinom()` and all data.
+- `fit_recommended()` stops when a combination of factor levels has no observations
+  and the model has interactions. The message says how to analyse such a design. It
+  used to report main effects that are not defined, to leave out other tests without
+  a word, or to stop with "aliased coefficients".
+- `recommend_test()` and `fit_recommended()` stop when the outcome or a predictor has a
+  single value or infinite values, and they name the column. A constant numeric
+  predictor used to disappear from the model without a word. A constant outcome could
+  give p = 1.
+- `fit_recommended()` stops when the effects of the predictors cannot be separated, such
+  as age and year of birth, or a condition and its numeric code. The message names them.
+  The model used to drop one of them without a word, and a condition with three levels
+  could be tested with one degree of freedom. `reportGLMM()` and `reportCLMM()` give a
+  warning for such models.
+- `recommend_test()` and `fit_recommended()` stop when an outcome has the same value in
+  all rows of each participant, e.g. a questionnaire score that is repeated in every
+  trial. The message says to keep one row per participant. `fit_recommended()` also
+  stops when the predictors explain a continuous outcome exactly. Both cases gave
+  results without a meaning, such as F(2, 33) = 22801782226.71.
+- The Shapiro-Wilk result in the methods text of `fit_recommended()` could belong
+  to another model than the fitted one, for example with `interaction = FALSE`. It
+  now describes the residuals of the fitted model, or it names the model.
+- `score_reliability()` leaves out items to which everyone gave the same response, as
+  `psych::alpha()` does, and names them in `note`. One such item was enough to lose
+  omega, and alpha was too small (.90 instead of .92 with one of seven items).
+- The adjusted p-values of Dunn's test could contradict each other: with
+  `method = "bh"`, the comparison with p = .023 was significant (adjusted p = .046) and
+  the one with p = .017 was not (adjusted p = .050). 'FSA' and 'dunn.test' leave out the
+  last step of the Holm, Hochberg, Benjamini-Hochberg and Benjamini-Yekutieli methods.
+  `reportDunnTest()`, `reportDunnTestTable()` and `fit_recommended()` complete them now,
+  so the values are those of `p.adjust()`.
+- `fit_recommended()`, `reportGLMM()` and `reportCLMM()` treated a numeric predictor with
+  exactly two values as a factor in some steps, because 'emmeans' does so. With an
+  interaction, the main effect of the condition was tested where this predictor is zero:
+  F(2, 267) = 2.85, p = .059 instead of F(2, 267) = 36.04, p < .001 in an example with the
+  values 2 and 4. Contrasts belonged to the midpoint of the two values instead of their
+  mean. **Re-run models with an interaction of a condition and such a predictor.**
+- `reportGLMM()` and `reportCLMM()` missed curved effects of a numeric predictor. The
+  omnibus test of `poly(x, 2)`, `x + I(x^2)` or a spline compared only two values of `x`,
+  one SD below and one SD above the mean. A U-shaped effect had p = .568 instead of
+  p < .001 in an example. The test covers all coefficients of the predictor now.
+  **Re-run reports of models with such terms.**
+- `reportGLMM()` tested `glm()` models with an estimated dispersion, such as Gamma, inverse
+  Gaussian and quasi families, with the normal and chi-square distributions, although the
+  sentences showed t with its degrees of freedom. In a quasi-binomial example with 30
+  participants, the main effect gave p = .046 instead of .063. The tests and intervals use
+  the residual degrees of freedom now, as `summary()` does. **Re-run reports of such
+  models with small samples.**
+- `reportGLMM()` gave p-values that are far too small for many `lme4::glmer()` models of
+  response times. 'lme4' 2.1-0 can return wrong standard errors for a Gamma or inverse
+  Gaussian model. The reasons are an identity link and times in milliseconds, a predictor
+  with very large values, a random effect without variance, 10,000 or more observations, and
+  the settings `nAGQ = 0` and `calc.derivs = FALSE`. In simulated times in milliseconds
+  without an effect and with an identity link, 12% of the tests of Gamma models and 32% of
+  those of inverse Gaussian models were significant. It is 3% and 5% now. The report uses the
+  standard errors for known variances of the random effects, and a warning says so. It
+  stops when predictors of very different units make this impossible.
+  **Re-run reports of such models.**
+- `reportGLMM()` tested the coefficients of these models with t and the residual degrees of
+  freedom, next to Wald chi-square tests of the terms. It reports z now, as for other
+  `glmer()` models.
+- `reportGLMM()` stopped for a `lme4::glmer()` with `family = gaussian("log")`, and called a
+  `glm()` with this family a linear model. `reportCLMM()` stopped for the link `"loglog"`.
+- `reportGLMM()` accepts models of `aov()`. It used to write a sentence without numbers about
+  "the coefficient Residuals". It stops for `aov()` with `Error()`. It warns about a class that it
+  does not know, and it does not call such a model, e.g. of `nlme::lme()`, a generalized linear
+  model.
+- `add_pareto_emoa_column()` and `add_pareto_moocore_column()` ignored the names of
+  `maximise`. With `maximise = c(workload = FALSE, trust = TRUE)` and the objectives in
+  the opposite order, workload was maximised and trust was minimised. **Check Pareto
+  fronts that were computed with a named `maximise`.**
+- `generateEffectPlot()` and the plot wrappers could label the conditions wrongly. The
+  labels in `xLabelsOverwrite` and `xlabels` were assigned by position, so a condition
+  without data shifted the labels of all conditions after it. Labels belong to the
+  levels of the factor now, and they can have names, e.g. `c(a = "Baseline")`. **Check
+  figures with own labels when a condition has no data.**
+- `generateEffectPlot()`, `generateMoboPlot()`, `generateMoboPlot2()`, the plot wrappers,
+  `analyze_and_report()` and `report_all()` stop when the outcome is text or a factor.
+  ggplot2 draws such values at the positions 1, 2, 3, so a "7" could be drawn at 2.
+- `replace_values()` did not find 100000 in an integer or text column, because R
+  writes this number as `1e+05`.
+- `replace_values()` turned an ordered factor into an unordered one, so
+  `fit_recommended()` analysed ratings as a nominal outcome. It now renames the
+  levels of a factor in place. The order of the levels does not change, and the
+  replaced value does not stay as an unused level.
+- `remove_outliers_REI()` compared a rounded percentile with its limits. It
+  flagged the outer 5.5% as suspicious instead of the outer 5%.
+- `reshape_data()` read another sheet when the requested one was missing, and it
+  renamed an output file that is not `.xlsx`. It now says so and returns the path
+  of the file.
+- `fit_recommended()` warns about every test, contrast or sentence that it could
+  not compute, for example because 'emmeans' is not installed, and keeps the
+  warning in `$warnings`. Only `verbose = TRUE` used to report this.
+- `reportART()` and `reportNPAV()` warn when `sink_to` names a file but the table
+  has no p-values. The old file used to stay in place without a word.
+- `check_normality_by_group()` warns when the outcome holds text. It used to
+  report non-normal data.
+- The Shapiro-Wilk test of groups above 5000 values uses an evenly spaced subset
+  instead of a random one, so the result no longer depends on the seed.
+
+### Reported text
+
+- The methods text of `fit_recommended()` named the test ungrammatically and told
+  the reader which reporter to call. It now names the test and the function that
+  was run, and it describes the random effects of the final model.
+- Contrasts that are averaged over a significant interaction are flagged in a new
+  `note` column of `$contrasts` and are not written as sentences. The simple
+  effects are reported instead. This includes the simple effects of a two-way
+  interaction when the three-way interaction is significant. When there are no such
+  simple effects, the sentence names what the contrast averages over, for example
+  "(at b = b1, averaged over c)" or "(with load at its mean of 45.86)". The new column
+  `averaged` holds this text.
+- Post hoc comparisons of linear mixed models use Satterthwaite degrees of
+  freedom, as the omnibus test does. They used Kenward-Roger.
+- Contrasts of cumulative link models are labelled `"log odds (latent)"`, and the
+  sentences give the odds ratio as well.
+- The subtitle of `plot_fit()` gives one degree of freedom for a chi-square test. It
+  was "chi-squared(2, Inf)".
+- `reportggstatsplot()`, `reportDunnTest()`, `reportDunnTestTable()`,
+  `reportArtCon()` and `reportArtConTable()` print effect sizes with confidence
+  intervals. One-sided intervals of 'statsExpressions' are recomputed as
+  two-sided ones where possible and labelled as one-sided otherwise. A rank-biserial
+  correlation of 1 or -1 has no interval, because 'effectsize' returns [1.00, 1.00] for
+  any number of participants.
+- `reportART()` labels its partial eta squared as computed on aligned ranks.
+- `print()` of a fit shows its warnings. It labelled the W statistic of a Wilcoxon test
+  "Chisq".
+- Odds, rate and count ratios within a level such as `low - fast` were labelled
+  `low / fast`.
+- Small negative numbers are printed as `0.00` instead of `-0.00`.
+- Estimates and intervals of small units have more decimals. A difference of 0.0025 m was
+  printed as `0.00 [0.00, 0.00]`.
+- A confidence level of 99.5% is no longer printed as 100%.
+- The printed call of a Type III ANOVA used an identifier that the data do not have.
+  It now runs on the data of the user.
+- The printed calls give the reported result with the raw data. Conditions that are coded as
+  numbers become factors in the call. Before, a model of the conditions 1, 2 and 3 became a
+  linear trend when the call was repeated. Numeric ratings become an ordered factor, and
+  `ARTool::art()` and `ordinal::clmm()` get factors for the conditions and participants.
+  Before, these calls stopped with an error. Rows with missing values are removed before a
+  numeric predictor is standardized. An outcome that is a time becomes a number. For
+  functions that stop at a name such as `P ID` ('afex', 'ARTool', 'glmmTMB', 'nparLD'),
+  the call renames the columns. It also renames levels that 'afex' confuses with a variable.
+
+### Other fixes
+
+- The list of names that cannot become a LaTeX command includes all commands of the ACM
+  class 'acmart'. A condition called `MR` stopped the compilation there.
+- `rFromWilcox()` warns when an exact p-value gives an r above 1.
+- `reportCLMM()` stopped for a `clm()` with an empty combination of conditions. It warns now that
+  the effects cannot be separated.
+- `reportCLMM()` and `reportGLMM()` report models that were read from a file in a new session.
+  They stopped for models of 'ordinal' and 'lme4', and left out the main effects for 'glmmTMB'.
+- `reportGLMM()` needs one second instead of 20 for an `lmer()` with a numeric predictor and 2000
+  rows. It computed Kenward-Roger matrices that it did not use.
+- `reportGLMM(omnibus = "LRT")` left out the omnibus tests without a word. Both reporters stop now
+  for a value other than `TRUE` and `FALSE`.
+- The help pages of the plot wrappers, `analyze_and_report()` and `report_all()` said that
+  `selection = "pretest"` sends normal data with unequal variances to rank tests. The
+  figures use Welch's test for such data.
+- The plot wrappers, `analyze_and_report()` and `report_all()` accept columns with names
+  such as `max`, `min` or `estimate`, which 'ggstatsplot' uses itself. They stopped with
+  "Names must be unique".
+- The plot wrappers drew the asterisks or the p-value of one bracket over the next bracket.
+  The brackets have more distance now.
+- `save_paper_figure()` cut the test results of the plot wrappers at one column without a
+  word. It warns now and names the titles that do not fit. It also saves grid graphics,
+  such as the result of `gridExtra::arrangeGrob()`, where it stopped and left a blank
+  file.
+- Without `xtext` and `ytext`, the axis titles of `generateEffectPlot()` were "testxlab"
+  and "testylab". They are the names of the columns now.
+- `generateEffectPlot(effectLegend = TRUE)` drew a black point over the colour of each
+  group in the legend.
+- `generateEffectPlot()`, `generateMoboPlot()` and `generateMoboPlot2()` accept numeric
+  codes in `fillColourGroup`. With `xLabelsOverwrite`, `generateEffectPlot()` accepts them
+  in `x` as well.
+- `animate_mobo2()` gave a group the colour of another one until all groups had started.
+- `generateMoboPlot2()` warns when the optimization of a group starts before the boundary
+  in the plot, because it draws one boundary for all groups.
+- The text of `generateEffectPlot(useLatexMarkup = TRUE)` follows the size of the theme. It
+  had 17 and 18 pt, also after `save_paper_figure()`.
+- `report_all(sink_dir)` failed or wrote into a subfolder when the name of a
+  dependent variable contains characters such as `/`, `:` or `?`.
+- `summarize_sickness()` accepts column names with spaces, and it warns about
+  ratings without an `id` or `by` value. It stops when a grouping column has the
+  name of a summary column, such as `peak`. The result used to have two columns with
+  this name.
+- `use_study_project()` wrote invalid YAML for a project name with quotes, and it
+  scored a questionnaire twice when it was listed twice.
+- A study project of `use_study_project()` left out all rows of a condition that is not in
+  `R/prepare.R`, without a word. It stops now and names the condition. The HTML report
+  shows the names of conditions and variables, which Pandoc had removed.
+  `descriptives.tex` names each outcome. `tar_make()` writes `paper/colleyRstats.sty` as
+  well. The README of the project names its own outcomes and questionnaires.
+- `fit_recommended()` runs the alignment check of 'ARTool' for aligned rank
+  transforms. An error stops the fit and a warning is recorded.
+- `stat_sum_df()` accepts its own `colour` and `width`.
+- The help pages of `figure_base_size()`, `generateEffectPlot()` and
+  `save_paper_figure()` lost the text after a percent sign.
+- The data in the example of `reportART()` had two factors with the same values, so the
+  report left out one of them.
+- The scoring notes of the SSQ said that its scores have no upper limit. They now
+  give the maxima: 200.34 (nausea), 159.18 (oculomotor), 292.32 (disorientation)
+  and 235.62 (total).
+
+## DEPRECATIONS
+
+- `rFromWilcox()` and `rFromNPAV()` are soft-deprecated in favour of
+  `effectsize::rank_biserial()`. Their values do not change. For paired tests,
+  their convention N = 2n is not comparable to the matched-pairs rank-biserial
+  correlation.
+
+## PACKAGING
+
+- 'insight' is a new import. 'coin', 'lavaan', 'Matrix', 'mgcv' and 'TOSTER' are new
+  suggested packages. 'ARTool' (>= 0.11.2) is required. 'Cairo', 'MBESS' and 'mclogit'
+  are no longer suggested.
+- The README, the vignettes and the study templates describe the new defaults.
+- `citation("colleyRstats")` names the installed version and uses the DOI that
+  covers all versions.
+- CI runs for every pull request and compiles the generated LaTeX.
+- `data-raw/type1_error.R` in the repository repeats the simulations of the type I error
+  rates. `data-raw/replay_calls.R` compares the printed calls with the reported results for
+  random designs.
 
 # colleyRstats 0.3.2
 

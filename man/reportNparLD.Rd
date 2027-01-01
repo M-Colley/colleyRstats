@@ -45,8 +45,8 @@ Invisibly returns the reported sentence(s) as a character vector;
 the text is also emitted via \code{message()}.
 }
 \description{
-Only significant main and interaction effects of the ANOVA-type statistic
-(ATS) are reported, as \eqn{F(df, \infty)}{F(df, Inf)} with the estimated (fractional)
+Main and interaction effects of the ANOVA-type statistic (ATS) are reported
+as \eqn{F(df, \infty)}{F(df, Inf)} with the estimated (fractional)
 numerator degrees of freedom, one sentence per term (see \code{only_significant}).
 P-values are rounded for the third digit. The effect sizes of 'nparLD' are
 the relative treatment effects (RTE) of the factor-level combinations, which

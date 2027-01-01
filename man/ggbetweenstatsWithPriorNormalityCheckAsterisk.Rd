@@ -3,8 +3,7 @@
 \name{ggbetweenstatsWithPriorNormalityCheckAsterisk}
 \alias{ggbetweenstatsWithPriorNormalityCheckAsterisk}
 \alias{plot_between_stats_asterisk}
-\title{Check the data's distribution. If non-normal, take the non-parametric variant of \emph{ggbetweenstats}.
-x and y have to be in parentheses, e.g., "ConditionID".}
+\title{Compare independent groups with \emph{ggbetweenstats} and asterisks}
 \usage{
 ggbetweenstatsWithPriorNormalityCheckAsterisk(
   data,
@@ -12,23 +11,43 @@ ggbetweenstatsWithPriorNormalityCheckAsterisk(
   y,
   ylab,
   xlabels,
-  plotType = "boxviolin"
+  plotType = "boxviolin",
+  selection = c("prespecified", "pretest")
 )
 
-plot_between_stats_asterisk(data, x, y, ylab, xlabels, plotType = "boxviolin")
+plot_between_stats_asterisk(
+  data,
+  x,
+  y,
+  ylab,
+  xlabels,
+  plotType = "boxviolin",
+  selection = c("prespecified", "pretest")
+)
 }
 \arguments{
 \item{data}{the data frame}
 
 \item{x}{the independent variable, most likely "ConditionID"}
 
-\item{y}{the dependent variable under investigation}
+\item{y}{the dependent variable under investigation. A time difference
+keeps its unit, which a message names.}
 
 \item{ylab}{label to be shown for the dependent variable}
 
-\item{xlabels}{labels to be used for the x-axis}
+\item{xlabels}{labels to be used for the x-axis: one per level of \code{x}, in the
+order of the levels, or named by level, e.g. \code{c(a = "Baseline")}}
 
 \item{plotType}{either "box", "violin", or "boxviolin" (default)}
+
+\item{selection}{\code{"prespecified"} (default) always uses the parametric
+test (Welch's for independent groups; a paired t-test or a
+Greenhouse-Geisser-corrected repeated-measures ANOVA within subjects) and
+labels the means; the test is chosen from the design, not from a
+normality check. \code{"pretest"} reproduces colleyRstats 0.3.2: a
+Shapiro-Wilk check chooses between the parametric and the rank-based
+test (known problem: a non-significant Shapiro-Wilk test is not evidence
+of normality).}
 }
 \value{
 A \code{ggplot} object produced by \code{ggstatsplot::ggbetweenstats}
@@ -41,8 +60,8 @@ comparisons are drawn as asterisk brackets (*** p < .001, ** p < .01,
 \item p < .05) instead of p-values. The brackets come from the same test as the
 figure: with two groups, the omnibus test in the subtitle (ggstatsplot runs
 no post-hoc test then, and a second test of the same pair could disagree
-with it); with more, the Holm-adjusted Games-Howell (parametric) or Dunn
-(non-parametric) tests ggstatsplot itself would compute.
+with it); with more, the Games-Howell tests (parametric), whose p-values are
+adjusted for all pairs, or the Holm-adjusted Dunn tests (non-parametric).
 }
 }
 \section{Naming}{
@@ -55,6 +74,15 @@ make the API discoverable through autocomplete.
 name. Both names refer to the same function object, so they are entirely
 interchangeable; the original remains fully supported and is not scheduled
 for removal, and existing scripts keep working unchanged.
+}
+
+\section{Groups without variation}{
+
+Welch's ANOVA is not defined when all values of a group are equal, e.g. because
+nobody made an error there. This group gets a tiny variance, as in
+\code{\link[=fit_recommended]{fit_recommended()}}, and a message says so. Without a defined test, the figure
+shows the data only, and a warning gives the reason, e.g. that a group has a
+single value, or that several groups are constant with different values.
 }
 
 \examples{

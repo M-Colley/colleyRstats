@@ -3,8 +3,7 @@
 \name{ggwithinstatsWithPriorNormalityCheckAsterisk}
 \alias{ggwithinstatsWithPriorNormalityCheckAsterisk}
 \alias{plot_within_stats_asterisk}
-\title{Check the data's distribution. If non-normal, take the non-parametric variant of \emph{ggwithinstats}.
-x and y have to be in parentheses, e.g., "ConditionID". Add Asterisks instead of p-values.}
+\title{Compare within-subjects conditions with \emph{ggwithinstats} and asterisks}
 \usage{
 ggwithinstatsWithPriorNormalityCheckAsterisk(
   data,
@@ -13,7 +12,8 @@ ggwithinstatsWithPriorNormalityCheckAsterisk(
   ylab,
   xlabels,
   plotType = "boxviolin",
-  subject
+  subject,
+  selection = c("prespecified", "pretest")
 )
 
 plot_within_stats_asterisk(
@@ -23,7 +23,8 @@ plot_within_stats_asterisk(
   ylab,
   xlabels,
   plotType = "boxviolin",
-  subject
+  subject,
+  selection = c("prespecified", "pretest")
 )
 }
 \arguments{
@@ -32,17 +33,28 @@ condition)}
 
 \item{x}{the independent variable, most likely "ConditionID"}
 
-\item{y}{the dependent variable under investigation}
+\item{y}{the dependent variable under investigation. A time difference
+keeps its unit, which a message names.}
 
 \item{ylab}{label to be shown for the dependent variable}
 
-\item{xlabels}{labels to be used for the x-axis}
+\item{xlabels}{labels to be used for the x-axis: one per level of \code{x}, in the
+order of the levels, or named by level, e.g. \code{c(a = "Baseline")}}
 
 \item{plotType}{either "box", "violin", or "boxviolin" (default)}
 
 \item{subject}{the participant-ID column, as a string (e.g.
 \code{"participant"}). Required. It is the last argument so that existing
 positional calls keep their meaning.}
+
+\item{selection}{\code{"prespecified"} (default) always uses the parametric
+test (Welch's for independent groups; a paired t-test or a
+Greenhouse-Geisser-corrected repeated-measures ANOVA within subjects) and
+labels the means; the test is chosen from the design, not from a
+normality check. \code{"pretest"} reproduces colleyRstats 0.3.2: a
+Shapiro-Wilk check chooses between the parametric and the rank-based
+test (known problem: a non-significant Shapiro-Wilk test is not evidence
+of normality).}
 }
 \value{
 A \code{ggplot} object produced by \code{ggstatsplot::ggwithinstats}
@@ -68,6 +80,19 @@ make the API discoverable through autocomplete.
 name. Both names refer to the same function object, so they are entirely
 interchangeable; the original remains fully supported and is not scheduled
 for removal, and existing scripts keep working unchanged.
+}
+
+\section{Conditions without variation}{
+
+The parametric tests are not defined when the difference between two conditions
+is the same for all participants. The figure then shows the data only, and a
+warning gives the reason. When all participants have the same value in two of
+several conditions, only this comparison has no test, and
+\code{\link[=reportggstatsplotPostHoc]{reportggstatsplotPostHoc()}} says so.
+
+'afex' leaves out the Greenhouse-Geisser correction when there are fewer
+participants than conditions, or when two conditions have the same value for
+every participant. The figure has the corrected test, and a message says so.
 }
 
 \examples{

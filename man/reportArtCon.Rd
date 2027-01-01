@@ -3,7 +3,7 @@
 \name{reportArtCon}
 \alias{reportArtCon}
 \alias{report_art_con}
-\title{Report significant ART contrasts (art.con) as LaTeX text}
+\title{Report ART contrasts (art.con) as LaTeX text}
 \usage{
 reportArtCon(
   ac,
@@ -82,7 +82,9 @@ that correction -- read from the contrast summary -- is named in the
 sentence. With \code{adjust = "none"} the p-values are emitted as
 \code{\\p{}}/\code{\\pminor{}} rather than as \eqn{p_{adj}}. The effect size
 is the rank-biserial correlation computed from the raw data, reported with
-its two-sided 95\% confidence interval. ART is most often used for
+its two-sided 95\% confidence interval. A correlation of 1 or -1 (all pairs
+agree) has no interval, because Fisher's transformation has no value there.
+ART is most often used for
 within-subjects designs; pass \code{id} (the subject column) to obtain the
 matched-pairs rank-biserial effect size, which is then the default.
 

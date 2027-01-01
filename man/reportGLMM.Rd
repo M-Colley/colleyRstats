@@ -13,7 +13,9 @@ reportGLMM(
   conf_level = 0.95,
   write_to_clipboard = FALSE,
   sink_to = NULL,
-  omnibus = TRUE
+  omnibus = TRUE,
+  alpha = 0.05,
+  coefficients = TRUE
 )
 
 report_glmm(
@@ -24,12 +26,15 @@ report_glmm(
   conf_level = 0.95,
   write_to_clipboard = FALSE,
   sink_to = NULL,
-  omnibus = TRUE
+  omnibus = TRUE,
+  alpha = 0.05,
+  coefficients = TRUE
 )
 }
 \arguments{
 \item{model}{A fitted model (\code{lmer}, \code{glmer}, \code{glmmTMB},
-\code{lm}, \code{glm}, or \code{glm.nb}).}
+\code{lm}, \code{aov} without \code{Error()}, \code{glm}, or \code{glm.nb}). Other
+classes give a warning.}
 
 \item{dv}{Name of the dependent variable, used in the sentence text.}
 
@@ -50,6 +55,16 @@ so a manuscript can \code{\\input{}} them.}
 \item{omnibus}{Logical. Report the Type III omnibus test of every model term
 before the coefficients. Default \code{TRUE}; needs \pkg{lmerTest} (linear
 mixed models) or \pkg{emmeans} (all other models).}
+
+\item{alpha}{Significance level used for "was significant" in the sentences.
+Default 0.05.}
+
+\item{coefficients}{Logical. Report one sentence per fixed-effect
+coefficient. Default \code{TRUE}; these are unadjusted tests, and factor
+coefficients are contrasts against the reference level, not pairwise
+comparisons. \code{FALSE} keeps the omnibus tests and the slopes of numeric
+covariates; \code{\link[=fit_recommended]{fit_recommended()}} uses it and writes the pairwise sentences
+from its multiplicity-adjusted post hoc contrasts instead.}
 }
 \value{
 Invisibly returns the reported sentence(s) as a character vector; the
@@ -74,9 +89,90 @@ omnibus tests answer the questions a results section asks: for linear mixed
 models, \pkg{lmerTest}'s Type III \eqn{F}-tests with Satterthwaite's degrees
 of freedom; for all other models, \code{emmeans::joint_tests()} (Type III
 Wald \eqn{F} for \code{lm}, Wald \eqn{\chi^2} otherwise). Both are
-independent of the contrast coding. The coefficient sentences that follow
+independent of the contrast coding. A numeric predictor with a curved effect
+(\code{poly(x, 2)}, \code{x + I(x^2)}, a spline) has one test for all of its
+coefficients. The coefficient sentences that follow
 are labelled as what they are, e.g. "the contrast a2 vs. a1 of a (at b =
-b1)", "the slope of age (at cond = A)".
+b1)", "the slope of age (at cond = A)". Wald tests are not valid when a condition
+of a model for a binary, count or ordinal outcome has only the lowest or only the
+highest value. All tests are then likelihood-ratio tests, and the text says why;
+see "Conditions in which all values are equal" in \code{\link[=fit_recommended]{fit_recommended()}}. The reports stop
+for a model with a factor and without an intercept, such as \code{y ~ 0 + a}. Its tests
+compare each level with zero.
+
+\strong{Data of the model.} Other packages read the data of a model again from the object
+that its call names. The reports use the data of the fit when this object has changed, is
+gone, or belongs to another analysis. They stop when a test needs the values of a predictor
+in a function, such as \code{log(age)}, and these values are gone.
+
+\strong{Quadrature.} Fit a \code{glmer()} with one random intercept and few
+observations per participant with \code{nAGQ = 20}. The default of \pkg{lme4}, the
+Laplace approximation of the likelihood, is far off for few binary observations.
+Likelihood-ratio tests use quadrature for such a model in any case. A warning says when
+the Wald tests of a model without quadrature are not valid, because participants differ
+too much. With \code{nAGQ = 0}, the estimates of \code{glmer()} are not those with the highest
+likelihood. The reports stop when they differ from the right ones as described in the next
+paragraph.
+
+\strong{Numeric predictors.} Standardize them with \code{scale()} before you fit a
+generalized mixed model. \code{glmer()}, \code{glmmTMB()} and \code{ordinal::clmm()} have
+numerical errors when a predictor has very large values, very small values, or a mean far
+from zero. Examples are times in milliseconds and a year. In 1000 simulated data sets without
+an effect (20 participants, the years 2016 to 2025), 74\% of the Wald tests of \code{year} in
+a logistic \code{glmer()} were significant, and 4\% of those of \code{scale(year)}. The
+reports check such models with a second calculation. They stop when an estimate is wrong by
+a quarter of its standard error, or a standard error by 25\%. A warning says when no check is
+possible. The reports also stop for models with
+\code{autoscale = TRUE}, because \pkg{lme4} 2.1-0 does not convert all results into the
+units of the data.
+
+\strong{Unit of the outcome.} \code{glmmTMB()} can stop before the maximum of the likelihood
+when the standard deviation of a continuous outcome is far from 1. In 1000 simulated data
+sets of times in milliseconds without an effect (20 participants with an SD of 150, residual
+SD 250), the estimated SD of the participants was almost zero in 18\% of the linear models, and
+in 58\% with \code{REML = TRUE}. In these models, 30\% of the tests of a condition between
+participants were significant. \code{reportGLMM()} stops for such models. Use seconds, or
+\code{lme4::lmer()}.
+
+\strong{Random slopes.} Standardize the predictor of a random slope in a linear mixed model,
+too. In \code{(year | id)}, the intercept describes the year 0. Its variance is huge, and its
+correlation with the slope is almost -1. \code{lme4::lmer()} and \code{glmmTMB()} with
+\code{REML = TRUE} often stop before the maximum of the likelihood then. In 1000 simulated
+data sets without an effect on average, 17\% of the tests of \code{year} were significant with
+\code{lmer()}, and 5\% of those of \code{scale(year)}. The reports fit the same model with
+standardized predictors. They stop when its log-likelihood is more than 0.1 higher, or when
+its results differ as described above. When the variance of a random slope is almost zero, or
+a correlation almost 1, the standard errors of \code{glmer()} and \code{glmmTMB()} can be wrong,
+and \code{glmer()} can stop at a local maximum of the likelihood. \code{reportGLMM()} stops for
+such a model when its results are wrong. Simplify the random effects then, as
+\code{\link[=fit_recommended]{fit_recommended()}} does.
+
+\strong{Response times.} For a \code{glmer()} with an estimated dispersion, such as a
+Gamma model of response times, \pkg{lme4} 2.1-0 can return standard errors that are far too
+small. The reasons are an identity link and times in milliseconds, a numeric predictor as
+described above, a random effect without variance, 10,000 or more observations, and the
+settings \code{nAGQ = 0} and \code{calc.derivs = FALSE}. In simulated times in
+milliseconds without an effect and with an identity link, 12\% of the Wald tests of Gamma
+models and 32\% of those of inverse Gaussian models were significant. \code{reportGLMM()}
+uses the standard errors for known variances of the random effects then (3\% and 5\%), and a
+warning and the text say so.
+
+\strong{R squared and ICC.} The variances of the fixed effects and of the residuals come from
+\pkg{insight} (Nakagawa et al., 2017). The variance of the random effects is its mean over the
+observations (Johnson, 2014), also for random slopes and autocorrelated trials. The residual
+variance of a model of proportions is that of one trial, so the same model of single trials has
+the same values. R squared and the ICC are left out with a message for beta-binomial models, and
+when the residual variance differs between observations, as with \code{weights} in
+\code{lmer()} or a formula for the dispersion. They are also left out when \pkg{insight} 1.8.0
+has no valid residual variance for the family and link of the model. Examples are an identity
+or inverse link of a Gamma model, the inverse Gaussian family, \code{nbinom1()}, and the zeros
+in a model of a continuous outcome. The values would depend on the unit of the outcome or
+differ much from the variance of simulated values.
+
+\strong{Settings of \code{glmer()}.} With the defaults of \pkg{lme4}, the fit can stop
+below the maximum of the likelihood, and the standard errors can be far too small, both
+without a message. \code{reportGLMM()} stops when such standard errors are more than 25\%
+off. Use \code{control = glmerControl(optimizer = "bobyqa", tolPwrss = 1e-10)}.
 
 \strong{Degrees of freedom.} Coefficient \eqn{t}-tests of linear mixed
 models use Satterthwaite's degrees of freedom (\pkg{lmerTest}; the
@@ -115,4 +211,14 @@ if (requireNamespace("lme4", quietly = TRUE) &&
   reportGLMM(m, dv = "reaction time")
 }
 }
+}
+\references{
+Johnson, P. C. D. (2014). Extension of Nakagawa & Schielzeth's R2GLMM to
+random slopes models. \emph{Methods in Ecology and Evolution}, 5(9), 944--946.
+\doi{10.1111/2041-210X.12225}
+
+Nakagawa, S., Johnson, P. C. D., & Schielzeth, H. (2017). The coefficient of
+determination R2 and intra-class correlation coefficient from generalized linear
+mixed-effects models revisited and expanded. \emph{Journal of the Royal Society
+Interface}, 14(134), 20170213. \doi{10.1098/rsif.2017.0213}
 }

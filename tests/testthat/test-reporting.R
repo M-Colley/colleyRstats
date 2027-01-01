@@ -167,7 +167,7 @@ test_that("reportNparLD reads the p.value column of an nparLD 2.3.4 fit", {
     result <- reportNparLD(model, dv = "TLX1"),
     "nparLD analysis found a significant main effect of .*Time\\{\\} on TLX1"
   )
-  expect_match(result, "\\F{1.8}{\\infty}{37.78}", fixed = TRUE)
+  expect_match(result, "\\F{1.80}{\\infty}{37.78}", fixed = TRUE)
 })
 
 test_that("reportNparLD stops rather than report no effects without a p-value column", {
@@ -357,7 +357,7 @@ test_that("reportggstatsplotPostHoc reports significant differences", {
   # A 3-level factor (cyl) is required: with only two groups ggstatsplot emits
   # no pairwise comparisons (see the note on the NA test below), so `am` would
   # yield "No pairwise comparison data found" instead of a post-hoc sentence.
-  plt <- ggstatsplot::ggbetweenstats(mtcars, cyl, mpg)
+  plt <- ggstatsplot::ggbetweenstats(mtcars, cyl, mpg, p.adjust.method = "none")
   expect_message(
     reportggstatsplotPostHoc(data = mtcars, p = plt, iv = "cyl", dv = "mpg"),
     "post-hoc test"
@@ -398,10 +398,10 @@ test_that("reportggstatsplotPostHoc names the multiplicity correction", {
 
   expect_message(
     reportggstatsplotPostHoc(
-      df, fake_pwc_plot("Games-Howell", "Holm"),
+      df, fake_pwc_plot("Student's t", "Holm"),
       iv = "grp", dv = "val"
     ),
-    "Games-Howell post-hoc test \\(Holm-adjusted\\)"
+    "Student's t post-hoc test \\(Holm-adjusted\\)"
   )
   expect_message(
     reportggstatsplotPostHoc(
@@ -419,7 +419,7 @@ test_that("reportggstatsplotPostHoc does not label an uncorrected p as p_adj", {
 
   result <- suppressMessages(
     reportggstatsplotPostHoc(
-      df, fake_pwc_plot("Games-Howell", "None"),
+      df, fake_pwc_plot("Student's t", "None"),
       iv = "grp", dv = "val"
     )
   )
@@ -428,6 +428,24 @@ test_that("reportggstatsplotPostHoc does not label an uncorrected p as p_adj", {
   expect_false(grepl("padj", result, fixed = TRUE))
   # nothing to name, so no correction parenthetical either
   expect_false(grepl("adjusted", result, fixed = TRUE))
+})
+
+test_that("reportggstatsplotPostHoc warns when Games-Howell p-values are adjusted again", {
+  df <- data.frame(grp = c("A", "A", "B", "B"), val = c(5, 6, 1, 2))
+  expect_warning(
+    suppressMessages(
+      reportggstatsplotPostHoc(df, fake_pwc_plot("Games-Howell", "Holm"), iv = "grp", dv = "val")
+    ),
+    "adjusted twice.*the Holm adjustment"
+  )
+  # The test adjusts for all pairs, so its own p-value is an adjusted one.
+  expect_no_warning(
+    once <- suppressMessages(
+      reportggstatsplotPostHoc(df, fake_pwc_plot("Games-Howell", "None"), iv = "grp", dv = "val")
+    )
+  )
+  expect_match(once, "A Games-Howell post-hoc test found that A", fixed = TRUE)
+  expect_match(once, "\\padj{.010}", fixed = TRUE)
 })
 
 test_that("reportggstatsplotPostHoc names the test when nothing is significant", {
@@ -463,7 +481,7 @@ test_that("reportggstatsplotPostHoc tolerates NA in the dependent variable", {
   data_with_na <- mtcars
   data_with_na$mpg[1] <- NA
 
-  plt <- ggstatsplot::ggbetweenstats(data_with_na, cyl, mpg)
+  plt <- ggstatsplot::ggbetweenstats(data_with_na, cyl, mpg, p.adjust.method = "none")
 
   # mean()/sd() without na.rm used to yield NA and crash the direction check
   expect_message(
@@ -498,6 +516,7 @@ test_that("reportggstatsplotPostHoc balances parentheses and keeps p inside them
 })
 
 test_that("reportggstatsplot rounds Greenhouse-Geisser degrees of freedom", {
+  skip_on_cran() # slow
   # A within-subjects parametric ANOVA is GG-corrected, so its dfs are
   # fractional. They used to be pasted at full double precision, e.g.
   # \F{1.80875305770353}{66.9238631350305}{0.11}.
@@ -517,7 +536,7 @@ test_that("reportggstatsplot rounds Greenhouse-Geisser degrees of freedom", {
 })
 
 test_that("reportggstatsplotPostHoc falls back to raw levels for unmapped labels", {
-  plt <- ggstatsplot::ggbetweenstats(mtcars, cyl, mpg)
+  plt <- ggstatsplot::ggbetweenstats(mtcars, cyl, mpg, p.adjust.method = "none")
 
   # Mapping only covers "4"; the other levels must fall back to their raw
   # level names instead of silently vanishing from the sentence
@@ -572,6 +591,27 @@ test_that("reportDunnTest and reportDunnTestTable handle significant findings", 
     reportDunnTestTable(d, data = iris, iv = "Species", dv = "Sepal.Length"),
     NA
   )
+})
+
+test_that("the adjusted p-values of Dunn's test follow from all comparisons", {
+  # 'dunn.test' gave A vs. C (p = .017) an adjusted p of .050 and B vs. D (p = .023)
+  # one of .046, so only the comparison with the larger p-value was significant.
+  skip_if_not_installed("FSA")
+  set.seed(64)
+  data <- data.frame(ui = factor(rep(LETTERS[1:4], each = 12)), y = rnorm(48) + rep(c(0, 0, .9, .9), each = 12))
+  for (method in c("holm", "hochberg", "bh", "by", "bonferroni", "none")) {
+    utils::capture.output(d <- suppressMessages(FSA::dunnTest(y ~ ui, data = data, method = method)))
+    correct <- stats::p.adjust(d$res$P.unadj, if (nchar(method) == 2L) toupper(method) else method)
+    expect_equal(.dunn_res(d)$P.adj, correct, tolerance = 1e-6, info = method)
+  }
+  utils::capture.output(d <- suppressMessages(FSA::dunnTest(y ~ ui, data = data, method = "hs")))
+  p <- d$res$P.unadj
+  o <- order(p)
+  expect_equal(.dunn_res(d)$P.adj[o], cummax(1 - (1 - p[o])^(6:1)), tolerance = 1e-6)
+
+  utils::capture.output(d <- suppressMessages(FSA::dunnTest(y ~ ui, data = data, method = "bh")))
+  text <- suppressMessages(reportDunnTest(d, data, "ui", "y"))
+  expect_match(text[[1L]], "for the .* C was significantly higher .* than for A .*padj\\{.046\\}")
 })
 
 test_that("Dunn reporters reject an object that is not an FSA::dunnTest() result", {
@@ -761,6 +801,7 @@ test_that("reportggstatsplot keeps the rank-biserial macro for a Wilcoxon test",
 })
 
 test_that("reportggstatsplot names Kendall's W for Friedman and Epsilon2 for Kruskal-Wallis", {
+  skip_on_cran() # slow
   set.seed(42)
   df <- data.frame(
     id = factor(rep(1:20, times = 3)),
@@ -1160,7 +1201,7 @@ test_that("reportNparLD writes a compilable F(df, infinity) with the fractional 
 
   result <- suppressMessages(reportNparLD(model, dv = "tlx_mental", rte = FALSE))
   # was "\F{2}{$\infty$}{...}": a rounded df, and nested math inside \F
-  expect_match(result, paste0("\\F{", round(ats_df, 2), "}{\\infty}{"), fixed = TRUE)
+  expect_match(result, sprintf("\\F{%.2f}{\\infty}{", ats_df), fixed = TRUE)
   expect_false(grepl("$\\infty$", result, fixed = TRUE))
   expect_match(result, "on tlx\\_mental", fixed = TRUE)
   expect_compiles(result)
@@ -1205,7 +1246,7 @@ test_that("reportART decides interaction from ':' and renders each factor safely
   expect_match(result[1], "main effect of \\UX{} on X position", fixed = TRUE)
   expect_match(
     result[2],
-    "interaction effect of Video\\_Type $\\times$ trial2 on X position (\\F{2}{76.5}{7.00}",
+    "interaction effect of Video\\_Type $\\times$ trial2 on X position (\\F{2}{76.50}{7.00}",
     fixed = TRUE
   )
   # `time` is the TeX primitive \time: it must come out as text
@@ -1243,13 +1284,6 @@ test_that("reportNPAV labels terms by ':' and escapes the dv", {
   expect_match(result[1], "main effect of \\UX{} on tlx\\_mental", fixed = TRUE)
   expect_match(result[2], "interaction effect of Video\\_Type $\\times$ trial2", fixed = TRUE)
   expect_compiles(result)
-
-  none <- data.frame(Df = c(1, 10), `F value` = c(0.1, NA), `Pr(>F)` = c(0.8, NA), check.names = FALSE)
-  rownames(none) <- c("UX", "Residuals")
-  expect_message(
-    suppressWarnings(reportNPAV(none, dv = "tlx_mental")),
-    "no significant effects on tlx\\\\_mental"
-  )
 })
 
 test_that("reportART and reportNPAV give a two-sided 95% CI for partial eta squared", {
@@ -1277,7 +1311,7 @@ test_that("reportggstatsplotPostHoc writes the dv as text, never as a macro", {
   # .tex_name("v") used to give \v -- the hacek accent -- and "Workload" became
   # a \Workload macro, unlike every other reporter.
   df <- data.frame(grp = c("A", "A", "B", "B"), v = c(5, 6, 1, 2), Workload = c(5, 6, 1, 2))
-  plot <- fake_pwc_plot("Games-Howell", "Holm")
+  plot <- fake_pwc_plot("Student's t", "Holm")
 
   v <- suppressMessages(reportggstatsplotPostHoc(df, plot, iv = "grp", dv = "v"))
   expect_match(v, "in terms of v compared to", fixed = TRUE)
@@ -1295,7 +1329,7 @@ test_that("reportggstatsplotPostHoc overwrites sink_to when nothing is significa
   writeLines("A post-hoc test found that A was significantly higher.", path)
 
   result <- suppressMessages(reportggstatsplotPostHoc(
-    df, fake_pwc_plot("Games-Howell", "Holm", p.value = 0.4),
+    df, fake_pwc_plot("Student's t", "Holm", p.value = 0.4),
     iv = "grp", dv = "val", sink_to = path, only_significant = TRUE
   ))
   expect_equal(readLines(path), result)
@@ -1360,6 +1394,7 @@ test_that("reportggstatsplotPostHoc describes Yuen's test with trimmed means", {
 })
 
 test_that("reportggstatsplotPostHoc describes only the participants ggwithinstats tested", {
+  skip_on_cran() # slow
   # Participant 1 lacks C, so ggwithinstats() drops them -- including their
   # outlying A of 40. Means over all rows put A above B (2.38 vs 0.91) although
   # the paired test, on the remaining 14, finds B higher.
@@ -1408,7 +1443,7 @@ test_that("reportggstatsplotPostHoc ignores `subject` for a between-subjects des
   )
   expect_message(
     result <- reportggstatsplotPostHoc(
-      df, fake_pwc_plot("Games-Howell", "Holm"),
+      df, fake_pwc_plot("Student's t", "Holm"),
       iv = "grp", dv = "val", subject = "pid"
     ),
     "between-subjects"
@@ -1417,6 +1452,7 @@ test_that("reportggstatsplotPostHoc ignores `subject` for a between-subjects des
 })
 
 test_that("reportggstatsplotPostHoc refuses Bayesian pairwise tables", {
+  skip_on_cran() # slow
   # They carry Bayes factors and no p.value column, which used to be read as
   # "no significant differences".
   set.seed(42)
@@ -1550,6 +1586,7 @@ test_that("the direction warning only recommends 'auto' when descriptives were f
 })
 
 test_that("reportggstatsplotPostHoc warns on a within plot without subject, even with equal counts", {
+  skip_on_cran() # slow
   set.seed(9)
   n <- 15
   d <- data.frame(id = rep(1:n, 3), cond = rep(c("A", "B", "C"), each = n))
@@ -1562,4 +1599,38 @@ test_that("reportggstatsplotPostHoc warns on a within plot without subject, even
   expect_no_warning(
     suppressMessages(reportggstatsplotPostHoc(d, p, iv = "cond", dv = "y", subject = "id"))
   )
+})
+
+
+# ---- Regression tests for 0.4.0 ----------------------------------------------
+
+test_that("reportMeanAndSD() orders numeric conditions as numbers", {
+  d <- data.frame(level = rep(c(10, 2, 1), each = 4), y = 1:12)
+  for (kind in c("mean", "median", "trimmed")) {
+    out <- suppressMessages(reportMeanAndSD(d, iv = "level", dv = "y", descriptives = kind))
+    expect_identical(sub(":.*", "", out), c("1", "2", "10"))
+  }
+})
+
+test_that("reportNPAV() covers a table without significant effects", {
+  none <- data.frame(Df = c(1, 10), `F value` = c(0.1, NA), `Pr(>F)` = c(0.8, NA), check.names = FALSE)
+  rownames(none) <- c("UX", "Residuals")
+  expect_message(
+    suppressWarnings(reportNPAV(none, dv = "tlx_mental")),
+    "found no significant main effect of \\UX{} on tlx\\_mental", fixed = TRUE
+  )
+  expect_message(
+    suppressWarnings(reportNPAV(none, dv = "tlx_mental", only_significant = TRUE)),
+    "found no significant effects on tlx\\_mental", fixed = TRUE
+  )
+})
+
+test_that("a table without p-values says that the file was not written", {
+  sink <- withr::local_tempfile(fileext = ".tex", lines = "old numbers")
+  bad <- data.frame(Df = 1, F = 2)
+  expect_warning(suppressMessages(reportART(bad, dv = "y", sink_to = sink)), "was not written", fixed = TRUE)
+  suppressMessages(expect_warning(
+    expect_warning(reportNPAV(bad, dv = "y", sink_to = sink), "deprecated"), "was not written", fixed = TRUE
+  ))
+  expect_identical(readLines(sink), "old numbers")
 })

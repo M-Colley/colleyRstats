@@ -436,7 +436,7 @@
       overall = TRUE,
       notes = c(
         "Symptoms are rated 0 = none, 1 = slight, 2 = moderate, 3 = severe. Each subscale draws on seven items, and five of the sixteen items load on two subscales at once, which is why the subscale column names two scales for them.",
-        "Weighted per Kennedy et al. (1993): Nausea x 9.54, Oculomotor x 7.58, Disorientation x 13.92, and Total = (raw N + raw O + raw D) x 3.74. The weights make the subscales comparable to one another but leave the scores unbounded above.",
+        "Weighted per Kennedy et al. (1993): Nausea x 9.54, Oculomotor x 7.58, Disorientation x 13.92, and Total = (raw N + raw O + raw D) x 3.74. The maxima are 200.34 (Nausea), 159.18 (Oculomotor), 292.32 (Disorientation) and 235.62 (Total).",
         "SSQ was validated as a difference from a pre-exposure baseline. Score both measurements and analyse the change unless the design rules that out."
       )
     ),
@@ -475,7 +475,7 @@
       higher = "worse",
       notes = c(
         "A single ordinal item with labelled steps, sampled repeatedly during exposure. It is ORDINAL and unevenly spaced -- the step from 6 (nausea) to 10 (vomiting) is not four times the step from 0 to 1 -- so analyse it with an ordinal model or with rank-based methods, rather than by taking means.",
-        "MISC must be DECLARED ordinal: its 0-10 range has more distinct values than classify_outcome()'s ordinal_max_levels of 7, so left to classify itself a MISC column is taken for a count and recommend_test() proposes a Poisson GLMM. Pass outcome_type = \"ordinal\" to fit_recommended(), or ordinal_max_levels = 11.",
+        "classify_outcome() treats a 0-10 integer column as ordinal (ordinal_max_levels = 11). Pass outcome_type = \"ordinal\" to fit_recommended() to declare it explicitly.",
         "See summarize_sickness() for the time course."
       )
     )

@@ -166,6 +166,8 @@ test_that("emit_name_macros skips names that are already LaTeX commands", {
   )
   expect_identical(lines, "\\newcommand{\\Video}{Video}")
   expect_warning(suppressMessages(emit_name_macros("endpoint")), "already LaTeX commands")
+  # \MR is a command of 'acmart'
+  expect_warning(suppressMessages(emit_name_macros("MR")), "already LaTeX commands")
   # the package's own macros are no exception
   expect_warning(suppressMessages(emit_name_macros("p")), "already LaTeX commands")
 })
@@ -388,10 +390,15 @@ test_that("emit_overleaf writes figures under safe names and labels them", {
 
   expect_identical(basename(out$figures), "tlx-mental-T1.pdf")
   res <- readLines(out$results)
-  # included at its natural size: save_paper_figure() chose the type size for it
-  expect_true("\\includegraphics{figures/tlx-mental-T1}" %in% res)
+  # The figures of the pipeline need the full width
+  expect_true("\\begin{figure*}[ht]" %in% res)
+  expect_true("\\includegraphics[width=\\textwidth]{figures/tlx-mental-T1}" %in% res)
   expect_true("\\caption{tlx\\_mental (T1)}" %in% res)
   expect_true("\\label{fig:tlx-mental-T1}" %in% res)
+
+  # One column is included at its natural size: save_paper_figure() chose the type size for it
+  out <- suppressMessages(emit_overleaf(x, dir = dir, methods = NULL, columns = 1, overwrite = TRUE))
+  expect_true("\\includegraphics{figures/tlx-mental-T1}" %in% readLines(out$results))
 })
 
 # Run pdflatex (and BibTeX) in `dir`; returns the exit codes and the final log.

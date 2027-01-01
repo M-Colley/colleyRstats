@@ -96,6 +96,49 @@ test_that("save_paper_figure writes a file with column presets", {
   expect_error(save_paper_figure(p, "x.pdf", columns = 3), "must be 1")
 })
 
+test_that("save_paper_figure() names the titles that the output cuts", {
+  skip_on_cran() # slow
+  # The statistics of the plot wrappers were cut at one column without a word.
+  before <- grDevices::dev.cur()
+  file <- withr::local_tempfile(fileext = ".pdf")
+  save <- function(...) suppressMessages(save_paper_figure(..., filename = file))
+  p <- ggplot2::ggplot(mtcars, ggplot2::aes(factor(cyl), mpg)) + ggplot2::geom_boxplot()
+  # Fonts differ by a fifth in width between systems
+  wide <- strrep("long text ", 8)
+  high <- strrep("long text ", 5)
+  expect_no_warning(save(p + ggplot2::labs(title = "Title", y = "Miles per gallon")))
+  expect_warning(save(p + ggplot2::labs(subtitle = wide)), "3.33 x 2.22 in, .*: subtitle. Use `columns = 2`")
+  expect_warning(save(p + ggplot2::labs(y = high)), "missing: y-axis title.")
+  expect_no_warning(save(p + ggplot2::labs(subtitle = wide, y = high), columns = 2))
+  expect_warning(save(p + ggplot2::labs(caption = strrep(wide, 3)), columns = 2), "caption. Use a larger `width`")
+  expect_identical(grDevices::dev.cur(), before)
+
+  # The check adds no copy of a warning of the plot, and its own errors do not matter.
+  limited <- p + ggplot2::ylim(11, 40)
+  expect_length(capture_warnings(save(limited)), 1L)
+  local_mocked_bindings(.cut_titles = function(...) stop("invalid font type"))
+  expect_no_error(save(p))
+})
+
+test_that("the figures of the plot wrappers need two columns", {
+  skip_on_cran() # slow
+  file <- withr::local_tempfile(fileext = ".pdf")
+  save <- function(...) suppressMessages(save_paper_figure(..., filename = file))
+  wrapper <- suppressMessages(suppressWarnings(ggbetweenstatsWithPriorNormalityCheck(mtcars, "cyl", "mpg", "MPG")))
+  expect_warning(save(wrapper), "subtitle, right axis title")
+  expect_no_warning(save(wrapper, columns = 2))
+})
+
+test_that("save_paper_figure() saves grid graphics without changing their text", {
+  # It stopped in ggsave() and left a blank file.
+  p <- ggplot2::ggplot(mtcars, ggplot2::aes(factor(cyl), mpg)) + ggplot2::geom_boxplot()
+  grob <- ggplot2::ggplotGrob(p)
+  file <- withr::local_tempfile(fileext = ".pdf")
+  expect_message(save_paper_figure(grob, file), "(3.33 x 2.22 in).", fixed = TRUE)
+  expect_gt(file.size(file), 2000)
+  expect_warning(suppressMessages(save_paper_figure(grob, file, base_size = 7)), "`base_size` has no effect")
+})
+
 test_that("figure_base_size ties type size to the physical width", {
   # The two widths save_paper_figure() presets must land on paper-legible sizes.
   expect_equal(figure_base_size(3.33), 7)
@@ -208,7 +251,7 @@ test_that("assumption_methods_text justifies parametric and non-parametric choic
     v = rep(qnorm(seq(0.05, 0.95, length.out = 20)), times = 2)
   )
   expect_message(
-    txt <- assumption_methods_text(d_normal, x = "g", y = "v"),
+    txt <- assumption_methods_text(d_normal, x = "g", y = "v", selection = "pretest"),
     "parametric tests were used"
   )
   expect_match(txt, "Shapiro--Wilk", fixed = TRUE)
@@ -218,7 +261,7 @@ test_that("assumption_methods_text justifies parametric and non-parametric choic
     g = rep(c("A", "B"), each = 20),
     v = rep((1:20)^4, times = 2)
   )
-  txt_skew <- suppressMessages(assumption_methods_text(d_skew, x = "g", y = "v"))
+  txt_skew <- suppressMessages(assumption_methods_text(d_skew, x = "g", y = "v", selection = "pretest"))
   expect_match(txt_skew, "non-parametric tests were used")
   expect_match(txt_skew, "W =", fixed = TRUE)
 })
@@ -242,7 +285,7 @@ test_that("assumption_methods_text names an untestable group instead of calling 
   # were used".
   q <- qnorm(seq(0.05, 0.95, length.out = 10))
   d <- data.frame(g = rep(c("A", "B", "C"), each = 10), v = c(rep(7, 10), q + 4, q + 3))
-  txt <- suppressMessages(assumption_methods_text(d, x = "g", y = "v"))
+  txt <- suppressMessages(assumption_methods_text(d, x = "g", y = "v", selection = "pretest"))
 
   expect_match(txt, "group A (all values identical) could not be tested", fixed = TRUE)
   expect_match(txt, "treated as non-normal", fixed = TRUE)
@@ -258,7 +301,7 @@ test_that("assumption_methods_text reports the decisive group with its adjusted 
   withr::local_options(colleyRstats.leading_zero = TRUE)
   q <- qnorm(seq(0.05, 0.95, length.out = 20))
   d <- data.frame(g = rep(c("A", "B", "C"), each = 20), v = c(q, q, (1:20)^4))
-  txt <- suppressMessages(assumption_methods_text(d, x = "g", y = "v"))
+  txt <- suppressMessages(assumption_methods_text(d, x = "g", y = "v", selection = "pretest"))
 
   expect_match(txt, "each of the 3 groups of g (Holm-corrected for 3 tests)", fixed = TRUE)
   # the statistic belongs to the named group and its p is labelled as adjusted;
@@ -268,10 +311,12 @@ test_that("assumption_methods_text reports the decisive group with its adjusted 
   expect_false(grepl("minimum", txt, fixed = TRUE))
 
   d_ok <- data.frame(g = rep(c("A", "B"), each = 20), v = c(q, q + 1))
-  txt_ok <- suppressMessages(assumption_methods_text(d_ok, x = "g", y = "v"))
+  txt_ok <- suppressMessages(assumption_methods_text(d_ok, x = "g", y = "v", selection = "pretest"))
   expect_match(txt_ok, "smallest $p$: $W = ", fixed = TRUE)
   expect_match(txt_ok, "for group A)", fixed = TRUE)
-  expect_match(txt_ok, "; therefore, parametric tests were used.", fixed = TRUE)
+  expect_match(txt_ok, "did not reject normality", fixed = TRUE)
+  expect_match(txt_ok, "; parametric tests were used.", fixed = TRUE)
+  expect_no_match(txt_ok, "no significant deviation", fixed = TRUE)
 })
 
 test_that("assumption_methods_text tests what a within-subjects analysis assumes", {
@@ -323,7 +368,7 @@ test_that("assumption_methods_text names the variance test that was run", {
 
   local_mocked_bindings(check_homogeneity_by_group = fake_lev("Brown--Forsythe test"), .package = "colleyRstats")
   txt <- suppressMessages(assumption_methods_text(d, x = "g", y = "v", include_homogeneity = TRUE))
-  expect_match(txt, "Brown--Forsythe test indicated unequal variances ($F(2, 27.5) = 9.55$, $p < 0.001$)", fixed = TRUE)
+  expect_match(txt, "Brown--Forsythe test indicated unequal variances ($F(2, 27.50) = 9.55$, $p < 0.001$)", fixed = TRUE)
   # parametric branch: the Welch clause applies
   expect_match(txt, "Welch-corrected", fixed = TRUE)
 
@@ -335,7 +380,8 @@ test_that("assumption_methods_text names the variance test that was run", {
 
   # a rank-based analysis is not Welch-corrected, so the sentence must not say so
   d_skew <- data.frame(g = rep(c("A", "B"), each = 20), v = c((1:20)^4, (1:20)^4))
-  txt3 <- suppressMessages(assumption_methods_text(d_skew, x = "g", y = "v", include_homogeneity = TRUE))
+  txt3 <- suppressMessages(assumption_methods_text(d_skew, x = "g", y = "v", include_homogeneity = TRUE,
+                                                   selection = "pretest"))
   expect_false(grepl("Welch", txt3, fixed = TRUE))
 })
 
@@ -411,6 +457,7 @@ test_that("analyze_and_report writes the combined sentences via sink_to", {
 })
 
 test_that("report_all batches DVs with a Holm-adjusted summary", {
+  skip_on_cran() # slow
   out <- suppressMessages(suppressWarnings(
     report_all(mtcars, dvs = c("mpg", "hp"), iv = "cyl")
   ))
@@ -575,4 +622,53 @@ test_that("cite_methods cites a method named twice only once", {
   once <- suppressMessages(cite_methods("ggstatsplot"))
   twice <- suppressMessages(cite_methods(c("ggstatsplot", "GGSTATSPLOT")))
   expect_identical(twice, once)
+})
+
+
+test_that("assumption_methods_text states an a priori choice by default (C1)", {
+  q <- qnorm(seq(0.05, 0.95, length.out = 20))
+  d <- data.frame(g = rep(c("A", "B"), each = 20), v = c(q, 3 * q))
+  txt <- suppressMessages(assumption_methods_text(d, x = "g", y = "v", include_homogeneity = TRUE))
+  expect_match(txt, "chosen a priori", fixed = TRUE)
+  expect_match(txt, "Welch", fixed = TRUE)
+  expect_match(txt, "did not reject normality", fixed = TRUE)
+  expect_match(txt, "this did not determine the test", fixed = TRUE)
+  expect_no_match(txt, "therefore", fixed = TRUE)
+  d$id <- rep(1:20, 2)
+  txt_w <- suppressMessages(assumption_methods_text(d, x = "g", y = "v", subject = "id"))
+  expect_match(txt_w, "Greenhouse", fixed = TRUE)
+})
+
+
+test_that("analyze_and_report and report_all warn about ordinal outcomes and leave routing unchanged (C5)", {
+  skip_on_cran() # slow
+  skip_if_not_installed("ggstatsplot")
+  skip_if_not_installed("rstatix")
+  set.seed(5)
+  d <- data.frame(
+    g = factor(rep(c("A", "B"), each = 25)),
+    item = rep(1:5, length.out = 50),
+    score = rnorm(50)
+  )
+  expect_warning(
+    res <- suppressMessages(analyze_and_report(d, dv = "item", iv = "g")),
+    "outcome_type = \"ordinal\"", fixed = TRUE
+  )
+  expect_s3_class(res$plot, "ggplot")
+  # continuous outcomes do not warn
+  expect_no_warning(suppressMessages(analyze_and_report(d, dv = "score", iv = "g")))
+  # report_all goes through analyze_and_report() for each outcome
+  expect_warning(
+    suppressMessages(report_all(d, dvs = c("item", "score"), iv = "g")),
+    "`item` looks like an ordinal rating"
+  )
+})
+
+
+test_that("report_all() writes one file per dependent variable whatever its name", {
+  skip_on_cran() # slow
+  d <- stats::setNames(mtcars[c("mpg", "hp", "cyl")], c("Speed (km/h)", "speed (km:h)", "cyl"))
+  dir <- withr::local_tempdir()
+  suppressWarnings(suppressMessages(report_all(d, dvs = names(d)[1:2], iv = "cyl", sink_dir = dir)))
+  expect_setequal(list.files(dir), c("Speed (km-h).tex", "speed (km-h)-2.tex"))
 })

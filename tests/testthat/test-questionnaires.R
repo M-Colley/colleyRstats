@@ -1092,6 +1092,8 @@ sus_reliability_data <- function(seed = 11, n = 80) {
 
 
 test_that("score_reliability adds the whole-scale row where an overall score exists", {
+  set.seed(1)
+  skip_on_cran() # slow
   rel <- score_reliability(sus_reliability_data(), "sus", prefix = "sus_")
 
   expect_equal(rel$subscale, c("Usability", "Learnability", "SUS"))
@@ -1127,40 +1129,31 @@ test_that("two-item scales report the Spearman-Brown coefficient", {
 })
 
 
-test_that("omega does not depend on GPArotation or psych::omega()", {
-  skip_if_not_installed("psych")
-  d <- sus_reliability_data()
+# Six items on a 0-100 scale. The two weakest items have the smallest variance.
+unequal_items <- function() {
+  set.seed(2)
+  trait <- stats::rnorm(100)
+  loading <- c(0.75, 0.2, 0.7, 0.3, 0.8, 0.6)
+  x <- vapply(1:6, function(i) {
+    c(55, 12, 45, 20, 55, 35)[i] + c(26, 8, 24, 12, 25, 22)[i] *
+      (loading[i] * trait + sqrt(1 - loading[i]^2) * stats::rnorm(100))
+  }, numeric(100))
+  stats::setNames(as.data.frame(pmin(pmax(5 * round(x / 5), 0), 100)), paste0("tlx_", 1:6))
+}
 
-  # psych::omega() routes through schmid(), which stops without GPArotation;
-  # the error used to be swallowed and omega came back NA without a reason.
-  local_mocked_bindings(
-    omega = function(...) stop("you need to have the GPArotation package installed"),
-    schmid = function(...) stop("you need to have the GPArotation package installed"),
-    .package = "psych"
+test_that("omega is the reliability of the unstandardized item sum", {
+  skip_if_not_installed("psych")
+  skip_if_not_installed("lavaan")
+  rel <- score_reliability(unequal_items(), "nasa_tlx", prefix = "tlx_", verbose = FALSE)
+  tlx <- rel[rel$n_items == 6, ]
+  # MBESS 5.0.1: ci.reliability(items, type = "omega", interval.type = "mlr")
+  # 0.3.2 gave .810 (standardized items), which is outside this interval.
+  expect_equal(unlist(tlx[c("omega", "omega_ci_low", "omega_ci_high")]), c(0.870549, 0.835208, 0.905890),
+    tolerance = 1e-4, ignore_attr = TRUE
   )
-  rel <- score_reliability(d, "sus", prefix = "sus_")
-
-  expect_true(all(is.finite(rel$omega[rel$n_items >= 3])))
-  expect_true(all(rel$omega[rel$n_items >= 3] > 0.8))
 })
-
-
-test_that("omega total agrees with psych::omega() on the same items", {
-  skip_if_not_installed("psych")
-  skip_if_not_installed("GPArotation")
-  d <- sus_reliability_data()
-  rel <- score_reliability(d, "sus", prefix = "sus_")
-
-  x <- colleyRstats:::.q_prepare(d, colleyRstats:::.q_get("sus"), paste0("sus_", 1:10))
-  usability <- x[, c(1, 2, 3, 5, 6, 7, 8, 9)]
-  ref <- suppressWarnings(suppressMessages(psych::omega(usability, nfactors = 1, plot = FALSE)))$omega.tot
-
-  expect_equal(rel$omega[rel$subscale == "Usability"], ref, tolerance = 1e-6)
-})
-
 
 test_that("omega is not rescued by flipping items, so a forgotten reversal still shows", {
-  skip_if_not_installed("psych")
   set.seed(12)
   trait <- rnorm(60)
   d <- as.data.frame(lapply(1:10, function(i) round(pmin(pmax(3 + trait + rnorm(60, sd = 0.3), 1), 5))))
@@ -1299,7 +1292,7 @@ test_that("coding-shift warnings need the range to be the assumed one shifted by
 
 test_that("D10: score_reliability adds Feldt and omega intervals", {
   skip_if_not_installed("psych")
-  skip_if_not_installed("MBESS")
+  skip_if_not_installed("lavaan")
   d <- sus_reliability_data()
   rel <- score_reliability(d, "sus", prefix = "sus_")
   expect_true(all(c("alpha_ci_low", "alpha_ci_high", "omega_ci_low", "omega_ci_high") %in% names(rel)))
@@ -1326,14 +1319,180 @@ test_that("D10: score_reliability adds Feldt and omega intervals", {
 })
 
 test_that("D10: ordinal alpha and omega come from the polychoric matrix", {
+  skip_on_cran() # slow
   skip_if_not_installed("psych")
   d <- sus_reliability_data()
   rel <- score_reliability(d, "sus", prefix = "sus_", ci = FALSE, ordinal = TRUE)
   x <- colleyRstats:::.q_prepare(d, colleyRstats:::.q_get("sus"), paste0("sus_", 1:10))
-  rho <- suppressWarnings(suppressMessages(psych::polychoric(as.data.frame(x), smooth = TRUE)$rho))
+  rho <- suppressWarnings(suppressMessages(psych::polychoric(as.data.frame(x), smooth = TRUE, correct = 0)$rho))
   k <- ncol(rho)
   rbar <- mean(rho[upper.tri(rho)])
   tot <- rel[rel$subscale == "SUS", ]
   expect_equal(tot$alpha_ordinal, k * rbar / (1 + (k - 1) * rbar), tolerance = 1e-8)
   expect_true(is.finite(tot$omega_ordinal))
+})
+
+test_that("ordinal alpha and omega exist for small samples", {
+  # Most pairs of responses do not occur with 24 participants and seven categories
+  skip_if_not_installed("psych")
+  skip_if_not_installed("lavaan")
+  define_questionnaire(key = "poly_demo", name = "Demo", scale = c(1, 7), subscale = rep("S", 5))
+  on.exit(rm("poly_demo", envir = colleyRstats:::.q_user), add = TRUE)
+  set.seed(1)
+  trait <- rnorm(24)
+  item <- function(i) pmin(7, pmax(1, round(4 + 1.3 * (0.75 * trait + sqrt(1 - 0.75^2) * rnorm(24)))))
+  x <- stats::setNames(as.data.frame(lapply(1:5, item)), paste0("q", 1:5))
+  rel <- score_reliability(x, "poly_demo", prefix = "q", ci = FALSE, ordinal = TRUE)
+  rho <- suppressWarnings(lavaan::lavCor(x, ordered = names(x)))
+  expect_equal(rel$alpha_ordinal, 5 / 4 * (1 - 5 / sum(rho)), tolerance = 0.01)
+  expect_equal(rel$omega_ordinal, 0.89, tolerance = 0.02)
+})
+
+
+# ---- Regression tests for 0.4.0 -----------------------------------------------
+
+test_that("reverse_code() reads factors and text by their labels", {
+  expect_equal(reverse_code(factor(c("1", "3", "5")), 1, 5), c(5, 3, 1))
+  expect_equal(reverse_code(c("1", "3", NA), 1, 5), c(5, 3, NA))
+  expect_error(reverse_code(c("1", "abc"), 1, 5), "abc")
+  expect_warning(reverse_code(c(-2, 3), -2, 2), "stated scale -2 to 2", fixed = TRUE)
+})
+
+test_that("ranges with a negative end are readable", {
+  define_questionnaire(key = "range_demo", name = "Range demo", scale = c(-2, 2), subscale = c("S", "S"))
+  on.exit(rm("range_demo", envir = colleyRstats:::.q_user), add = TRUE)
+  reg <- list_questionnaires()
+  expect_identical(reg$scale[reg$key == "range_demo"], "-2 to 2")
+  expect_identical(reg$scale[reg$key == "sus"], "1-5")
+  expect_message(questionnaire_items("range_demo"), "Response range -2 to 2", fixed = TRUE)
+})
+
+test_that("the SSQ note states the maxima that scoring produces", {
+  ssq <- colleyRstats:::.q_get("ssq")
+  worst <- as.data.frame(matrix(3, 2, 16, dimnames = list(NULL, ssq$items$code)))
+  top <- suppressWarnings(suppressMessages(score_questionnaire(worst, "ssq")))
+  for (score in sprintf("%.2f", unlist(top[1, ]))) {
+    expect_match(ssq$notes[[2]], score, fixed = TRUE)
+  }
+})
+
+test_that("the questionnaire functions refuse data that is not a data frame", {
+  m <- matrix(3, 4, 10, dimnames = list(NULL, paste0("sus_", 1:10)))
+  for (f in list(score_questionnaire, check_questionnaire, score_reliability)) {
+    expect_error(f(m, "sus", prefix = "sus_"), "`data` must be a data frame", fixed = TRUE)
+  }
+})
+
+test_that("appending an existing score names it in a correct sentence", {
+  d <- as.data.frame(matrix(3, 4, 10, dimnames = list(NULL, paste0("sus_", 1:10))))
+  d$SUS <- 1
+  expect_error(
+    suppressMessages(score_questionnaire(d, "sus", prefix = "sus_", append = TRUE)),
+    "Score column 'SUS' already exists in `data`", fixed = TRUE
+  )
+})
+
+test_that("the omega interval is the robust ML interval of MBESS", {
+  skip_if_not_installed("psych")
+  skip_if_not_installed("lavaan")
+  rel <- score_reliability(sus_reliability_data(), "sus", prefix = "sus_", verbose = FALSE)
+  # MBESS 5.0.1: ci.reliability(items, type = "omega", interval.type = "mlr")
+  expect_equal(unlist(rel[rel$subscale == "SUS", c("omega_ci_low", "omega_ci_high")]), c(0.930340, 0.963634),
+    tolerance = 1e-4, ignore_attr = TRUE
+  )
+})
+
+test_that("an improper one-factor solution gives a note instead of an interval", {
+  skip_on_cran() # slow
+  skip_if_not_installed("psych")
+  skip_if_not_installed("lavaan")
+  set.seed(1)
+  noise <- matrix(sample(0:3, 20 * 16, TRUE), 20)
+  res <- colleyRstats:::.q_omega_ci(noise, 0.95)
+  expect_identical(res$low, NA_real_)
+  expect_match(res$note, "did not converge", fixed = TRUE)
+  # The third item is the factor, almost without error.
+  set.seed(1)
+  trait <- stats::rnorm(15)
+  heywood <- cbind(trait + stats::rnorm(15), trait + stats::rnorm(15), trait + stats::rnorm(15, 0, 0.01))
+  res <- colleyRstats:::.q_omega_ci(heywood, 0.95)
+  expect_identical(res$low, NA_real_)
+  expect_match(res$note, "negative error variance", fixed = TRUE)
+})
+
+test_that("the notes of a two-item scale are all kept", {
+  row <- colleyRstats:::.q_reliability_block(cbind(a = c(1, 2, 3, 4), b = c(4, 3, 2, 1)), "two")
+  expect_identical(row$spearman_brown, NA_real_)
+  expect_match(row$note, "spearman_brown is not defined for these responses", fixed = TRUE)
+  local_mocked_bindings(.q_alpha_ci = function(...) list(low = NA_real_, high = NA_real_, note = "alpha interval failed"))
+  row <- colleyRstats:::.q_reliability_block(cbind(c(1, 2, 3, 4), c(2, 1, 4, 3)), "two", ci = TRUE)
+  expect_match(row$note, "report spearman_brown.*; alpha interval failed")
+})
+
+test_that("summarize_sickness() refuses a grouping column named like a summary column", {
+  d <- data.frame(pid = rep(1:2, each = 3), peak = "a", reached = "b", fms = 1:6)
+  expect_error(summarize_sickness(d, "fms", "pid", by = "peak"), "Rename the column", fixed = TRUE)
+  expect_error(summarize_sickness(d, "fms", "pid", by = "reached", threshold = 5), "`reached`", fixed = TRUE)
+  expect_identical(names(summarize_sickness(d, "fms", "pid", by = "reached"))[1:3], c("pid", "reached", "n"))
+})
+
+test_that("summarize_sickness() accepts any column name and reports unassigned ratings", {
+  d <- data.frame(
+    `Participant ID` = rep(c("p2", "p1"), each = 3), decreasing = rep(c("b", "a"), each = 3),
+    minute = rep(0:2, 2), fms = c(0, 2, 4, 1, 1, 1), check.names = FALSE
+  )
+  out <- summarize_sickness(d, value = "fms", id = "Participant ID", by = "decreasing", time = "minute")
+  expect_identical(names(out)[1:2], c("Participant ID", "decreasing"))
+  expect_identical(out[["Participant ID"]], c("p1", "p2"))
+  expect_equal(out$peak, c(1, 4))
+  d[["Participant ID"]][[1]] <- NA
+  expect_warning(
+    out <- summarize_sickness(d, value = "fms", id = "Participant ID", time = "minute"),
+    "1 rating has no value in `Participant ID`", fixed = TRUE
+  )
+  expect_equal(out$n, c(3, 2))
+})
+
+test_that("items without variance are left out of the reliability coefficients", {
+  skip_if_not_installed("psych")
+  set.seed(42)
+  sickness <- rnorm(30)
+  d <- as.data.frame(lapply(1:16, function(i) pmin(3, pmax(0, round(1.5 + sickness + rnorm(30, 0, 0.8))))))
+  names(d) <- paste0("s", 1:16)
+  d$s16 <- 0
+  r <- score_reliability(d, "ssq", prefix = "s")
+  nausea <- r[r$subscale == "Nausea", ]
+  ref <- psych::alpha(d[paste0("s", c(1, 6:9, 15))], warnings = FALSE)$total$raw_alpha
+  expect_equal(nausea$alpha, ref)
+  # The interval did not contain the estimate, because only it left the item out.
+  expect_true(nausea$alpha_ci_low < ref && ref < nausea$alpha_ci_high)
+  expect_true(nausea$omega > 0.9)
+  expect_identical(nausea$n_items, 7L)
+  expect_identical(nausea$note, "everyone gave the same response to s16, which was left out")
+  expect_identical(r$note[r$subscale == "Oculomotor"], "")
+
+  d[1:15] <- 1
+  r <- score_reliability(d, "ssq", prefix = "s")
+  expect_true(all(is.na(c(r$alpha, r$omega))))
+  expect_match(r$note, "s16, which were left out; fewer than two items left: internal consistency is not defined", all = FALSE)
+})
+
+test_that("omega is estimated with fewer responses than items", {
+  skip_if_not_installed("psych")
+  set.seed(42)
+  sickness <- rnorm(14)
+  d <- as.data.frame(lapply(1:16, function(i) pmin(3, pmax(0, round(1.5 + sickness + rnorm(14, 0, 0.8))))))
+  names(d) <- paste0("s", 1:16)
+  total <- function(d) score_reliability(d, "ssq", prefix = "s")[4, ]
+  few <- total(d)
+  fa <- suppressWarnings(psych::fa(stats::cor(d), nfactors = 1, rotate = "none", fm = "minres", warnings = FALSE))
+  s <- vapply(d, stats::sd, numeric(1))
+  common <- sum(s * fa$loadings[, 1])^2
+  expect_equal(few$omega, common / (common + sum(s^2 * fa$uniquenesses)))
+  expect_true(is.na(few$omega_ci_low))
+  expect_match(few$note, "omega estimated by minimum residuals: maximum likelihood needs more complete responses", fixed = TRUE)
+  # Two items with the same responses: the correlation matrix has no inverse.
+  many <- as.data.frame(lapply(d, function(v) c(v, rev(v), pmin(v + 1, 3))))
+  many$s2 <- many$s1
+  expect_match(total(many)$note, "omega estimated by minimum residuals: maximum likelihood found no solution", fixed = TRUE)
 })

@@ -25,12 +25,12 @@ has_mixed <- requireNamespace("lme4", quietly = TRUE) &&
 library(colleyRstats)
 ```
 
-Picking a statistical test is not a matter of taste: it follows from properties
-of the data. `colleyRstats` makes that reasoning explicit. This vignette walks
-through the decision helpers and then shows how to fit and report the models
-they recommend.
+The choice of a statistical test follows from the measurement scale of the
+outcome and from the design of the study. `colleyRstats` makes that reasoning
+explicit. This vignette walks through the decision helpers and then shows how to
+fit and report the models they recommend.
 
-## The idea: scale x dependence x assumptions
+## The idea: scale x dependence x design
 
 A principled model choice is the product of three questions, in order:
 
@@ -38,18 +38,26 @@ A principled model choice is the product of three questions, in order:
    (Gaussian, binomial, Poisson, cumulative-link) before anything else.
 2. **Are the observations independent or clustered?** Repeated measures or any
    grouped structure needs random effects, i.e. a *mixed* model.
-3. **For a continuous outcome, do the parametric assumptions hold?** Normality
-   of the residuals of the model that would be fitted (and, between subjects,
-   homogeneity of variance across all design cells) decides between a
-   parametric and a rank-based method.
+3. **For a continuous outcome, which test does the design call for?**
+   Independent groups get Welch's test. A between-subjects factorial gets Type
+   III tests with heteroscedasticity-robust (HC3) standard errors. Repeated
+   measures get a repeated-measures ANOVA (Greenhouse-Geisser corrected) or a
+   linear mixed model.
+
+Choosing the test with a normality test changes the error rates of the test that
+follows. The Shapiro-Wilk and Brown-Forsythe results are therefore stored in
+`$assumptions` as diagnostics. `selection = "pretest"` restores the behaviour up
+to version 0.3.2, in which these tests choose between a parametric and a
+rank-based method.
 
 `classify_outcome()` answers the first question. It maps a variable to one of
 `"continuous"`, `"ordinal"`, `"binary"`, `"count"`, or `"nominal"` using simple,
 transparent rules (ordered factor -> ordinal; values coded 0/1, a logical or a
-two-level factor -> binary; a few-valued integer -> ordinal/Likert; whole
-numbers in steps of 5 within 0-100, such as raw NASA-TLX, -> continuous; any
-other non-negative integer with more values -> count, announced with a message
-so you can override it; anything else numeric -> continuous).
+two-level factor -> binary; whole numbers with at most 11 distinct values ->
+ordinal; whole numbers that look like a 0-100 score, such as raw NASA-TLX, ->
+continuous; other whole numbers that include zeros -> count; anything else
+numeric -> continuous). For whole numbers with more than 11 distinct values a
+message names the rule, so you can override it.
 
 ```{r}
 set.seed(1)
@@ -102,11 +110,15 @@ rec_glmm <- recommend_test(d, outcome = "correct", predictors = "cond", cluster 
 rec_glmm
 ```
 
-A **continuous** outcome compared **between** subjects (no `cluster`) triggers
-the assumption checks and lands on ANOVA or its rank-based fallback:
+A **continuous** outcome compared **between** subjects gives Welch's ANOVA. The
+example takes one row per participant, because independent groups need
+independent observations:
 
 ```{r}
-rec_anova <- recommend_test(d, outcome = "score", predictors = "cond")
+between <- d[seq(1, nrow(d), by = 4), ]
+anyDuplicated(between$id)
+
+rec_anova <- recommend_test(between, outcome = "score", predictors = "cond")
 rec_anova
 ```
 
@@ -123,9 +135,11 @@ cat(rec_glmm$methods_text)
 ## Fitting and reporting the recommended models
 
 Once a model is fitted, the reporters turn it into manuscript-ready LaTeX/APA
-sentences. Each model term first gets a Type III omnibus test (Satterthwaite
-F for linear mixed models, a Wald chi-square otherwise) -- the test that answers
-"does condition matter?" for a factor with any number of levels. The
+sentences. Each model term first gets a Type III omnibus test, which answers
+"does condition matter?" for a factor with any number of levels. It is an F-test
+for linear models and for `glm()` with an estimated dispersion, and a Wald
+chi-square test for the other models. When a condition has only one value of a
+binary, count or ordinal outcome, it is a likelihood-ratio test. The
 coefficients follow, each labelled as what a treatment-coded coefficient is: a
 contrast against the reference level ("B vs. A of cond"), and in a model with an
 interaction, a contrast at the reference level of the other factor. Each comes
@@ -147,16 +161,17 @@ For the **ordinal** recommendation, fit the CLMM and report it with
 as odds ratios (the multiplicative change in the odds of a higher rating):
 
 ```{r, eval = has_mixed}
-m_clmm <- ordinal::clmm(rating ~ cond + (1 | id), data = d)
+m_clmm <- ordinal::clmm(rating ~ cond + (1 | id), data = d, nAGQ = 20)
 reportCLMM(m_clmm, dv = "rating")
 ```
 
 For the **binary** recommendation, fit the binomial GLMM and report it with
 `reportGLMM()`; the binomial family is likewise exponentiated to odds ratios,
-with a `z` statistic:
+with a `z` statistic. With few answers per participant, this model needs adaptive
+quadrature (`nAGQ = 20`):
 
 ```{r, eval = has_mixed}
-m_glmm <- lme4::glmer(correct ~ cond + (1 | id), data = d, family = binomial)
+m_glmm <- lme4::glmer(correct ~ cond + (1 | id), data = d, family = binomial, nAGQ = 20)
 reportGLMM(m_glmm, dv = "accuracy")
 ```
 
@@ -178,6 +193,6 @@ a `.tex` file to `\input{}` in a manuscript (`sink_to =`). The LaTeX uses the
 ## Next steps
 
 - Override an ambiguous scale with `recommend_test(..., outcome_type = ...)`.
-- For non-parametric routes surfaced by the continuous branch, see
-  `reportDunnTest()`, `reportArtCon()`, and `reportNparLD()`.
+- For the rank-based routes of `selection = "pretest"`, see `reportDunnTest()`,
+  `reportArtCon()`, and `reportNparLD()`.
 - Use `rec$methods_text` as a first draft of the Methods paragraph.

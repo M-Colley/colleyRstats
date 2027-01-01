@@ -17,23 +17,101 @@
   }
 }
 
-# Internal: warn when custom x-axis labels cannot match the number of factor
-# levels -- scale_x_discrete() would then silently mislabel or drop categories,
-# which is easy to miss in a final figure.
-.check_xlabels <- function(data, x, xlabels) {
-  if (is.null(xlabels) || length(xlabels) == 0) {
-    return(invisible(NULL))
+# Internal: `xlabels` with the levels of `x` as names. scale_x_discrete() assigns labels
+# without names by position, and a level without data is not on the axis, so that all labels
+# after it named the wrong group. `shown` holds the plotted rows and `data` all rows.
+.name_xlabels <- function(xlabels, x, shown, data) {
+  if (length(xlabels) == 0L || is.function(xlabels)) {
+    return(xlabels)
   }
-  n_levels <- length(unique(stats::na.omit(as.character(data[[x]]))))
-  if (length(xlabels) != n_levels) {
-    warning(
-      "`xlabels` has length ", length(xlabels), " but `", x, "` has ",
-      n_levels, " observed level", if (n_levels == 1) "" else "s",
-      "; the axis labels may not line up with the groups.",
+  observed <- function(d) levels(droplevels(as.factor(d[[x]])))
+  all_levels <- levels(as.factor(data[[x]]))
+  for (levels in if (is.null(names(xlabels))) list(observed(shown), observed(data), all_levels)) {
+    if (length(levels) == length(xlabels)) {
+      names(xlabels) <- levels
+      break
+    }
+  }
+  if (!is.null(names(xlabels))) {
+    unknown <- setdiff(names(xlabels), all_levels)
+    if (length(unknown) > 0L) {
+      warning("`", x, "` has no level ", .and_list(paste0("'", unknown, "'")), ", so this label is not shown.", call. = FALSE)
+    }
+    return(xlabels[names(xlabels) %in% observed(shown)])
+  }
+  n_levels <- length(observed(shown))
+  warning(
+    "`xlabels` has length ", length(xlabels), " but `", x, "` has ",
+    n_levels, " observed level", if (n_levels == 1) "" else "s",
+    "; the axis labels may not line up with the groups.",
+    call. = FALSE
+  )
+  xlabels
+}
+
+
+# Internal: a plot with the labels of .name_xlabels(), if there are any. 'ggstatsplot' has set
+# its own scale, and ggplot2 has a message about the replacement.
+.relabel_x <- function(plot, xlabels, ...) {
+  if (length(xlabels) == 0L) {
+    return(plot)
+  }
+  suppressMessages(plot + ggplot2::scale_x_discrete(labels = xlabels, ...))
+}
+
+
+# Internal: `data` with time differences, `I()` columns and the result of `scale()` as
+# plain numbers. `is.numeric()` is FALSE for a time difference, 'datawizard', which
+# 'ggstatsplot' uses, stops with the first two, and 'rstatix' stops with a matrix of one
+# column. `dates = TRUE` converts dates and times as well. They count from
+# the first one, because 'emmeans' loses precision when a predictor is far from zero.
+.plain_numbers <- function(data, vars, dates = FALSE, verbose = TRUE) {
+  for (v in vars) {
+    x <- data[[v]]
+    start <- 0
+    if (inherits(x, "difftime")) {
+      note <- paste0("The time differences of `", v, "` are used in the unit '", units(x), "'.")
+    } else if (dates && .is_time(x)) {
+      start <- suppressWarnings(min(x, na.rm = TRUE))
+      unit <- if (inherits(x, "Date")) "days" else "seconds"
+      note <- paste0("`", v, "` is used as the number of ", unit, " since ", format(start), ".")
+    } else if (is.numeric(x) && (inherits(x, "AsIs") || identical(ncol(x), 1L))) {
+      note <- NULL
+    } else {
+      next
+    }
+    if (verbose && !is.null(note)) message(note)
+    data[[v]] <- as.numeric(x) - as.numeric(start)
+  }
+  data
+}
+
+.is_time <- function(x) inherits(x, c("difftime", "Date", "POSIXct"))
+
+
+# Internal: `data` without the unused levels of the factors `vars`, which subset() leaves.
+# stats::model.matrix() and table() count them.
+.drop_unused_levels <- function(data, vars) {
+  for (v in vars) {
+    if (is.factor(data[[v]])) data[[v]] <- droplevels(data[[v]])
+  }
+  data
+}
+
+
+# Internal: `data` with a numeric outcome. ggplot2 draws text, factors and logical values
+# at the positions 1, 2, 3, ... whatever they say, so "5" could be drawn at 2 with an
+# axis that says 5.
+.numeric_outcome <- function(data, y) {
+  data <- .plain_numbers(data, y)
+  if (!is.numeric(data[[y]])) {
+    stop(
+      "`", y, "` must be numeric. It has the class '", class(data[[y]])[[1L]], "'. Convert numbers that are ",
+      "stored as text with `as.numeric(as.character(...))`. `fit_recommended()` analyses categories.",
       call. = FALSE
     )
   }
-  invisible(NULL)
+  data
 }
 
 
@@ -109,7 +187,14 @@
 # word. The names never reach the figure -- the wrappers set the axis titles
 # from `ylab`/`xlabels` -- so renaming loses nothing.
 .ggstats_frame <- function(data, cols) {
-  new_names <- make.unique(make.names(unname(cols)))
+  new_names <- make.names(unname(cols))
+  # 'ggstatsplot' and 'statsExpressions' add columns with these names, or read them as
+  # objects of their own code.
+  reserved <- grepl("^\\.", new_names) | new_names %in% c(
+    "conf.high", "conf.low", "estimate", "expression", "max", "min", "n.expression", "n.obs", "pmap"
+  )
+  new_names[reserved] <- paste0("v_", new_names[reserved])
+  new_names <- make.unique(new_names)
   out <- as.data.frame(data)[, unname(cols), drop = FALSE]
   names(out) <- new_names
   list(data = out, names = stats::setNames(new_names, names(cols)))
@@ -145,21 +230,75 @@
 }
 
 
+# Internal: a figure with the test `st` in its subtitle. 'ggstatsplot' keeps the test in the
+# environment of the plot, where extract_stats() finds it.
+.replace_test <- function(p, st, ...) {
+  st$expression <- NULL
+  st <- statsExpressions::add_expression_col(st, n = st$n.obs, ...)
+  assign("subtitle_df", st, envir = p$plot_env)
+  p + ggplot2::labs(subtitle = st$expression[[1L]])
+}
+
+
+# Internal: a between-subjects figure whose Welch ANOVA has omega squared and its interval from
+# the number of observations, as in the text (see .omega2()).
+.correct_omega2 <- function(p) {
+  st <- ggstatsplot::extract_stats(p)$subtitle_data
+  lim <- .omega2_ci(st$statistic, st$df, st$df.error, st$conf.level, st$n.obs)
+  st$estimate <- .omega2(st$statistic, st$df, st$n.obs)
+  st$conf.low <- lim[[1L]]
+  st$conf.high <- lim[[2L]]
+  .replace_test(p, st, digits.df.error = 2L)
+}
+
+
+# Internal: a within-subjects figure whose ANOVA has the Greenhouse-Geisser correction, which
+# 'afex' can leave out (see .gg_table()).
+.add_gg_correction <- function(p, test) {
+  nm <- test$frame$names
+  d <- test$frame$data
+  wide <- tapply(d[[nm[["y"]]]], list(as.character(d[[nm[["subject"]]]]), d[[nm[["x"]]]]), `[`, 1L)
+  P <- stats::contr.sum(ncol(wide))
+  df <- .gg_epsilon(stats::var(wide %*% P), P) * ncol(P)
+  st <- ggstatsplot::extract_stats(p)$subtitle_data
+  if (abs(st$df - df) < 1e-6) {
+    return(p)
+  }
+  st$df <- df
+  st$df.error <- df * (nrow(wide) - 1L)
+  st$meansq <- st$sum.squares.error / st$df.error
+  st$p.value <- stats::pf(st$statistic, st$df, st$df.error, lower.tail = FALSE)
+  message(
+    "'afex' leaves out the Greenhouse-Geisser correction for these data (too few participants, or ",
+    "conditions with equal values). The test in the figure has it."
+  )
+  .replace_test(p, st, paired = TRUE, digits.df = 2L)
+}
+
+
+# Internal: the distance between significance brackets and the length of their tips, as
+# parts of the range of the data. The label of a bracket needs this room below the next one.
+.BRACKET_STEP <- 0.08
+.BRACKET_TIP <- 0.01
+
+
 # Internal: the one ggstatsplot call behind all four wrappers, so they share
 # the test, the centrality measure and the styling.
 #
 # `centrality.type` follows `type`: a non-parametric test is accompanied by
 # medians, a parametric one by means. (It used to be fixed at "parametric",
 # which printed means next to a Friedman or Kruskal-Wallis test.)
-.ggstats_plot <- function(design, frame, type, ylab, pairwise_display, plotType) {
-  nm <- frame$names
+# `test` is the result of .figure_test(); without a test, the figure shows the data only.
+.ggstats_plot <- function(design, test, ylab, pairwise_display, plotType) {
+  nm <- test$frame$names
   args <- c(
     list(
-      data = frame$data, x = nm[["x"]], y = nm[["y"]],
-      type = type, centrality.type = type,
+      data = test$frame$data, x = nm[["x"]], y = nm[["y"]],
+      type = test$type, centrality.type = test$type,
       ylab = ylab, xlab = "",
-      pairwise.display = pairwise_display,
-      p.adjust.method = "holm",
+      results.subtitle = test$defined,
+      pairwise.display = if (test$defined) pairwise_display else "none",
+      p.adjust.method = test$adjust,
       centrality.point.args = list(size = 5, alpha = 0.5, color = "darkblue"),
       palette = "pals::glasbey",
       ggplot.component = list(
@@ -173,21 +312,29 @@
       # Derived from the active theme rather than fixed: ggsignif measures text
       # in millimetres, so a constant here is a constant physical size no
       # matter how small the figure is drawn.
-      ggsignif.args = list(textsize = .signif_text_mm(), tip_length = 0.01)
+      ggsignif.args = list(textsize = .signif_text_mm(), tip_length = .BRACKET_TIP, step_increase = .BRACKET_STEP)
     ),
     .plot_type_args(plotType)
   )
+  anova <- test$defined && test$type == "parametric" && nlevels(test$frame$data[[nm[["x"]]]]) > 2L
   plot <- if (design == "within") {
     # Pair by participant, never by row order (see .require_subject()).
     args$subject.id <- nm[["subject"]]
-    rlang::exec(ggstatsplot::ggwithinstats, !!!args)
+    p <- rlang::exec(ggstatsplot::ggwithinstats, !!!args)
+    if (anova) .add_gg_correction(p, test) else p
   } else {
-    rlang::exec(ggstatsplot::ggbetweenstats, !!!args)
+    p <- rlang::exec(ggstatsplot::ggbetweenstats, !!!args)
+    if (anova) .correct_omega2(p) else p
   }
   # These layers were created by this wrapper. Mark their size as relative to
   # the figure base so save_paper_figure() can resize them along with the theme.
   plot$layers <- lapply(plot$layers, function(layer) {
-    if (inherits(layer$geom, "GeomSignif")) .tag_signif_layer(layer) else layer
+    if (!inherits(layer$geom, "GeomSignif")) return(layer)
+    if (test$adjust == "none") {
+      # The test itself has adjusted these p-values.
+      layer$stat_params$annotations <- sub("unadj.", "adj.", layer$stat_params$annotations, fixed = TRUE)
+    }
+    .tag_signif_layer(layer)
   })
   plot
 }
@@ -197,6 +344,94 @@
 # (ifelse() would copy the check's attributes onto the result.)
 .normality_type <- function(is_normal) {
   if (isTRUE(is_normal)) "parametric" else "nonparametric"
+}
+
+# Internal: the ggstatsplot test type. "prespecified" is always parametric
+# (Welch for independent groups, Greenhouse-Geisser-corrected repeated-measures
+# ANOVA within subjects) and runs no normality check; "pretest" is the 0.3.2
+# gate on the Shapiro-Wilk check.
+.selected_type <- function(selection, check, ...) {
+  if (identical(selection, "prespecified")) "parametric" else .normality_type(check(...))
+}
+
+
+# Internal: why the test of a figure is not defined for these data, or NULL. The
+# packages that compute it return NaN then, or stop with a message that does not
+# name the data.
+.no_test_reason <- function(data, x, y, subject = NULL, type = "parametric") {
+  v <- as.numeric(data[[y]])
+  g <- data[[x]]
+  same <- function(z) max(z) - min(z) <= 1e-12 * max(abs(v))
+  if (same(v)) {
+    return("all values are equal.")
+  }
+  if (is.null(subject)) {
+    if (type != "parametric") {
+      return(NULL)
+    }
+    single <- levels(g)[table(g) < 2L]
+    constant <- levels(g)[tapply(v, g, same)]
+    several <- length(unique(v[match(constant, g)])) > 1L
+    return(if (length(single) > 0L || several) {
+      paste0(
+        if (length(single) > 0L) "there is only one value with " else "several groups are constant with different values: ",
+        .and_list(paste0("`", x, "` = ", if (length(single) > 0L) single else constant)),
+        ". Leave these data out, or use `selection = \"pretest\"`, which gives a rank-based test here."
+      )
+    })
+  }
+  wide <- tapply(v, list(as.character(data[[subject]]), g), `[`, 1L)
+  if (all(apply(wide, 1L, same))) {
+    return("every participant has the same value in all conditions.")
+  }
+  for (p in if (type == "parametric") utils::combn(levels(g), 2L, simplify = FALSE)) {
+    d <- wide[, p[1L]] - wide[, p[2L]]
+    if (same(d) && !same(c(d, 0))) {
+      return(paste0(
+        "the difference between ", p[1L], " and ", p[2L], " is the same for all participants. Use ",
+        if (nlevels(g) > 2L) {
+          "`fit_recommended()` to test the other differences."
+        } else {
+          "`selection = \"pretest\"` for a rank-based test."
+        }
+      ))
+    }
+  }
+  NULL
+}
+
+
+# Internal: the test of a figure (its type, and whether it is defined) and the data for
+# 'ggstatsplot'. Welch's ANOVA is not defined for a group without variance, e.g. when
+# nobody made an error in one condition, so this group gets a tiny one, as in
+# fit_recommended().
+#
+# `adjust` is the adjustment of the pairwise tests. The p-values of the Games-Howell test
+# come from the studentized range distribution, so they are adjusted for all pairs. With
+# the Holm adjustment on top, which is the default of 'ggstatsplot' for every test, the
+# familywise error was .004 instead of .05 for five groups, and the power .30 instead
+# of .62.
+.figure_test <- function(data, x, y, subject = NULL, selection) {
+  if (nlevels(data[[x]]) < 2L) {
+    stop("A comparison of '", y, "' needs at least two groups of '", x, "' with data.", call. = FALSE)
+  }
+  type <- .selected_type(selection, check_normality_by_group, data, x, y, subject = subject)
+  reason <- .no_test_reason(data, x, y, subject, type)
+  if (!is.null(reason)) {
+    warning(warningCondition(
+      paste0("The figure has no test of `", y, "`, because ", reason),
+      class = "colleyRstats_no_test"
+    ))
+  } else if (is.null(subject) && type == "parametric" && nlevels(data[[x]]) > 2L) {
+    varied <- .vary_constant_cells(data, y, x)
+    if (length(varied$cells) > 0L) message(.constant_note(paste("with", .and_list(varied$cells))))
+    data <- varied$data
+  }
+  list(
+    type = type, defined = is.null(reason),
+    adjust = if (is.null(subject) && type == "parametric") "none" else "holm",
+    frame = .ggstats_frame(data, c(x = x, y = y, subject = subject))
+  )
 }
 
 
@@ -211,9 +446,12 @@
 # * More conditions: statsExpressions::pairwise_comparisons() with the
 #   arguments ggstatsplot itself uses, including the participant ID, so the
 #   brackets show exactly the comparisons ggstatsplot would have computed.
-.asterisk_comparisons <- function(p, frame, type, paired) {
-  nm <- frame$names
-  d <- frame$data
+.asterisk_comparisons <- function(p, test, paired) {
+  if (!test$defined) {
+    return(data.frame())
+  }
+  nm <- test$frame$names
+  d <- test$frame$data
   xs <- nm[["x"]]
   ys <- nm[["y"]]
   lv <- levels(d[[xs]])
@@ -226,7 +464,7 @@
     sid <- if (paired) rlang::sym(nm[["subject"]]) else NULL
     tab <- statsExpressions::pairwise_comparisons(
       data = d, x = !!xs, y = !!ys, subject.id = !!sid,
-      type = type, paired = paired, p.adjust.method = "holm"
+      type = test$type, paired = paired, p.adjust.method = test$adjust
     )
   }
 
@@ -250,7 +488,7 @@
   # comparisons at this point, so no NA handling is needed.
   y_max <- max(yvals, na.rm = TRUE)
   y_span <- y_max - min(yvals, na.rm = TRUE)
-  step <- if (y_span > 0) 0.05 * y_span else 0.25
+  step <- if (y_span > 0) .BRACKET_STEP * y_span else 0.4
   y_positions_asterisks <- y_max + step * seq_len(nrow(df))
 
   p + .tag_signif_layer(ggsignif::geom_signif(
@@ -258,6 +496,7 @@
     map_signif_level = TRUE,
     annotations = df$asterisk_label,
     y_position = y_positions_asterisks,
+    tip_length = .BRACKET_TIP,
     size = 0.45, # 0.5 is default
     textsize = .signif_text_mm(), # follows the theme; 3.88 mm is the default
     fontface = "bold",
@@ -358,16 +597,18 @@
 #' @param data the data frame
 #' @param x factor shown on the x-axis
 #' @param y dependent variable
-#' @param fillColourGroup group to color
-#' @param ytext label for y-axis
-#' @param xtext label for x-axis
+#' @param fillColourGroup group to color; numeric codes are treated as categories
+#' @param ytext label for y-axis, by default the name of the column
+#' @param xtext label for x-axis, by default the name of the column
 #' @param legendPos position for legend
 #' @param legendHeading custom heading for legend
 #' @param shownEffect either "main" or "interaction"
 #' @param effectLegend TRUE: show legend for effect (Default: FALSE)
 #' @param effectDescription custom label for effect
-#' @param xLabelsOverwrite custom labels for x-axis
-#' @param useLatexMarkup use latex font and markup
+#' @param xLabelsOverwrite custom labels for x-axis: one per level of `x`, in the
+#'   order of the levels, or named by level, e.g. `c(a = "Baseline")`
+#' @param useLatexMarkup `TRUE`: read Markdown in the title of the y-axis, e.g.
+#'   `"**Trust**"` (needs 'ggtext'), and draw all text in black
 #' @param numberColors `r lifecycle::badge("deprecated")` Never had any
 #'   effect: the colours come from [see::scale_colour_see()], which uses one
 #'   colour per group. Passing it warns.
@@ -384,7 +625,7 @@
 #' raw observations would weight each cell by its size and, in an unbalanced
 #' design, follow whichever group happens to be larger.
 #'
-#' **Error bars** are 95\% confidence intervals of each cell mean:
+#' **Error bars** are 95% confidence intervals of each cell mean:
 #' * `subject = NULL` (default): nonparametric bootstrap intervals
 #'   ([ggplot2::mean_cl_boot()], requires 'Hmisc'). These treat every
 #'   observation as independent, i.e. they are **between-subject** intervals.
@@ -444,8 +685,8 @@ generateEffectPlot <- function(data,
                                x,
                                y,
                                fillColourGroup,
-                               ytext = "testylab",
-                               xtext = "testxlab",
+                               ytext = y,
+                               xtext = x,
                                legendPos = c(0.1, 0.23),
                                legendHeading = NULL,
                                shownEffect = "main",
@@ -472,10 +713,14 @@ generateEffectPlot <- function(data,
     )
   }
   .check_columns(data, c(x, y, fillColourGroup, subject))
+  data <- .numeric_outcome(data, y)
   if (!shownEffect %in% c("main", "interaction")) {
     stop("ERROR: wrong effect defined for visualization.")
   }
-  .check_xlabels(data, x, xLabelsOverwrite)
+  # Numeric codes of groups are no gradient, and labels belong to categories.
+  data[[fillColourGroup]] <- as.factor(data[[fillColourGroup]])
+  if (!is.null(xLabelsOverwrite)) data[[x]] <- as.factor(data[[x]])
+  all_rows <- data
 
   # Error bars: between-subject bootstrap by default, within-subject
   # (Cousineau-Morey) when the participant is known -- see Details. With a
@@ -490,6 +735,7 @@ generateEffectPlot <- function(data,
   }
   data <- data[!is.na(data[[x]]) & !is.na(data[[y]]) & !is.na(data[[fillColourGroup]]), ,
                drop = FALSE]
+  xLabelsOverwrite <- .name_xlabels(xLabelsOverwrite, x, data, all_rows)
   marginal <- .unweighted_marginal_means(data, x, y, fillColourGroup)
 
   error_bars <- if (is.null(ci)) {
@@ -559,46 +805,22 @@ generateEffectPlot <- function(data,
   }
 
   # Overwrite x-axis labels
-  if (!is.null(xLabelsOverwrite)) {
-    p <- p +
-      ggplot2::scale_x_discrete(
-        name = xtext,
-        labels = xLabelsOverwrite
-      )
-  }
+  p <- .relabel_x(p, xLabelsOverwrite, name = xtext)
 
   # Latex extension
   if (useLatexMarkup) {
     if (!requireNamespace("ggtext", quietly = TRUE)) {
       stop("Package 'ggtext' is required for `useLatexMarkup = TRUE`. Please install it.")
     }
+    # No sizes here: they follow the theme, and save_paper_figure() can change them.
+    plain <- ggplot2::element_text(family = "sans", color = "#000000")
     p <- p + ggplot2::theme(
-      legend.text = ggplot2::element_text(
-        family = "sans",
-        size = 17,
-        color = "#000000"
-      ),
-      axis.title.x = ggplot2::element_text(
-        family = "sans",
-        face = "bold",
-        size = 18,
-        color = "#000000"
-      ),
-      axis.title.y = ggtext::element_markdown( # Enables usage of e.g. "**Bold Text**" or unicode
-        family = "sans",
-        size = 18,
-        color = "#000000"
-      ),
-      axis.text.x = ggplot2::element_text(
-        family = "sans",
-        size = 17,
-        color = "#000000"
-      ),
-      axis.text.y = ggplot2::element_text(
-        family = "sans",
-        size = 17,
-        color = "#000000"
-      )
+      legend.text = plain,
+      axis.title.x = ggplot2::element_text(family = "sans", face = "bold", color = "#000000"),
+      # Enables usage of e.g. "**Bold Text**" or unicode
+      axis.title.y = ggtext::element_markdown(family = "sans", color = "#000000"),
+      axis.text.x = plain,
+      axis.text.y = plain
     )
   }
 
@@ -615,6 +837,8 @@ generateEffectPlot <- function(data,
   marginal_point_aes <- ggplot2::aes(
     x = .data[[x]], y = .data[[y]], group = 1, shape = !!effectDescription
   )
+  # Only in its own legend: in the others, a black point covered the colour of each group.
+  marginal_legend <- c(shape = effectLegend, colour = FALSE, fill = FALSE)
 
   if (shownEffect == "main") {
     p <- p +
@@ -630,7 +854,7 @@ generateEffectPlot <- function(data,
         mapping = marginal_point_aes,
         inherit.aes = FALSE,
         size = 6,
-        show.legend = effectLegend
+        show.legend = marginal_legend
       ) +
       ggplot2::scale_shape_manual(
         name = "Main Effect",
@@ -658,7 +882,7 @@ generateEffectPlot <- function(data,
         mapping = marginal_point_aes,
         inherit.aes = FALSE,
         size = 6,
-        show.legend = effectLegend
+        show.legend = marginal_legend
       ) +
       ggplot2::scale_shape_manual(
         name = "",
@@ -758,10 +982,10 @@ generateEffectPlot <- function(data,
 #'
 #' # Example with numeric x-axis
 #' df <- data.frame(
-#'   x = 1:20,
+#'   x = rep(1:10, each = 2),
 #'   y = rnorm(20),
 #'   ConditionID = rep(c("A", "B"), 10),
-#'   Phase = rep(c("Sampling", "Optimization"), 10)
+#'   Phase = rep(c("Sampling", "Optimization"), each = 10)
 #' )
 #' generateMoboPlot2(data = df, x = "x", y = "y")
 generateMoboPlot2 <- function(data, x = "Iteration", y, phaseCol = "Phase", fillColourGroup = "ConditionID", ytext, legendPos = c(0.65, 0.85), labelPosFormulaY = "top", labelPosFormulaX = "left", horizontalLinePosY = 0.75, horizontalLineDistToText = 0.3, fillLabels = NULL, annotationTextSize = 5, seed = NULL) {
@@ -772,8 +996,11 @@ generateMoboPlot2 <- function(data, x = "Iteration", y, phaseCol = "Phase", fill
   # fillColourGroup = "" means "no grouping" (see below), so it is only
   # validated as a column when actually used.
   .check_columns(data, c(x, y, phaseCol))
-  if (is.character(fillColourGroup) && nzchar(fillColourGroup)) {
+  data <- .numeric_outcome(data, y)
+  grouped <- is.character(fillColourGroup) && nzchar(fillColourGroup)
+  if (grouped) {
     .check_columns(data, fillColourGroup)
+    data[[fillColourGroup]] <- droplevels(as.factor(data[[fillColourGroup]]))
   }
 
   # as default, just add the y variable in Title caps
@@ -795,9 +1022,20 @@ generateMoboPlot2 <- function(data, x = "Iteration", y, phaseCol = "Phase", fill
       "' must contain both 'sampling' and 'optimization' rows (case-insensitive)."
     )
   }
+  last_sampling <- max(x_numeric[phase %in% "sampling"], na.rm = TRUE)
+  early <- which(phase == "optimization" & x_numeric <= last_sampling)
+  if (length(early) > 0L) {
+    warning(
+      "The plot has one boundary between the phases, after iteration ", last_sampling,
+      ". The optimization starts earlier",
+      if (grouped) paste0(" in ", .and_list(paste0("`", unique(data[[fillColourGroup]][early]), "`"))),
+      " (iteration ", min(x_numeric[early]), ").",
+      call. = FALSE
+    )
+  }
   guides <- .mobo_guides(
     x_numeric,
-    last_sampling = max(x_numeric[phase %in% "sampling"], na.rm = TRUE),
+    last_sampling = last_sampling,
     last_iteration = max(x_numeric[phase %in% "optimization"], na.rm = TRUE),
     integer_breaks = !x_was_numeric
   )
@@ -811,11 +1049,12 @@ generateMoboPlot2 <- function(data, x = "Iteration", y, phaseCol = "Phase", fill
     ggplot2::labs(y = ytext) +
     ggplot2::labs(x = "Iteration") +
     ggplot2::theme(legend.position = "inside", legend.position.inside = legendPos) +
-    ggplot2::stat_summary(fun = base::mean, geom = "point", size = 4.0, alpha = 0.9) +
-    ggplot2::stat_summary(fun = base::mean, geom = "line", linewidth = 1, alpha = 0.3) +
+    # `show.legend` keeps the keys of all groups in the frames of animate_mobo2().
+    ggplot2::stat_summary(fun = base::mean, geom = "point", size = 4.0, alpha = 0.9, show.legend = TRUE) +
+    ggplot2::stat_summary(fun = base::mean, geom = "line", linewidth = 1, alpha = 0.3, show.legend = TRUE) +
     ggplot2::stat_summary(
       fun.data = .mean_cl_boot_fun(seed), geom = "errorbar",
-      width = 0.5, position = ggplot2::position_dodge(width = 0.1), alpha = 0.5
+      width = 0.5, position = ggplot2::position_dodge(width = 0.1), alpha = 0.5, show.legend = TRUE
     ) +
     ggplot2::annotate("text", x = guides$sampling_label, y = horizontalLinePosY - horizontalLineDistToText, label = "Sampling", size = annotationTextSize, fontface = "bold") +
     # annotate() draws the guide lines exactly once; mapping these constants
@@ -845,12 +1084,18 @@ generateMoboPlot2 <- function(data, x = "Iteration", y, phaseCol = "Phase", fill
     ) +
     guides$x_scale
 
-  if (is.character(fillColourGroup) && nzchar(fillColourGroup)) {
+  if (grouped) {
     f_sym <- rlang::sym(fillColourGroup)
+    # With `limits`, each group has the same colour in every frame of animate_mobo2(),
+    # also before the first iteration of another group.
+    scale_args <- list(
+      labels = if (!is.null(fillLabels)) fillLabels else ggplot2::waiver(),
+      limits = levels(data[[fillColourGroup]])
+    )
     p <- p +
       ggplot2::aes(fill = !!f_sym, colour = !!f_sym, group = !!f_sym) +
-      see::scale_fill_see(labels  = if (!is.null(fillLabels)) fillLabels else ggplot2::waiver()) +
-      see::scale_color_see(labels  = if (!is.null(fillLabels)) fillLabels else ggplot2::waiver())
+      do.call(see::scale_fill_see, scale_args) +
+      do.call(see::scale_color_see, scale_args)
   } else {
     p <- p + ggplot2::aes(group = 1)
   }
@@ -902,6 +1147,8 @@ generateMoboPlot <- function(data, x, y, fillColourGroup = "ConditionID", ytext,
   not_empty(y)
   not_empty(fillColourGroup)
   .check_columns(data, c(x, y, fillColourGroup))
+  data <- .numeric_outcome(data, y)
+  data[[fillColourGroup]] <- as.factor(data[[fillColourGroup]])
 
   # as default, just add the y variable in Title caps
   if (missing(ytext)) {
@@ -1151,31 +1398,34 @@ animate_mobo2 <- function(data, x = "Iteration", y, filename, ..., fps = 5, end_
 }
 
 
-#' Check the data's distribution. If non-normal, take the non-parametric variant of *ggwithinstats*.
-#' x and y have to be in parentheses, e.g., "ConditionID".
+#' Compare within-subjects conditions with *ggwithinstats*
+#'
+#' By default (`selection = "prespecified"`) the figure shows a paired t-test
+#' (two conditions) or a repeated-measures ANOVA with paired Student's t
+#' post-hoc tests, and labels the means. With `selection = "pretest"` a
+#' normality check decides: if it passes, the same tests are used, otherwise a
+#' Wilcoxon signed-rank or Friedman test with Durbin-Conover post-hoc tests, and
+#' the medians are labelled. Post-hoc p-values are Holm-adjusted. `x` and `y`
+#' are column names given as strings, e.g. `"ConditionID"`.
 #'
 #' Observations are paired by the participant ID in `subject`, never by row
 #' order. Before anything is computed, rows without a condition, outcome or ID
 #' are dropped, participants lacking any condition are left out (with a message
 #' saying how many and which), and more than one row per participant and
-#' condition is an error -- aggregate repeated trials first. The normality
-#' check ([check_normality_by_group()] with `subject`, i.e. on the paired
-#' differences or on the residuals of the repeated-measures model), the figure
-#' and the pairwise tests all use this same data. The condition column is
+#' condition is an error -- aggregate repeated trials first. The figure, the
+#' pairwise tests and the normality check ([check_normality_by_group()] with
+#' `subject`, i.e. on the paired differences or on the residuals of the
+#' repeated-measures model) all use this same data. The condition column is
 #' treated as a factor, so numeric condition codes are categories.
-#'
-#' If the check passes, ggstatsplot runs a paired t-test (two conditions) or a
-#' repeated-measures ANOVA with paired Student's t post-hoc tests, and labels
-#' the means; otherwise a Wilcoxon signed-rank or Friedman test with
-#' Durbin-Conover post-hoc tests, and labels the medians. Post-hoc p-values are
-#' Holm-adjusted.
 #'
 #' @param data the data frame, in long format (one row per participant and
 #'   condition)
 #' @param x the independent variable, most likely "ConditionID"
-#' @param y the dependent variable under investigation
+#' @param y the dependent variable under investigation. A time difference
+#'   keeps its unit, which a message names.
 #' @param ylab label to be shown for the dependent variable
-#' @param xlabels labels to be used for the x-axis
+#' @param xlabels labels to be used for the x-axis: one per level of `x`, in the
+#'   order of the levels, or named by level, e.g. `c(a = "Baseline")`
 #' @param showPairwiseComp whether to show the significant pairwise comparisons
 #'   (\code{TRUE}, default) or none (\code{FALSE}). With \code{FALSE} no
 #'   pairwise table is computed either, so [reportggstatsplotPostHoc()] has
@@ -1184,6 +1434,26 @@ animate_mobo2 <- function(data, x = "Iteration", y, filename, ..., fps = 5, end_
 #' @param subject the participant-ID column, as a string (e.g.
 #'   \code{"participant"}). Required. It is the last argument so that existing
 #'   positional calls keep their meaning.
+#'
+#' @param selection \code{"prespecified"} (default) always uses the parametric
+#'   test (Welch's for independent groups; a paired t-test or a
+#'   Greenhouse-Geisser-corrected repeated-measures ANOVA within subjects) and
+#'   labels the means; the test is chosen from the design, not from a
+#'   normality check. \code{"pretest"} reproduces colleyRstats 0.3.2: a
+#'   Shapiro-Wilk check chooses between the parametric and the rank-based
+#'   test (known problem: a non-significant Shapiro-Wilk test is not evidence
+#'   of normality).
+#'
+#' @section Conditions without variation:
+#' The parametric tests are not defined when the difference between two conditions
+#' is the same for all participants. The figure then shows the data only, and a
+#' warning gives the reason. When all participants have the same value in two of
+#' several conditions, only this comparison has no test, and
+#' [reportggstatsplotPostHoc()] says so.
+#'
+#' 'afex' leaves out the Greenhouse-Geisser correction when there are fewer
+#' participants than conditions, or when two conditions have the same value for
+#' every participant. The figure has the corrected test, and a message says so.
 #'
 #' @return A \code{ggplot} object produced by \code{ggstatsplot::ggwithinstats} with additional significance annotations, which can be printed or modified.
 #' @export
@@ -1212,60 +1482,79 @@ animate_mobo2 <- function(data, x = "Iteration", y, filename, ..., fps = 5, end_
 #'   subject = "Participant"
 #' )
 #' }
-ggwithinstatsWithPriorNormalityCheck <- function(data, x, y, ylab, xlabels = NULL, showPairwiseComp = TRUE, plotType = "boxviolin", subject) {
+ggwithinstatsWithPriorNormalityCheck <- function(data, x, y, ylab, xlabels = NULL, showPairwiseComp = TRUE, plotType = "boxviolin", subject,
+                                                   selection = c("prespecified", "pretest")) {
   not_empty(data)
   not_empty(x)
   not_empty(y)
   not_empty(ylab)
+  selection <- match.arg(selection)
   if (missing(subject)) subject <- NULL
   .require_subject(subject)
   .check_columns(data, c(x, y, subject))
+  data <- .numeric_outcome(data, y)
   pairwise_display <- .pairwise_display(showPairwiseComp)
   .plot_type_args(plotType) # validated before the tests run
 
+  all_rows <- data
   data <- .prepare_within_data(data, x, y, subject)$data
-  .check_xlabels(data, x, xlabels)
+  xlabels <- .name_xlabels(xlabels, x, data, all_rows)
 
-  # Normality of what the paired test assumes to be normal: the differences
-  # (two conditions) or the residuals of y ~ x + subject (more). No Levene
-  # check: a repeated-measures design has no use for it.
-  type <- .normality_type(check_normality_by_group(data, x, y, subject = subject))
+  # "pretest": normality of what the paired test assumes to be normal -- the
+  # differences (two conditions) or the residuals of y ~ x + subject (more).
+  # No Levene check: a repeated-measures design has no use for it.
+  test <- .figure_test(data, x, y, subject, selection)
+  plot <- .ggstats_plot("within", test, ylab, pairwise_display, plotType)
 
-  frame <- .ggstats_frame(data, c(x = x, y = y, subject = subject))
-  plot <- .ggstats_plot("within", frame, type, ylab, pairwise_display, plotType)
-
-  # Only apply custom xlabels if they are provided
-  if (!is.null(xlabels) && length(xlabels) > 0) {
-    plot <- plot + ggplot2::scale_x_discrete(labels = xlabels)
-  }
-
-  plot
+  .relabel_x(plot, xlabels)
 }
 
 
-#' Check the data's distribution. If non-normal, take the non-parametric variant of *ggbetweenstats*.
-#' x and y have to be in parentheses, e.g., "ConditionID".
+#' Compare independent groups with *ggbetweenstats*
 #'
-#' For independent groups: one row per participant. If the group-wise
-#' normality check ([check_normality_by_group()]) passes, ggstatsplot runs
-#' Welch's t-test (two groups) or Welch's one-way ANOVA with Games-Howell
-#' post-hoc tests and labels the means; none of these assume equal variances,
-#' which is why no Levene test is run. Otherwise it runs a Wilcoxon rank-sum
-#' (Mann-Whitney) or Kruskal-Wallis test with Dunn post-hoc tests and labels
-#' the medians. Post-hoc p-values are Holm-adjusted. Rows without a group or an
-#' outcome are dropped, and the grouping column is treated as a factor, so
-#' numeric condition codes are categories.
+#' For independent groups: one row per participant. By default
+#' (`selection = "prespecified"`) the figure shows Welch's t-test (two groups)
+#' or Welch's one-way ANOVA with Games-Howell post-hoc tests, and labels the
+#' means; none of these assume equal variances, which is why no Levene test is
+#' run. Omega squared of Welch's ANOVA has the value of [reportggstatsplot()],
+#' which is smaller than the one of 'ggstatsplot'. With `selection = "pretest"` a group-wise normality check
+#' ([check_normality_by_group()]) decides: if it passes, the same tests are
+#' used, otherwise a Wilcoxon rank-sum (Mann-Whitney) or Kruskal-Wallis test
+#' with Dunn post-hoc tests, and the medians are labelled. The Games-Howell test
+#' adjusts its p-values for all pairs by itself. Those of Dunn's test are
+#' Holm-adjusted. `x` and `y` are column names given as strings, e.g.
+#' `"ConditionID"`. Rows without a group or an outcome are dropped, and the
+#' grouping column is treated as a factor, so numeric condition codes are
+#' categories.
 #'
 #' @param data the data frame
 #' @param x the independent variable, most likely "ConditionID"
-#' @param y the dependent variable under investigation
+#' @param y the dependent variable under investigation. A time difference
+#'   keeps its unit, which a message names.
 #' @param ylab label to be shown for the dependent variable
-#' @param xlabels labels to be used for the x-axis
+#' @param xlabels labels to be used for the x-axis: one per level of `x`, in the
+#'   order of the levels, or named by level, e.g. `c(a = "Baseline")`
 #' @param showPairwiseComp whether to show the significant pairwise comparisons
 #'   (\code{TRUE}, default) or none (\code{FALSE}). With \code{FALSE} no
 #'   pairwise table is computed either, so [reportggstatsplotPostHoc()] has
 #'   nothing to report from the plot.
 #' @param plotType either "box", "violin", or "boxviolin" (default)
+#'
+#' @param selection \code{"prespecified"} (default) always uses the parametric
+#'   test (Welch's for independent groups; a paired t-test or a
+#'   Greenhouse-Geisser-corrected repeated-measures ANOVA within subjects) and
+#'   labels the means; the test is chosen from the design, not from a
+#'   normality check. \code{"pretest"} reproduces colleyRstats 0.3.2: a
+#'   Shapiro-Wilk check chooses between the parametric and the rank-based
+#'   test (known problem: a non-significant Shapiro-Wilk test is not evidence
+#'   of normality).
+#'
+#' @section Groups without variation:
+#' Welch's ANOVA is not defined when all values of a group are equal, e.g. because
+#' nobody made an error there. This group gets a tiny variance, as in
+#' [fit_recommended()], and a message says so. Without a defined test, the figure
+#' shows the data only, and a warning gives the reason, e.g. that a group has a
+#' single value, or that several groups are constant with different values.
 #'
 #' @return A \code{ggplot} object produced by \code{ggstatsplot::ggbetweenstats}, which can be printed or further modified with \code{+}.
 #' @export
@@ -1292,51 +1581,61 @@ ggwithinstatsWithPriorNormalityCheck <- function(data, x, y, ylab, xlabels = NUL
 #'   showPairwiseComp = TRUE
 #' )
 #' }
-ggbetweenstatsWithPriorNormalityCheck <- function(data, x, y, ylab, xlabels = NULL, showPairwiseComp = TRUE, plotType = "boxviolin") {
+ggbetweenstatsWithPriorNormalityCheck <- function(data, x, y, ylab, xlabels = NULL, showPairwiseComp = TRUE, plotType = "boxviolin",
+                                                    selection = c("prespecified", "pretest")) {
   not_empty(data)
   not_empty(x)
   not_empty(y)
   not_empty(ylab)
+  selection <- match.arg(selection)
   .check_columns(data, c(x, y))
+  data <- .numeric_outcome(data, y)
   pairwise_display <- .pairwise_display(showPairwiseComp)
   .plot_type_args(plotType) # validated before the tests run
 
+  all_rows <- data
   data <- .prepare_between_data(data, x, y)
-  .check_xlabels(data, x, xlabels)
-
-  type <- .normality_type(check_normality_by_group(data, x, y))
+  xlabels <- .name_xlabels(xlabels, x, data, all_rows)
 
   # No Levene test: ggstatsplot >= 1.0.0 no longer takes `var.equal` and always
   # uses the Welch statistics and Games-Howell post-hocs, so its result could
   # not change the analysis (it used to be passed, and silently ignored).
-  frame <- .ggstats_frame(data, c(x = x, y = y))
-  plot <- .ggstats_plot("between", frame, type, ylab, pairwise_display, plotType)
+  test <- .figure_test(data, x, y, selection = selection)
+  plot <- .ggstats_plot("between", test, ylab, pairwise_display, plotType)
 
-  if (!is.null(xlabels) && length(xlabels) > 0) {
-    plot <- plot + ggplot2::scale_x_discrete(labels = xlabels)
-  }
-
-  plot
+  .relabel_x(plot, xlabels)
 }
 
 
-#' Check the data's distribution. If non-normal, take the non-parametric variant of *ggbetweenstats*.
-#' x and y have to be in parentheses, e.g., "ConditionID".
+#' Compare independent groups with *ggbetweenstats* and asterisks
 #'
 #' As [ggbetweenstatsWithPriorNormalityCheck()], but the significant
 #' comparisons are drawn as asterisk brackets (*** p < .001, ** p < .01,
 #' * p < .05) instead of p-values. The brackets come from the same test as the
 #' figure: with two groups, the omnibus test in the subtitle (ggstatsplot runs
 #' no post-hoc test then, and a second test of the same pair could disagree
-#' with it); with more, the Holm-adjusted Games-Howell (parametric) or Dunn
-#' (non-parametric) tests ggstatsplot itself would compute.
+#' with it); with more, the Games-Howell tests (parametric), whose p-values are
+#' adjusted for all pairs, or the Holm-adjusted Dunn tests (non-parametric).
 #'
 #' @param data the data frame
 #' @param x the independent variable, most likely "ConditionID"
-#' @param y the dependent variable under investigation
+#' @param y the dependent variable under investigation. A time difference
+#'   keeps its unit, which a message names.
 #' @param ylab label to be shown for the dependent variable
-#' @param xlabels labels to be used for the x-axis
+#' @param xlabels labels to be used for the x-axis: one per level of `x`, in the
+#'   order of the levels, or named by level, e.g. `c(a = "Baseline")`
 #' @param plotType either "box", "violin", or "boxviolin" (default)
+#'
+#' @param selection \code{"prespecified"} (default) always uses the parametric
+#'   test (Welch's for independent groups; a paired t-test or a
+#'   Greenhouse-Geisser-corrected repeated-measures ANOVA within subjects) and
+#'   labels the means; the test is chosen from the design, not from a
+#'   normality check. \code{"pretest"} reproduces colleyRstats 0.3.2: a
+#'   Shapiro-Wilk check chooses between the parametric and the rank-based
+#'   test (known problem: a non-significant Shapiro-Wilk test is not evidence
+#'   of normality).
+#'
+#' @inheritSection ggbetweenstatsWithPriorNormalityCheck Groups without variation
 #'
 #' @return A \code{ggplot} object produced by \code{ggstatsplot::ggbetweenstats}
 #'   with additional significance annotations, which can be printed or modified.
@@ -1361,31 +1660,31 @@ ggbetweenstatsWithPriorNormalityCheck <- function(data, x, y, ylab, xlabels = NU
 #'   x = "CondID", y = "tlx_mental", ylab = "Mental Demand", xlabels = labels_xlab
 #' )
 #' }
-ggbetweenstatsWithPriorNormalityCheckAsterisk <- function(data, x, y, ylab, xlabels, plotType = "boxviolin") {
+ggbetweenstatsWithPriorNormalityCheckAsterisk <- function(data, x, y, ylab, xlabels, plotType = "boxviolin",
+                                                            selection = c("prespecified", "pretest")) {
   not_empty(data)
   not_empty(x)
   not_empty(y)
   not_empty(ylab)
   not_empty(xlabels)
+  selection <- match.arg(selection)
   .check_columns(data, c(x, y))
+  data <- .numeric_outcome(data, y)
   .plot_type_args(plotType) # validated before the tests run
 
+  all_rows <- data
   data <- .prepare_between_data(data, x, y)
-  .check_xlabels(data, x, xlabels)
-
-  type <- .normality_type(check_normality_by_group(data, x, y))
+  xlabels <- .name_xlabels(xlabels, x, data, all_rows)
 
   # No Levene test (see ggbetweenstatsWithPriorNormalityCheck()).
-  frame <- .ggstats_frame(data, c(x = x, y = y))
-  p <- .ggstats_plot("between", frame, type, ylab, "none", plotType) +
-    ggplot2::scale_x_discrete(labels = xlabels)
+  test <- .figure_test(data, x, y, selection = selection)
+  p <- .relabel_x(.ggstats_plot("between", test, ylab, "none", plotType), xlabels)
 
-  df <- .asterisk_comparisons(p, frame, type, paired = FALSE)
+  df <- .asterisk_comparisons(p, test, paired = FALSE)
   .add_asterisk_brackets(p, df, data[[y]])
 }
 
-#' Check the data's distribution. If non-normal, take the non-parametric variant of *ggwithinstats*.
-#' x and y have to be in parentheses, e.g., "ConditionID". Add Asterisks instead of p-values.
+#' Compare within-subjects conditions with *ggwithinstats* and asterisks
 #'
 #' As [ggwithinstatsWithPriorNormalityCheck()] -- including pairing by
 #' `subject` and dropping participants who lack a condition -- but the
@@ -1399,13 +1698,26 @@ ggbetweenstatsWithPriorNormalityCheckAsterisk <- function(data, x, y, ylab, xlab
 #' @param data the data frame, in long format (one row per participant and
 #'   condition)
 #' @param x the independent variable, most likely "ConditionID"
-#' @param y the dependent variable under investigation
+#' @param y the dependent variable under investigation. A time difference
+#'   keeps its unit, which a message names.
 #' @param ylab label to be shown for the dependent variable
-#' @param xlabels labels to be used for the x-axis
+#' @param xlabels labels to be used for the x-axis: one per level of `x`, in the
+#'   order of the levels, or named by level, e.g. `c(a = "Baseline")`
 #' @param plotType either "box", "violin", or "boxviolin" (default)
 #' @param subject the participant-ID column, as a string (e.g.
 #'   \code{"participant"}). Required. It is the last argument so that existing
 #'   positional calls keep their meaning.
+#'
+#' @param selection \code{"prespecified"} (default) always uses the parametric
+#'   test (Welch's for independent groups; a paired t-test or a
+#'   Greenhouse-Geisser-corrected repeated-measures ANOVA within subjects) and
+#'   labels the means; the test is chosen from the design, not from a
+#'   normality check. \code{"pretest"} reproduces colleyRstats 0.3.2: a
+#'   Shapiro-Wilk check chooses between the parametric and the rank-based
+#'   test (known problem: a non-significant Shapiro-Wilk test is not evidence
+#'   of normality).
+#'
+#' @inheritSection ggwithinstatsWithPriorNormalityCheck Conditions without variation
 #'
 #' @return A \code{ggplot} object produced by \code{ggstatsplot::ggwithinstats}
 #'   with additional significance annotations, which can be printed or modified.
@@ -1433,26 +1745,27 @@ ggbetweenstatsWithPriorNormalityCheckAsterisk <- function(data, x, y, ylab, xlab
 #'   subject = "Participant"
 #' )
 #' }
-ggwithinstatsWithPriorNormalityCheckAsterisk <- function(data, x, y, ylab, xlabels, plotType = "boxviolin", subject) {
+ggwithinstatsWithPriorNormalityCheckAsterisk <- function(data, x, y, ylab, xlabels, plotType = "boxviolin", subject,
+                                                            selection = c("prespecified", "pretest")) {
   not_empty(data)
   not_empty(x)
   not_empty(y)
   not_empty(ylab)
   not_empty(xlabels)
+  selection <- match.arg(selection)
   if (missing(subject)) subject <- NULL
   .require_subject(subject)
   .check_columns(data, c(x, y, subject))
+  data <- .numeric_outcome(data, y)
   .plot_type_args(plotType) # validated before the tests run
 
+  all_rows <- data
   data <- .prepare_within_data(data, x, y, subject)$data
-  .check_xlabels(data, x, xlabels)
+  xlabels <- .name_xlabels(xlabels, x, data, all_rows)
 
-  type <- .normality_type(check_normality_by_group(data, x, y, subject = subject))
+  test <- .figure_test(data, x, y, subject, selection)
+  p <- .relabel_x(.ggstats_plot("within", test, ylab, "none", plotType), xlabels)
 
-  frame <- .ggstats_frame(data, c(x = x, y = y, subject = subject))
-  p <- .ggstats_plot("within", frame, type, ylab, "none", plotType) +
-    ggplot2::scale_x_discrete(labels = xlabels)
-
-  df <- .asterisk_comparisons(p, frame, type, paired = TRUE)
+  df <- .asterisk_comparisons(p, test, paired = TRUE)
   .add_asterisk_brackets(p, df, data[[y]])
 }

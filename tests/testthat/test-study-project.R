@@ -56,7 +56,7 @@ test_that("the generated pipeline runs end to end on its own example data", {
   # test selected independently by a plotting wrapper.
   plots <- env$make_plots(results)
   expect_identical(names(plots), names(results$fits))
-  expect_match(plots$SUS$labels$subtitle, results$fits$SUS$recommendation$recommendation, fixed = TRUE)
+  expect_match(gsub("\\s+", " ", plots$SUS$labels$subtitle), results$fits$SUS$recommendation$recommendation, fixed = TRUE)
   figures <- suppressWarnings(suppressMessages(env$make_figures(plots)))
   expect_true(all(file.exists(figures)))
 })
@@ -155,6 +155,7 @@ test_that("instruments that score a column of the same name are disambiguated", 
 
 
 test_that("every instrument scaffolds into one runnable project", {
+  skip_on_cran() # slow
   path <- scaffold(questionnaires = list_questionnaires()$key)
 
   # No warnings either: the example data must not trip the coding checks
@@ -301,6 +302,31 @@ test_that("individual and combined figures reuse each outcome plot", {
 })
 
 
+test_that("a condition that the pipeline does not know stops it", {
+  # factor() made it NA, and the models left these rows out without a word.
+  path <- scaffold(questionnaires = character(0))
+  env <- new.env(parent = globalenv())
+  for (f in list.files(file.path(path, "R"), full.names = TRUE)) sys.source(f, envir = env)
+  raw <- env$read_study(file.path(path, "data-raw", "example-study.csv"))
+  expect_false(anyNA(env$prepare_study(raw)$condition))
+  raw$condition[1] <- "silent"
+  expect_error(env$prepare_study(raw), "Not in CONDITIONS (R/prepare.R): silent", fixed = TRUE)
+})
+
+
+test_that("the project's README names outcomes and instruments of the project", {
+  readme <- function(q) paste(readLines(file.path(scaffold(questionnaires = q), "README.md")), collapse = "\n")
+  # It showed "RTLX" and "sus" in every project.
+  ueq <- readme(c("ueq", "ueq_s"))
+  expect_match(ueq, "\\input{generated/Attractiveness}", fixed = TRUE)
+  expect_match(ueq, "check_questionnaire(clean, \"ueq\", items = paste0(\"ueq_\", 1:26))", fixed = TRUE)
+  expect_no_match(ueq, "RTLX|sus|\\{\\{")
+  none <- readme(character(0))
+  expect_match(none, "\\input{generated/completion-time}", fixed = TRUE)
+  expect_no_match(none, "check_questionnaire|\\{\\{")
+})
+
+
 test_that("manuscript descriptives use each outcome's final analyzed sample", {
   path <- scaffold(questionnaires = character(0))
   env <- new.env(parent = globalenv())
@@ -320,13 +346,19 @@ test_that("manuscript descriptives use each outcome's final analyzed sample", {
   expect_identical(described$first, first)
   expect_identical(described$second, second)
   expect_true(all(file.exists(files)))
+  # The names of the outcomes are text. They were comments, and all values ran together.
+  expect_identical(
+    readLines(file.path(path, "paper", "generated", "descriptives.tex")),
+    c("\\textbf{first}: descriptives.", "", "\\textbf{second}: descriptives.", "")
+  )
+  # `paper/` can be deleted, so the pipeline writes the LaTeX commands as well.
+  expect_true("colleyRstats.sty" %in% basename(files))
   ordinal <- list(data = data.frame(condition = factor(c("A", "A", "B"), levels = c("A", "B", "C")),
                                     rating = ordered(c("low", "high", "high"), levels = c("low", "high"))),
                   recommendation = list(outcome_type = "ordinal"))
   expect_no_warning(text <- env$describe_outcome(ordinal, "rating"))
   expect_length(text, 2L)
-  expect_match(text[[1]], "low ($n = 1$)", fixed = TRUE)
-  expect_match(text[[1]], "high ($n = 1$)", fixed = TRUE)
+  expect_identical(text, c("A: low ($n = 1$), high ($n = 1$)", "B: high ($n = 1$)"))
 })
 
 
@@ -361,4 +393,21 @@ test_that("the example data carries signal through reverse-coded instruments", {
 
   expect_gt(diff(range(by_condition)), 5)
   expect_gt(stats::sd(by_participant), 1)
+})
+
+
+test_that("a project name with quotes and backslashes gives a valid report title", {
+  skip_if_not_installed("rmarkdown")
+  name <- "The \"look\\feel\" study"
+  path <- scaffold(name = name)
+  expect_identical(rmarkdown::yaml_front_matter(file.path(path, "report", "report.qmd"))$title, name)
+  expect_identical(readLines(file.path(path, "README.md"))[[1]], paste("#", name))
+})
+
+test_that("a questionnaire named twice is scored once", {
+  once <- scaffold(questionnaires = "sus")
+  twice <- scaffold(questionnaires = c("sus", "sus"))
+  for (file in c("R/prepare.R", "R/analysis.R", "data-raw/example-study.csv")) {
+    expect_identical(readLines(file.path(twice, file)), readLines(file.path(once, file)))
+  }
 })

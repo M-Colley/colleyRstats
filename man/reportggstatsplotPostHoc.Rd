@@ -3,7 +3,7 @@
 \name{reportggstatsplotPostHoc}
 \alias{reportggstatsplotPostHoc}
 \alias{report_ggstatsplot_posthoc}
-\title{Report significant post-hoc pairwise comparisons}
+\title{Report post-hoc pairwise comparisons of a ggstatsplot object}
 \usage{
 reportggstatsplotPostHoc(
   data,
@@ -65,20 +65,26 @@ Invisibly returns the reported sentence(s) as a character vector;
 the text is also emitted via \code{message()}.
 }
 \description{
-This function extracts significant pairwise comparisons from a \code{ggstatsplot} object,
+This function extracts the pairwise comparisons from a \code{ggstatsplot} object,
 describes the groups involved from the raw data, and prints LaTeX-formatted
-sentences reporting the results.
+sentences reporting the results. Non-significant comparisons are included
+unless \code{only_significant = TRUE}.
 }
 \details{
 Each sentence names the post-hoc test that produced the comparison and the
 multiplicity correction applied to its p-value, both read from the pairwise
-table \code{ggstatsplot} attaches to the plot (e.g. "A Games-Howell post-hoc test
+table \code{ggstatsplot} attaches to the plot (e.g. "A Dunn post-hoc test
 (Holm-adjusted) found that ..."). Which test that is depends on the \code{type}
 of the plot and on whether it is between- or within-subjects -- Games-Howell,
 Dunn, Durbin-Conover, Student's t or Yuen's trimmed means -- so it is worth
 reporting rather than assuming. When the plot carries no such information
 (an older \code{ggstatsplot}, or a hand-built table) the sentence falls back to a
 plain "A post-hoc test ...".
+
+The Games-Howell test adjusts its p-values for all pairs by itself. The plot
+functions of this package use these values. \code{ggstatsplot::ggbetweenstats()}
+adjusts them again by default, which makes them too large, and a warning
+says so. Use its argument \code{p.adjust.method = "none"}.
 }
 \section{Direction and descriptives}{
 
@@ -104,6 +110,10 @@ participants observed in every level, and with \code{subject} the descriptives
 participants. Without it, all rows are described, and a Durbin-Conover
 table pairs observations by row order within each level -- what
 \code{ggwithinstats()} itself does without \code{subject.id} -- with a warning.
+
+'ggstatsplot' leaves a comparison out of its table when the difference between
+the two conditions does not vary, e.g. because all participants have the value 0
+in both. A sentence names such a pair.
 }
 
 \section{LaTeX Requirements}{
@@ -114,8 +124,8 @@ To easily copy and paste the results to your manuscript, the commands of
 \code{\\padjminor}, \code{\\p} and \code{\\pminor}.
 
 \code{\\p}/\code{\\pminor} are used only when the plot reports
-\code{p.adjust.method = "None"}: those p-values are uncorrected and must not be
-labelled \eqn{p_{adj}}.
+\code{p.adjust.method = "None"} for another test than Games-Howell: those p-values
+are uncorrected and must not be labelled \eqn{p_{adj}}.
 }
 
 \section{Naming}{
@@ -136,7 +146,7 @@ library(ggstatsplot)
 library(dplyr)
 
 # Generate a plot (a factor with three levels, so there are pairwise tests)
-plt <- ggbetweenstats(mtcars, cyl, mpg)
+plt <- ggbetweenstats(mtcars, cyl, mpg, p.adjust.method = "none")
 
 # Report stats
 reportggstatsplotPostHoc(

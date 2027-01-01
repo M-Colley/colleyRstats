@@ -25,6 +25,10 @@ A numeric vector with the normalized values.
 This function normalizes the values in a vector to the range [new_min, new_max]
 based on their original range [old_min, old_max].
 }
+\details{
+'datawizard' has another function with this name. Write \code{colleyRstats::normalize()}
+when 'datawizard' or 'easystats' is attached after this package.
+}
 \examples{
 normalize(c(1, 2, 3, 4, 5), 1, 5, 0, 1)
 }

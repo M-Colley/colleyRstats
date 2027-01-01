@@ -1,11 +1,10 @@
 # Models.
 #
-# One entry per dependent variable. fit_recommended() inspects each outcome --
-# its measurement scale, whether the design is clustered, whether the parametric
-# assumptions hold -- picks the matching model, fits it, computes the post-hoc
-# contrasts, and produces the sentence that goes into the manuscript. The test
-# you justify in the methods section and the model you actually ran therefore
-# come from the same call.
+# One entry per dependent variable. fit_recommended() reads the measurement
+# scale of each outcome and the design, picks the matching model, fits it,
+# computes the post-hoc contrasts, and produces the sentence that goes into the
+# manuscript. The test you justify in the methods section and the model you
+# actually ran therefore come from the same call.
 
 # The dependent variables to analyse. Scored scales plus whatever behavioural
 # measures the study logged.
@@ -13,20 +12,18 @@ OUTCOMES <- c(
 {{outcomes}}
 )
 
-# How each outcome should be modelled. This is not redundant with the data: an
-# outcome whose scores stay whole numbers -- a single MISC rating, a summed
-# Likert scale -- would otherwise be taken for a count and fitted with a count
-# model. (Raw NASA-TLX subscales on 0-100, in steps of 5, are recognised as
-# continuous, but stating it costs nothing.) A summed or averaged scale is analysed as continuous; a single Likert
-# item is "ordinal". Delete an entry to let the data decide, or add one for a
-# behavioural measure that needs it.
+# How each outcome should be modelled. The values do not always show it: a sum
+# score with few distinct values looks like an ordinal rating, and a sum score
+# that includes zeros can look like a count. A summed or averaged scale is
+# "continuous"; a single rating item is "ordinal". Delete an entry to let the
+# data decide, or add one for a behavioural measure that needs it.
 OUTCOME_TYPES <- c(
 {{outcome_types}}
 )
 
-# The experimental factor(s), and the column identifying the participant. With
-# a within-subjects design the cluster is what turns the analysis into a mixed
-# model; set it to NULL for a between-subjects study.
+# The experimental factor(s), and the column identifying the participant. In a
+# within-subjects design the cluster makes the analysis a repeated-measures or
+# mixed model; set it to NULL for a between-subjects study.
 PREDICTORS <- "condition"
 CLUSTER <- "participant"
 
@@ -65,8 +62,8 @@ run_models <- function(data) {
 }
 
 
-# Descriptives use the observations that the model actually analyzed. Response
-# categories are counted rather than coerced to numbers or averaged.
+# One text per condition. Descriptives use the observations that the model actually
+# analyzed. Response categories are counted rather than coerced to numbers or averaged.
 describe_outcome <- function(fit, dv) {
   data <- fit$data
   categorical <- fit$recommendation$outcome_type %in% c("ordinal", "binary", "nominal")
@@ -77,9 +74,8 @@ describe_outcome <- function(fit, dv) {
   vapply(seq_len(nrow(counts)), function(i) {
     observed <- counts[i, ] > 0
     responses <- paste0(latex_escape(colnames(counts)[observed]),
-                        " ($n = ", counts[i, observed], "$")
-    paste0(latex_escape(dv), " for ", latex_escape(PREDICTORS[[1]]), " ",
-           latex_escape(rownames(counts)[i]), ": ", paste0(responses, ")", collapse = ", "), ".")
+                        " ($n = ", counts[i, observed], "$)")
+    paste0(latex_escape(rownames(counts)[i]), ": ", paste(responses, collapse = ", "))
   }, character(1))
 }
 
@@ -94,17 +90,20 @@ write_manuscript_tex <- function(results, dir = "paper/generated") {
     paths <- c(paths, path)
   }
 
-  # Descriptives for the results section, as one \input{}-able file.
+  # Descriptives for the results section, as one \input{}-able file with one
+  # paragraph per outcome.
   desc <- file.path(dir, "descriptives.tex")
   writeLines(
     unlist(lapply(names(results$fits), function(dv) {
-      c(
-        paste0("% ", dv),
-        describe_outcome(results$fits[[dv]], dv)
-      )
+      conditions <- describe_outcome(results$fits[[dv]], dv)
+      c(paste0("\\textbf{", latex_escape(dv), "}: ", paste(conditions, collapse = "; "), "."), "")
     })),
     desc
   )
 
-  c(paths, desc)
+  # The commands that the generated text uses, such as \m and \sd
+  sty <- file.path(dirname(dir), "colleyRstats.sty")
+  suppressMessages(latex_preamble(sty))
+
+  c(paths, desc, sty)
 }

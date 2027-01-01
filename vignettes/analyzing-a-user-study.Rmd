@@ -52,7 +52,7 @@ main_df$trust <- pmin(7, pmax(1, round(3.5 +
   (main_df$ConditionID != "Baseline") * 0.9 + rnorm(nrow(main_df), sd = 1))))
 ```
 
-Two things matter before any analysis:
+Three things matter before any analysis:
 
 - the participant and condition columns must be **factors** (they are above);
 - decide up front whether the design is within- or between-subjects -- it
@@ -65,11 +65,10 @@ Two things matter before any analysis:
 
 ## The quick route: one call per dependent variable
 
-`analyze_and_report()` runs the whole per-DV pipeline: it checks the
-assumptions (and phrases the justification for the methods section), builds the
-matching `ggstatsplot` figure with automatic parametric/non-parametric
-selection, reports the omnibus test, and -- for three or more groups -- the
-significant post-hoc comparisons.
+`analyze_and_report()` runs the whole per-DV pipeline: it chooses the test that
+matches the design (and phrases the justification for the methods section),
+builds the `ggstatsplot` figure, reports the omnibus test and, for three or more
+groups, the post-hoc comparisons.
 
 ```{r}
 res <- analyze_and_report(
@@ -90,7 +89,7 @@ res$plot
 ```{r}
 res$methods  # for the Methods section
 res$text     # the omnibus result
-res$posthoc  # significant pairwise comparisons (NULL for 2 groups)
+res$posthoc  # pairwise comparisons (NULL for 2 groups)
 ```
 
 For a whole questionnaire battery, `report_all()` does this for every scale and
@@ -107,6 +106,9 @@ battery <- report_all(
 battery$summary
 ```
 
+The warning names `trust`, because it is a rating with few levels. An ordinal model suits
+such an outcome better, see `vignette("choosing-a-test")`.
+
 ## Step by step, if you prefer control
 
 ### 1. Check the assumptions
@@ -120,18 +122,20 @@ to be normal: the residuals once participant and condition effects are removed
 (or, for two conditions, the per-participant differences) -- not the raw scores
 per condition, which also carry the spread between participants.
 
-`assumption_methods_text()` turns the same checks into the sentence reviewers
-expect next to the choice of test:
+`assumption_methods_text()` writes the sentence that reviewers expect next to
+the choice of test. It states that the design determined the test and gives the
+result of the check as a diagnostic:
 
 ```{r}
 assumption_methods_text(main_df, x = "ConditionID", y = "tlx_mental", subject = "Participant")
 ```
 
-### 2. Plot with automatic test selection
+### 2. Plot the data with the test
 
-The `gg*WithPriorNormalityCheck*` wrappers run the normality check and pick the
-parametric or non-parametric variant for you. The `Asterisk` versions annotate
-significant pairwise comparisons with APA-style stars instead of p-values:
+`plot_within_stats()` and `plot_between_stats()` draw the data together with the
+test that matches the design. `selection = "pretest"` lets a normality check
+choose between the parametric and the rank-based test. The `_asterisk` versions
+annotate significant pairwise comparisons with stars instead of p-values:
 
 ```{r}
 plot_within_stats_asterisk(
@@ -148,10 +152,10 @@ is `ggwithinstatsWithPriorNormalityCheckAsterisk()`.)
 
 ### 3. Factorial designs: the Aligned Rank Transform
 
-When there is more than one factor and normality is violated, the standard
-non-parametric route is the Aligned Rank Transform (ARTool). `reportART()`
-turns the ANOVA table into LaTeX sentences, and `reportArtCon()` reports the
-pairwise contrasts with rank-biserial effect sizes:
+The Aligned Rank Transform (ARTool) gives a rank-based analysis that also covers
+designs with more than one factor. `reportART()` turns the ANOVA table into
+LaTeX sentences, and `reportArtCon()` reports the pairwise contrasts with
+rank-biserial effect sizes:
 
 ```{r, eval = has_art}
 m <- ARTool::art(

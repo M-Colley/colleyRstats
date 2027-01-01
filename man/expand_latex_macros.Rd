@@ -4,10 +4,15 @@
 \alias{expand_latex_macros}
 \title{Expand the colleyRstats LaTeX macros to plain standard LaTeX}
 \usage{
-expand_latex_macros(x)
+expand_latex_macros(x, format = c("latex", "markdown"))
 }
 \arguments{
 \item{x}{A character vector of report text.}
+
+\item{format}{\code{"latex"} (default), or \code{"markdown"} for Quarto and R Markdown.
+Pandoc leaves LaTeX commands out of HTML and Word documents, so the names in
+\code{\\textit{}} and \code{\\texttt{}} disappear there. \code{"markdown"} writes
+them as Markdown. The statistics stay LaTeX math, which Pandoc converts.}
 }
 \value{
 The text with the macros expanded to standard LaTeX math.
@@ -25,4 +30,5 @@ the \code{sink_to}/\code{emit_overleaf()} writers when
 }
 \examples{
 expand_latex_macros("A significant effect (\\\\F{2}{57}{4.50}, \\\\p{0.012}).")
+expand_latex_macros("\\\\textit{A} vs.\\\\ \\\\textit{B} (\\\\p{0.012})", format = "markdown")
 }

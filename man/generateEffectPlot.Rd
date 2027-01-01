@@ -10,8 +10,8 @@ generateEffectPlot(
   x,
   y,
   fillColourGroup,
-  ytext = "testylab",
-  xtext = "testxlab",
+  ytext = y,
+  xtext = x,
   legendPos = c(0.1, 0.23),
   legendHeading = NULL,
   shownEffect = "main",
@@ -29,8 +29,8 @@ plot_effect(
   x,
   y,
   fillColourGroup,
-  ytext = "testylab",
-  xtext = "testxlab",
+  ytext = y,
+  xtext = x,
   legendPos = c(0.1, 0.23),
   legendHeading = NULL,
   shownEffect = "main",
@@ -50,11 +50,11 @@ plot_effect(
 
 \item{y}{dependent variable}
 
-\item{fillColourGroup}{group to color}
+\item{fillColourGroup}{group to color; numeric codes are treated as categories}
 
-\item{ytext}{label for y-axis}
+\item{ytext}{label for y-axis, by default the name of the column}
 
-\item{xtext}{label for x-axis}
+\item{xtext}{label for x-axis, by default the name of the column}
 
 \item{legendPos}{position for legend}
 
@@ -66,9 +66,11 @@ plot_effect(
 
 \item{effectDescription}{custom label for effect}
 
-\item{xLabelsOverwrite}{custom labels for x-axis}
+\item{xLabelsOverwrite}{custom labels for x-axis: one per level of \code{x}, in the
+order of the levels, or named by level, e.g. \code{c(a = "Baseline")}}
 
-\item{useLatexMarkup}{use latex font and markup}
+\item{useLatexMarkup}{\code{TRUE}: read Markdown in the title of the y-axis, e.g.
+\code{"**Trust**"} (needs 'ggtext'), and draw all text in black}
 
 \item{numberColors}{\ifelse{html}{\href{https://lifecycle.r-lib.org/articles/stages.html#deprecated}{\figure{lifecycle-deprecated.svg}{options: alt='[Deprecated]'}}}{\strong{[Deprecated]}} Never had any
 effect: the colours come from \code{\link[see:scale_colour_see]{see::scale_colour_see()}}, which uses one
@@ -98,7 +100,7 @@ the quantity a main effect in a factorial ANOVA is about; the mean of the
 raw observations would weight each cell by its size and, in an unbalanced
 design, follow whichever group happens to be larger.
 
-\strong{Error bars} are 95\\% confidence intervals of each cell mean:
+\strong{Error bars} are 95\% confidence intervals of each cell mean:
 \itemize{
 \item \code{subject = NULL} (default): nonparametric bootstrap intervals
 (\code{\link[ggplot2:mean_cl_boot]{ggplot2::mean_cl_boot()}}, requires 'Hmisc'). These treat every

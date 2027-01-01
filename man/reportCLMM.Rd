@@ -12,7 +12,9 @@ reportCLMM(
   conf_level = 0.95,
   write_to_clipboard = FALSE,
   sink_to = NULL,
-  omnibus = TRUE
+  omnibus = TRUE,
+  alpha = 0.05,
+  coefficients = TRUE
 )
 
 report_clmm(
@@ -22,7 +24,9 @@ report_clmm(
   conf_level = 0.95,
   write_to_clipboard = FALSE,
   sink_to = NULL,
-  omnibus = TRUE
+  omnibus = TRUE,
+  alpha = 0.05,
+  coefficients = TRUE
 )
 }
 \arguments{
@@ -42,6 +46,16 @@ raw coefficients for probit, cloglog and other links) or
 
 \item{omnibus}{Logical. Report the Type III omnibus test of every model term
 before the coefficients. Default \code{TRUE}; needs \pkg{emmeans}.}
+
+\item{alpha}{Significance level used for "was significant" in the sentences.
+Default 0.05.}
+
+\item{coefficients}{Logical. Report one sentence per fixed-effect
+coefficient. Default \code{TRUE}; these are unadjusted tests, and factor
+coefficients are contrasts against the reference level, not pairwise
+comparisons. \code{FALSE} keeps the omnibus tests and the slopes of numeric
+covariates; \code{\link[=fit_recommended]{fit_recommended()}} uses it and writes the pairwise sentences
+from its multiplicity-adjusted post hoc contrasts instead.}
 }
 \value{
 Invisibly returns the reported sentence(s) as a character vector; the
@@ -56,14 +70,35 @@ independent of the contrast coding); each location coefficient is then
 reported -- as an odds ratio for the logit link (the multiplicative change
 in the odds of being in a higher outcome category), as the raw coefficient
 with the link named otherwise -- with its confidence interval, z statistic
-and p-value, labelled as the contrast it is (see \code{\link[=reportGLMM]{reportGLMM()}}).
+and p-value, labelled as the contrast it is (see \code{\link[=reportGLMM]{reportGLMM()}}). Likelihood-ratio
+tests replace all Wald tests when a condition has only the lowest or only the
+highest category.
 }
 \details{
 Only the location coefficients are reported: the thresholds
 (cut-points, including the \code{threshold.1}/\code{spacing} parameters of
 equidistant thresholds), scale effects and nominal effects are not
 predictor effects on the location, so unlike \code{\link[=reportGLMM]{reportGLMM()}} this reporter
-has no \code{include_intercept} argument.
+has no \code{include_intercept} argument. The text names the scale and nominal effects.
+With scale effects, the odds ratio of a condition differs between the ratings, so the
+coefficients are then on the logit scale.
+
+Models of \code{ordinal::clmm2()}, the older version of \code{clmm()}, are refused, because
+their standard errors can be far too small. In simulated ratings of 40 participants in
+three conditions, with scale effects but no other effect, 62\% of the tests were
+significant. \pkg{ordinal} gave a warning for 98\% of the wrong models. Fit the same model
+with \code{clmm()}.
+
+Fit a \code{clmm()} with one random intercept with \code{nAGQ = 20}. Without
+quadrature, \pkg{ordinal} can return standard errors that are far too small,
+so that p is 0 without any effect. \code{reportCLMM()} compares the standard
+errors of such a model with those from quadrature and stops when they differ
+by more than 25\%. When the SD of the random intercepts is above 5, these standard
+errors are not reliable either, and all tests are likelihood-ratio tests.
+
+Standardize numeric predictors with \code{scale()}. The sections "Numeric predictors",
+"Random slopes", "Data of the model" and "R squared and ICC" of \code{\link[=reportGLMM]{reportGLMM()}} also
+apply here.
 }
 \section{Naming}{
 
@@ -81,7 +116,7 @@ for removal, and existing scripts keep working unchanged.
 \donttest{
 if (requireNamespace("ordinal", quietly = TRUE) &&
   requireNamespace("parameters", quietly = TRUE)) {
-  m <- ordinal::clmm(rating ~ temp + contact + (1 | judge), data = ordinal::wine)
+  m <- ordinal::clmm(rating ~ temp + contact + (1 | judge), data = ordinal::wine, nAGQ = 20)
   reportCLMM(m, dv = "wine rating")
 }
 }

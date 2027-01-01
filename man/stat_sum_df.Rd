@@ -11,7 +11,8 @@ stat_sum_df(fun, geom = "crossbar", ...)
 
 \item{geom}{geom to be shown}
 
-\item{...}{Additional arguments passed to stat_summary}
+\item{...}{Additional arguments passed to stat_summary. \code{colour}
+(default red) and \code{width} (default 0.2) can be set here as well.}
 }
 \value{
 A \code{ggplot2} layer that can be added to a ggplot object.

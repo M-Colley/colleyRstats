@@ -49,7 +49,8 @@ before 0.3.0, overstates \eqn{|z|} and therefore \eqn{r}.
 \eqn{r} is returned as a magnitude (non-negative); read the direction of the
 effect from the data. With an exact p-value (small samples without ties) the
 recovered \eqn{z} is the normal deviate matching that p-value rather than
-the test's normal-approximation statistic.
+the test's normal-approximation statistic, and \eqn{r} can be above 1. Use
+\code{exact = FALSE} in \code{\link[stats:wilcox.test]{stats::wilcox.test()}}.
 }
 \examples{
 set.seed(1)

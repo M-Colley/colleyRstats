@@ -69,8 +69,8 @@ message described above.}
 reverse-coded. Naming an item the key does not reverse is an error.}
 
 \item{ci}{whether to add confidence intervals for alpha and omega (see
-Details). The omega interval fits a model per scale and can take a few
-seconds for many large scales; use \code{ci = FALSE} to skip it.}
+Details). The omega interval fits a model per scale; use \code{ci = FALSE}
+to skip it.}
 
 \item{ordinal}{whether to add ordinal (polychoric-based) alpha and omega.}
 
@@ -99,15 +99,21 @@ flipped, and a negative alpha means a genuine problem rather than a forgotten
 reversal.
 }
 \details{
-McDonald's omega (total) is added when \pkg{psych} is installed. It is
-computed from an unrotated one-factor solution
-(\code{psych::fa(nfactors = 1, rotate = "none")}) as
-\eqn{1 - \sum u^2 / \sum R}{1 - sum(u2) / sum(R)}, which is the
-\code{omega.tot} that \code{psych::omega(nfactors = 1)} reports, without that
-function's dependence on \pkg{GPArotation} and without its automatic
-flipping of negatively loading items -- which would hide exactly the
-reverse-coding error this function is meant to expose. Omega needs at least
-three items; for two-item scales it is not identified.
+McDonald's omega (total) is the reliability of the item sum in a one-factor
+model: \eqn{(\sum \lambda)^2 / ((\sum \lambda)^2 + \sum \theta)}{(sum(loadings))^2 /
+((sum(loadings))^2 + sum(error variances))}. The model is estimated by maximum
+likelihood (\code{stats::factanal()}), which needs more complete responses than
+items. Otherwise it is estimated by minimum residuals (\code{psych::fa()}), without
+an interval, and \code{note} says so. Loadings and error variances are in the
+unit of the items, because the scores are sums or means of unstandardized items.
+\pkg{colleyRstats} up to 0.3.2 used standardized items, which differs when the
+items have unequal variances. Items that load negatively are not flipped, since
+that would hide the reverse-coding error this function is meant to expose. Omega
+needs at least three items; for two-item scales it is not identified.
+
+Items to which everyone gave the same response are left out of the coefficients,
+as in \code{psych::alpha()}. They add nothing to the variance of the score.
+\code{note} names them.
 
 For two-item scales (the SUS Learnability scale, three TiA subscales) the
 Spearman-Brown coefficient \eqn{2r / (1 + r)} is reported as well, which
@@ -118,15 +124,13 @@ variances differ.
 Confidence intervals (\code{ci = TRUE}, the default) are added for alpha,
 using Feldt's exact F-based interval (\code{psych::alpha()} and
 \code{psych::alpha.ci()})
-(\code{alpha_ci_low}, \code{alpha_ci_high}), and for omega, using the
-robust-ML Wald interval of \code{MBESS::ci.reliability(type = "omega")}
-(\code{omega_ci_low}, \code{omega_ci_high}). That interval belongs to the
-congeneric one-factor model fitted by maximum likelihood, whereas the point
-estimate \code{omega} comes from the minres solution described above; the two
-are close but not identical, so the point estimate can lie slightly off the
-centre of its interval. An interval is \code{NA} when \pkg{psych} /
-\pkg{MBESS} is not installed or the model did not converge (see
-\code{note}).
+(\code{alpha_ci_low}, \code{alpha_ci_high}), and for omega, using a Wald
+interval with robust standard errors from the same one-factor model
+(\code{lavaan::cfa(estimator = "MLR")}; Kelley & Pornprasertmanit, 2016),
+limited to the range from 0 to 1 (\code{omega_ci_low},
+\code{omega_ci_high}). An interval is \code{NA} when \pkg{psych} / \pkg{lavaan}
+is not installed, or when the model did not converge or has a negative error
+variance (see \code{note}).
 
 Alpha and omega computed from Pearson correlations assume continuous items.
 With \code{ordinal = TRUE} the columns \code{alpha_ordinal} and
@@ -189,6 +193,11 @@ Gadermann, A. M., Guhn, M., & Zumbo, B. D. (2012). Estimating ordinal
 reliability for Likert-type and ordinal item response data: A conceptual,
 empirical, and practical guide. \emph{Practical Assessment, Research, and
 Evaluation, 17}(3). \doi{10.7275/n560-j767}
+
+Kelley, K., & Pornprasertmanit, S. (2016). Confidence intervals for
+population reliability coefficients: Evaluation of methods, recommendations,
+and software for composite measures. \emph{Psychological Methods, 21}(1),
+69--92. \doi{10.1037/a0040086}
 
 McDonald, R. P. (1999). \emph{Test theory: A unified treatment}. Erlbaum.
 }

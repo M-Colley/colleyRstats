@@ -16,6 +16,10 @@ tar_option_set(
   format = "rds"
 )
 
+# Print the names of columns as text. By default, some sentences write a name as a
+# command such as \condition{}, which the manuscript would have to define.
+options(colleyRstats.name_macros = FALSE)
+
 # Every function used below lives in R/. Edit those, not this file.
 tar_source("R")
 

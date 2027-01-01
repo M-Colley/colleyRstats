@@ -1,5 +1,5 @@
 ---
-title: "{{name}}"
+title: "{{name_yaml}}"
 subtitle: "Analysis report"
 date: today
 format:
@@ -51,8 +51,7 @@ scored |>
 ## What was run
 
 `fit_recommended()` chose a model per outcome from the measurement scale of that
-outcome, whether the design is clustered, and whether the parametric assumptions
-hold. This is the audit trail for the methods section.
+outcome and from the design. This is the audit trail for the methods section.
 
 ```{r models}
 knitr::kable(results$summary)
@@ -96,7 +95,7 @@ for (dv in outcomes) {
 for (dv in names(results$fits)) {
   fit <- results$fits[[dv]]
   cat("\n\n### ", dv, "\n\n", sep = "")
-  cat(expand_latex_macros(paste(fit$sentences, collapse = " ")), "\n\n")
+  cat(expand_latex_macros(paste(fit$sentences, collapse = " "), format = "markdown"), "\n\n")
 
   if (!is.null(fit$contrasts)) {
     print(knitr::kable(as.data.frame(fit$contrasts), digits = 3))

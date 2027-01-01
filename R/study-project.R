@@ -114,14 +114,19 @@ use_study_project <- function(path, name = NULL,
   # Fail before writing anything if an instrument is misspelled: a scaffold that
   # half-writes a project is worse than one that refuses.
   for (q in questionnaires) .q_get(q)
+  questionnaires <- unique(questionnaires)
 
   values <- list(
     name = name,
+    # inside a double-quoted YAML string
+    name_yaml = gsub("([\\\\\"])", "\\\\\\1", name),
     date = format(Sys.Date()),
     scoring = paste(.scaffold_scoring(questionnaires), collapse = "\n"),
     outcomes = paste(.scaffold_outcomes(questionnaires), collapse = "\n"),
     outcome_types = paste(.scaffold_outcome_types(questionnaires), collapse = "\n"),
-    instruments = paste(questionnaires, collapse = ", ")
+    instruments = if (length(questionnaires) > 0) paste(questionnaires, collapse = ", ") else "none",
+    first_outcome = gsub("[^A-Za-z0-9]+", "-", c(names(.scaffold_score_columns(questionnaires)), "completion_time")[[1]]),
+    check_scores = paste(.scaffold_check_scores(questionnaires), collapse = "\n")
   )
 
   if (!quiet) message("Creating study project '", name, "' in ", path)
@@ -214,7 +219,8 @@ use_study_project <- function(path, name = NULL,
       "\nDone. Next:\n",
       "  1. setwd(\"", path, "\")\n",
       "  2. targets::tar_make()            # runs end to end on the example data\n",
-      "  3. replace data-raw/example-study.csv with yours, then edit R/read.R\n",
+      "  3. replace data-raw/example-study.csv with yours, then edit R/read.R,\n",
+      "     the conditions in R/prepare.R and the outcomes in R/analysis.R\n",
       "  4. targets::tar_visnetwork()      # see what is out of date\n"
     )
   }
@@ -285,6 +291,44 @@ use_study_project <- function(path, name = NULL,
 }
 
 
+# Internal: the section of the project's README on the mapping of the items.
+.scaffold_check_scores <- function(questionnaires) {
+  if (length(questionnaires) == 0) {
+    return("")
+  }
+  c(
+    "## Before you trust the scores",
+    "",
+    "Run this once per instrument, per study, and read what it prints:",
+    "",
+    "```r",
+    "targets::tar_load(clean)",
+    vapply(questionnaires, function(q) {
+      paste0("check_questionnaire(clean, \"", q, "\", ", .scaffold_item_argument(q, questionnaires), ")")
+    }, character(1), USE.NAMES = FALSE),
+    "```",
+    "",
+    "It shows which column supplies which item, which subscale it loads on, and",
+    "which items are reverse-coded. Item order and polarity belong to the sheet your",
+    "participants actually saw. A shifted or re-ordered export gives wrong scores",
+    "without an error.",
+    "",
+    ""
+  )
+}
+
+
+# Internal: the argument that selects the item columns of an instrument. A bare
+# prefix would over-match for `ueq` next to `ueq_s`, so those columns are named.
+.scaffold_item_argument <- function(q, questionnaires) {
+  if (.scaffold_ambiguous(questionnaires)[[q]]) {
+    paste0("items = paste0(\"", q, "_\", 1:", nrow(.q_get(q)$items), ")")
+  } else {
+    paste0("prefix = \"", q, "_\"")
+  }
+}
+
+
 # Internal: which instruments cannot be selected by a bare "<key>_" prefix
 # because another instrument's columns start with the same string. Scaffolding
 # both `ueq` and `ueq_s` is the real case: "ueq_" matches all 34 columns.
@@ -327,24 +371,11 @@ use_study_project <- function(path, name = NULL,
     return("  # No questionnaires in this study; scores come from the logged measures.")
   }
 
-  ambiguous <- .scaffold_ambiguous(questionnaires)
   prefixed <- .scaffold_needs_prefix(questionnaires)
 
   unlist(lapply(questionnaires, function(q) {
     def <- .q_get(q)
-    n <- nrow(def$items)
-
-    # A bare prefix would over-match, so name the columns exactly.
-    selector <- if (ambiguous[[q]]) {
-      paste0("    items = paste0(\"", q, "_\", 1:", n, "),")
-    } else {
-      paste0("    prefix = \"", q, "_\",")
-    }
-    check_arg <- if (ambiguous[[q]]) {
-      paste0("items = paste0(\"", q, "_\", 1:", n, ")")
-    } else {
-      paste0("prefix = \"", q, "_\"")
-    }
+    items <- .scaffold_item_argument(q, questionnaires)
     prefix_out <- if (prefixed[[q]]) {
       paste0("    prefix_out = \"", q, "_\",")
     } else {
@@ -353,13 +384,13 @@ use_study_project <- function(path, name = NULL,
 
     c(
       paste0("  # ", def$name, " -- ", def$reference),
-      paste0("  # Verify the mapping once: check_questionnaire(data, \"", q, "\", ", check_arg, ")"),
+      paste0("  # Verify the mapping once: check_questionnaire(data, \"", q, "\", ", items, ")"),
       if (prefixed[[q]]) {
         paste0("  # Another instrument here scores a column of the same name, so these are prefixed.")
       },
       paste0("  data <- score_questionnaire("),
       paste0("    data, \"", q, "\","),
-      selector,
+      paste0("    ", items, ","),
       prefix_out,
       paste0("    append = TRUE"),
       paste0("  )"),
@@ -404,9 +435,9 @@ use_study_project <- function(path, name = NULL,
 }
 
 
-# Internal: the OUTCOME_TYPES vector. Without it, fit_recommended() classifies a
-# 0-100 questionnaire subscale as a count -- its values are non-negative whole
-# numbers -- and fits a Poisson model to a rating scale.
+# Internal: the OUTCOME_TYPES vector. Without it, fit_recommended() has to infer
+# the scale from the values, and a whole-numbered sum score can look like an
+# ordinal rating or like a count.
 .scaffold_outcome_types <- function(questionnaires) {
   types <- .scaffold_score_columns(questionnaires)
   if (length(types) == 0) {

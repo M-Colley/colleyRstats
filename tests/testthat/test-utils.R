@@ -1,6 +1,3 @@
-# The soft deprecations of rFromWilcox()/rFromNPAV() would warn in every call below.
-withr::local_options(lifecycle_verbosity = "quiet")
-
 test_that("normalize scales values correctly", {
   # Test standard scaling 1-5 to 0-1
   input <- c(1, 2, 3, 4, 5)
@@ -169,6 +166,7 @@ test_that("not_empty names the offending argument in its default message", {
 })
 
 test_that("column checks name the missing column and list available ones", {
+  set.seed(1)
   df <- data.frame(group = rep(c("A", "B"), each = 5), value = rnorm(10))
 
   expect_error(
@@ -254,6 +252,7 @@ test_that("n_fun returns median and label", {
 })
 
 test_that("check_homogeneity_by_group handles missing rstatix", {
+  set.seed(1)
   df <- data.frame(group = rep(c("A", "B"), each = 5), value = rnorm(10))
   if (requireNamespace("rstatix", quietly = TRUE)) {
     expect_true(is.logical(check_homogeneity_by_group(df, "group", "value")))
@@ -267,6 +266,7 @@ test_that("check_homogeneity_by_group handles missing rstatix", {
 })
 
 test_that("rFromWilcox produces effect size output", {
+  withr::local_options(lifecycle_verbosity = "quiet") # soft-deprecated
   set.seed(1)
   df <- data.frame(group = rep(c("A", "B"), each = 10), value = rnorm(20))
   w <- stats::wilcox.test(value ~ group, data = df, exact = FALSE)
@@ -286,11 +286,13 @@ test_that("rFromWilcoxAdjusted produces adjusted effect size output", {
 })
 
 test_that("rFromNPAV produces latex-friendly effect size output", {
+  withr::local_options(lifecycle_verbosity = "quiet") # soft-deprecated
   expect_message(result <- rFromNPAV(0.02, N = 180), "\\\\effectsize")
   expect_true(all(c("r", "z", "text") %in% names(result)))
 })
 
 test_that("debug_contr_error summarizes factor levels", {
+  set.seed(1)
   dat <- data.frame(
     group = factor(rep(letters[1:3], each = 2)),
     score = rnorm(6)
@@ -660,6 +662,33 @@ test_that("a wrong-length maximise is rejected rather than silently truncated", 
   )
   expect_error(add_pareto_moocore_column(d, c("a", "b"), maximise = NA), "no NAs")
   expect_error(add_pareto_moocore_column(d, c("a", "b"), maximise = "yes"), "must be TRUE or FALSE")
+})
+
+
+test_that("expand_latex_macros() writes names as Markdown", {
+  # Pandoc leaves \textit{} out of HTML: "The contrast  vs.  of  on y was significant".
+  x <- paste0(
+    "\\textit{", latex_escape("a_b*c"), "} vs.\\ \\textit{", latex_escape("< 5%"), "} of \\texttt{",
+    latex_escape("C:\\x_1^2"), "} and \\cond{} (\\p{.012}, $\\eta^2_p = .3$)"
+  )
+  expect_identical(
+    expand_latex_macros(x, format = "markdown"),
+    "*a\\_b\\*c* vs.\\ *\\< 5\\%* of `C:\\x_1^2` and cond ($p = .012$, $\\eta^2_p = .3$)"
+  )
+  expect_match(expand_latex_macros(x), "\\textit{a\\_b*c} vs.", fixed = TRUE)
+})
+
+
+test_that("maximise is matched to the objectives by its names", {
+  # The names were ignored: trust was minimised and workload was maximised.
+  skip_if_not_installed("emoa")
+  skip_if_not_installed("moocore")
+  d <- data.frame(trust = c(1, 5), workload = c(9, 2))
+  direction <- c(workload = FALSE, trust = TRUE)
+  expect_identical(add_pareto_emoa_column(d, names(d), maximise = direction)$PARETO_EMOA, c(FALSE, TRUE))
+  expect_identical(add_pareto_moocore_column(d, names(d), maximise = direction)$PARETO_MOOCORE, c(FALSE, TRUE))
+  expect_error(add_pareto_emoa_column(d, names(d), maximise = c(Trust = TRUE, workload = FALSE)), "must be the objectives")
+  expect_error(add_pareto_emoa_column(d, names(d), maximise = c(trust = TRUE)), "must be the objectives")
 })
 
 
@@ -1186,6 +1215,7 @@ test_that("remove_outliers_REI warns about non-response columns with header = FA
 # -------------------------------------------------------------------------
 
 test_that("rFromWilcoxAdjusted is deprecated but keeps its old value", {
+  withr::local_options(lifecycle_verbosity = "quiet") # soft-deprecated
   set.seed(1)
   d <- data.frame(group = rep(c("A", "B"), each = 15), value = c(rnorm(15, 0.6), rnorm(15)))
   w <- stats::wilcox.test(value ~ group, data = d, exact = FALSE)
@@ -1199,6 +1229,7 @@ test_that("rFromWilcoxAdjusted is deprecated but keeps its old value", {
 })
 
 test_that("rFromWilcox does not halve a one-sided p-value", {
+  withr::local_options(lifecycle_verbosity = "quiet")
   set.seed(1)
   x <- rnorm(15, 0.6)
   y <- rnorm(15)
@@ -1212,12 +1243,12 @@ test_that("rFromWilcox does not halve a one-sided p-value", {
   # both p-values describe the same |z|, so r must not change
   expect_equal(r_one$r, r_two$r)
 
-  withr::local_options(lifecycle_verbosity = "quiet")
   r_adj <- suppressMessages(rFromWilcoxAdjusted(w_one, N = 30, adjustFactor = 1))
   expect_equal(r_adj$r, r_two$r)
 })
 
 test_that("rFromNPAV honours a one-sided alternative and warns for omnibus F tests", {
+  withr::local_options(lifecycle_verbosity = "quiet") # soft-deprecated
   r_two <- suppressMessages(rFromNPAV(0.04, N = 100))
   r_one <- suppressMessages(rFromNPAV(0.02, N = 100, alternative = "greater"))
   expect_equal(r_one$r, r_two$r)
@@ -1324,4 +1355,146 @@ test_that("a two-level within factor is checked on the differences, not mirrored
   # the same test as check_normality_by_group()
   norm <- check_normality_by_group(d, "cond", "y", subject = "id")
   expect_equal(attr(norm, "tests")$W, attr(advice, "residuals")$W)
+})
+
+
+# ---- Regression tests for 0.4.0 ----------------------------------------------
+
+test_that("replace_values() matches large round numbers in every column type", {
+  d <- data.frame(int = c(100000L, 1L), dbl = c(100000, 1), chr = c("100000", "1"), lgl = c(TRUE, FALSE))
+  for (from in list(100000, 100000L, "100000")) {
+    out <- replace_values(d, to_replace = from, replace_with = 200000)
+    expect_identical(out$int, c(200000L, 1L))
+    expect_identical(out$dbl, c(200000, 1))
+    expect_identical(out$chr, c("200000", "1"))
+    expect_identical(out$lgl, d$lgl)
+  }
+  # TRUE is not the number 1, and a missing replacement stays missing
+  expect_identical(replace_values(d, TRUE, FALSE)$int, d$int)
+  expect_identical(replace_values(d, 1, NA_real_)$dbl, c(100000, NA))
+})
+
+test_that("check_normality_by_group() says when values are text", {
+  d <- data.frame(g = rep(c("A", "B"), each = 6), y = c("1", "3", "2", "5", "4", "x", 1:6))
+  expect_warning(res <- check_normality_by_group(d, "g", "y"), "not a number ('x'); these values are left out", fixed = TRUE)
+  expect_equal(attr(res, "tests")$n, c(5, 6))
+  d$y <- "text"
+  expect_warning(res <- check_normality_by_group(d, "g", "y"), "normality cannot be tested", fixed = TRUE)
+  expect_false(res)
+})
+
+test_that("replace_values() finds a number in text written in either notation", {
+  both <- c("1e+05", "100000", "x")
+  expect_identical(replace_values(data.frame(a = both), 100000, "big")$a, c("big", "big", "x"))
+  expect_identical(replace_values(data.frame(a = factor(both)), 100000, "big")$a, factor(c("big", "big", "x")))
+  expect_identical(replace_values(data.frame(a = c("1e-05", "0.00001")), 0.00001, "small")$a, c("small", "small"))
+})
+
+test_that("replace_values() keeps the order of the levels of a factor", {
+  lev <- c("low", "mid", "high", "n/a")
+  d <- data.frame(o = factor(c("mid", "low", "n/a", "high"), levels = lev, ordered = TRUE), u = factor("mid", levels = lev))
+  expect_identical(
+    replace_values(d, c("mid", "n/a"), c("medium", NA)),
+    data.frame(
+      o = factor(c("medium", "low", NA, "high"), levels = c("low", "medium", "high"), ordered = TRUE),
+      u = factor("medium", levels = c("low", "medium", "high"))
+    )
+  )
+  # An existing level
+  expect_identical(replace_values(d, "n/a", "mid")$o, factor(c("mid", "low", "mid", "high"), levels = lev[1:3], ordered = TRUE))
+  expect_identical(replace_values(d, "x", "mid"), d)
+})
+
+test_that("replace_values() converts between numeric and logical, and keeps NaN", {
+  num <- data.frame(a = c(1, 2))
+  lgl <- data.frame(a = c(TRUE, FALSE))
+  expect_identical(replace_values(num, 2, FALSE)$a, c(1, 0))
+  expect_identical(replace_values(lgl, TRUE, 0)$a, c(FALSE, FALSE))
+  expect_identical(replace_values(num, 2, NaN)$a, c(1, NaN))
+  expect_identical(replace_values(data.frame(a = c(1, NaN, NA)), NaN, 0)$a, c(1, 0, NA))
+  expect_error(replace_values(num, 2, "two"), "incompatible with numeric")
+  expect_error(replace_values(num$a, 2, 3), "For a vector, use dplyr::replace_values()", fixed = TRUE)
+  expect_error(replace_values(lgl, TRUE, "yes"), "incompatible with logical")
+})
+
+test_that("check_normality_by_group() reads a blank cell as missing", {
+  set.seed(1)
+  d <- data.frame(g = rep(c("a", "b"), each = 20), y = as.character(round(stats::rnorm(40), 3)))
+  d$y[c(3, 30)] <- c("", " ")
+  expect_no_warning(res <- check_normality_by_group(d, "g", "y"))
+  expect_identical(attr(res, "tests")$n, c(19L, 19L))
+})
+
+test_that("stat_sum_df() accepts an unnamed mapping", {
+  f <- function(x) data.frame(y = mean(x), ymin = min(x), ymax = max(x))
+  p <- ggplot2::ggplot(mtcars, ggplot2::aes(x = factor(cyl), y = mpg))
+  b <- ggplot2::layer_data(p + stat_sum_df(f, "crossbar", ggplot2::aes(y = hp)))
+  expect_equal(b$ymax, as.vector(tapply(mtcars$hp, mtcars$cyl, max)))
+  expect_identical(unique(b$colour), "red")
+})
+
+test_that("stat_sum_df() lets the caller set colour and width", {
+  f <- function(x) data.frame(y = mean(x), ymin = mean(x), ymax = mean(x))
+  p <- ggplot2::ggplot(mtcars, ggplot2::aes(factor(cyl), mpg))
+  expect_no_warning(b <- ggplot2::layer_data(p + stat_sum_df(f, color = "blue", width = 0.5)))
+  expect_identical(unique(b$colour), "blue")
+  expect_equal(b$xmax - b$xmin, rep(0.5, nrow(b)))
+  d <- ggplot2::layer_data(p + stat_sum_df(f))
+  expect_identical(unique(d$colour), "red")
+  expect_equal(d$xmax - d$xmin, rep(0.2, nrow(d)))
+})
+
+test_that("reshape_data() names the sheet and the file it used", {
+  skip_if_not_installed("readxl")
+  skip_if_not_installed("writexl")
+  dir <- withr::local_tempdir()
+  input <- file.path(dir, "in.xlsx")
+  writexl::write_xlsx(list(Answers = data.frame(ID = 1:2, m1 = "x", a = 1:2, m2 = "x", b = 3:4)), input)
+  output <- file.path(dir, "out.xlsx")
+  expect_message(first <- reshape_data(input, marker = "m", output_filepath = output), "reading the first sheet, 'Answers'", fixed = TRUE)
+  expect_identical(first, output)
+  expect_message(
+    second <- reshape_data(input, sheetName = "Answers", marker = "m", output_filepath = output),
+    "exists already; writing to", fixed = TRUE
+  )
+  expect_identical(basename(second), "out_1.xlsx")
+  expect_equal(readxl::read_excel(second)$a, 1:4)
+})
+
+test_that("remove_outliers_REI() flags by the exact percentile", {
+  set.seed(28)
+  d <- as.data.frame(matrix(sample(1:5, 60 * 7, TRUE), 60))
+  res <- remove_outliers_REI(d, header = FALSE)
+  p <- 100 * stats::pnorm(res$REI, mean(res$REI), stats::sd(res$REI))
+  expected <- ifelse(p <= 5 | p >= 95, "Yes", ifelse(p <= 10 | p >= 90, "Maybe", "No"))
+  # six respondents are at 5.32%, which rounding would move into the outer 5%
+  expect_equal(sum(p > 5 & round(p) == 5), 6)
+  expect_identical(res$Suspicious, expected)
+  expect_equal(res$Percentile, round(p))
+})
+
+test_that("rFromWilcox() warns about an r above 1", {
+  # An exact p-value gave r = 1.011 without a word.
+  rlang::local_options(lifecycle_verbosity = "quiet")
+  separated <- function(...) stats::wilcox.test(1:12, 21:32, ...)
+  expect_warning(suppressMessages(rFromWilcox(separated(), N = 24)), "r is above 1", fixed = TRUE)
+  expect_no_warning(suppressMessages(rFromWilcox(separated(exact = FALSE), N = 24)))
+})
+
+test_that("rFromWilcox() follows the leading-zero option", {
+  withr::local_options(lifecycle_verbosity = "quiet") # soft-deprecated
+  w <- suppressWarnings(stats::wilcox.test(mpg ~ am, data = mtcars))
+  expect_match(suppressMessages(suppressWarnings(rFromWilcox(w, N = 32)))$text, "r = .", fixed = TRUE)
+  withr::local_options(colleyRstats.leading_zero = TRUE)
+  expect_match(suppressMessages(suppressWarnings(rFromWilcox(w, N = 32)))$text, "r = 0.", fixed = TRUE)
+})
+
+test_that("degrees of freedom do not depend on the options of R", {
+  df <- function() .fmt_df(c(2, 24.2, 25.788, NA, Inf))
+  expect_identical(df(), c("2", "24.20", "25.79", NA, "Inf"))
+  # A sentence had "F(2, 25,79) = 4.19" with a decimal comma.
+  withr::local_options(OutDec = ",", digits = 3, scipen = -5)
+  expect_identical(df(), c("2", "24.20", "25.79", NA, "Inf"))
+  expect_identical(.eq_bounds_txt(c(-1.5, 1.5)), "+/-1.50")
+  expect_identical(.eq_bounds_txt(c(-0.1, 1.23456)), "[-0.10, 1.23456]")
 })

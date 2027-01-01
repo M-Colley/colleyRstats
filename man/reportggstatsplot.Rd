@@ -51,11 +51,18 @@ Jeffreys (1961), as classified by \code{\link[effectsize:interpret_bf]{effectsiz
 The effect size is followed by its confidence interval. statsExpressions
 returns one-sided intervals (upper bound 1) for eta, omega and epsilon
 squared and Kendall's W; these are never printed as two-sided intervals. For
-an F-based eta or omega squared the two-sided interval is recomputed with
-\code{\link[effectsize:F_to_omega2]{effectsize::F_to_omega2()}} / \code{\link[effectsize:F_to_eta2]{effectsize::F_to_eta2()}} when that reproduces
-the reported estimate; otherwise the one-sided lower bound is printed and
-labelled as such. Bootstrap intervals (rank-based tests) are not seeded:
-call \code{set.seed()} (or fix the seed when making the plot) for reproducibility.
+an F-based eta or omega squared the two-sided interval is recomputed from the
+noncentral F distribution when \code{\link[effectsize:F_to_eta2]{effectsize::F_to_eta2()}} or
+\code{\link[effectsize:F_to_omega2]{effectsize::F_to_omega2()}} reproduces the reported estimate; otherwise the
+one-sided lower bound is printed and labelled as such. The interval of omega
+squared is wider than the one of \code{\link[effectsize:F_to_omega2]{effectsize::F_to_omega2()}}, which covers the
+true value less often than its confidence level says. For Welch's ANOVA, omega
+squared is computed from the number of observations. The value in a figure of
+'ggstatsplot' is too large, because \code{\link[effectsize:F_to_omega2]{effectsize::F_to_omega2()}} uses the
+degrees of freedom of Welch's test instead. A message names both values. The
+plot functions of this package show the correct value. Bootstrap intervals
+(rank-based tests) are not seeded: call \code{set.seed()} (or fix the seed when
+making the plot) for reproducibility.
 }
 \section{Naming}{
 

@@ -4,14 +4,22 @@
 # that a co-author or reviewer can read what was done to the data without
 # reading the whole analysis.
 
+# The conditions of the study. This order is used everywhere downstream: the
+# model's reference level, the order of the post-hoc contrasts, and the order of
+# the groups along the x-axis of every figure.
+CONDITIONS <- c("baseline", "ambient", "explicit")
+
+
 prepare_study <- function(data) {
+  # factor() turns every other value into NA, and the models leave these rows out.
+  unknown <- setdiff(data$condition, c(CONDITIONS, NA))
+  if (length(unknown) > 0) {
+    stop("Not in CONDITIONS (R/prepare.R): ", paste(unknown, collapse = ", "))
+  }
   data <- dplyr::mutate(
     data,
     participant = factor(participant),
-    # Setting the level order here fixes it everywhere downstream: the model's
-    # reference level, the order of the post-hoc contrasts, and the order the
-    # groups appear along the x-axis of every figure.
-    condition = factor(condition, levels = c("baseline", "ambient", "explicit"))
+    condition = factor(condition, levels = CONDITIONS)
   )
 
   # Exclusions go here, each with the reason in the comment, e.g.

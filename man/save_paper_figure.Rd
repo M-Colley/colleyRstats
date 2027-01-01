@@ -16,13 +16,17 @@ save_paper_figure(
 )
 }
 \arguments{
-\item{plot}{The plot to save (defaults to the last plot displayed).}
+\item{plot}{The plot to save (defaults to the last plot displayed): a ggplot2 or
+patchwork figure. The text of other grid graphics, such as the result of
+\code{gridExtra::arrangeGrob()}, keeps its size.}
 
 \item{filename}{Output path; the extension selects the device
 (\code{.pdf} is recommended for LaTeX).}
 
 \item{columns}{1 for a single-column figure, 2 for a full-width figure.
-Ignored when \code{width} is given.}
+Ignored when \code{width} is given. The figures of the plot wrappers and of
+\code{\link[=analyze_and_report]{analyze_and_report()}} print the test results as one line of text, which
+needs \code{columns = 2}. A warning names the titles that do not fit.}
 
 \item{width}{Figure width in inches; overrides \code{columns}.}
 
@@ -32,7 +36,7 @@ Ignored when \code{width} is given.}
 \code{\link[=colley_theme]{colley_theme()}} sizing on top of whatever theme the plot carries. The
 default \code{NULL} derives it from \code{width}, so a 3.33 in figure gets
 about 7 pt and a 7 in figure about 9 pt -- close to the body text of a
-typical two-column paper, which is what makes a figure legible at 100\\%
+typical two-column paper, which is what makes a figure legible at 100\%
 rather than only when zoomed. Pass a number to choose it yourself, or
 \code{NA} to leave the plot's own text sizes untouched.}
 

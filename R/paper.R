@@ -85,18 +85,22 @@ latex_preamble <- function(path = NULL) {
 #' cairo on macOS is known to crash some setups (e.g., GitHub Actions
 #' runners) and the macOS device handles fonts well on its own.
 #'
-#' @param plot The plot to save (defaults to the last plot displayed).
+#' @param plot The plot to save (defaults to the last plot displayed): a ggplot2 or
+#'   patchwork figure. The text of other grid graphics, such as the result of
+#'   \code{gridExtra::arrangeGrob()}, keeps its size.
 #' @param filename Output path; the extension selects the device
 #'   (\code{.pdf} is recommended for LaTeX).
 #' @param columns 1 for a single-column figure, 2 for a full-width figure.
-#'   Ignored when \code{width} is given.
+#'   Ignored when \code{width} is given. The figures of the plot wrappers and of
+#'   [analyze_and_report()] print the test results as one line of text, which
+#'   needs \code{columns = 2}. A warning names the titles that do not fit.
 #' @param width Figure width in inches; overrides \code{columns}.
 #' @param height Figure height in inches. Defaults to 2/3 of the width.
 #' @param base_size Base font size in points for the saved figure, applied via
 #'   [colley_theme()] sizing on top of whatever theme the plot carries. The
 #'   default \code{NULL} derives it from \code{width}, so a 3.33 in figure gets
 #'   about 7 pt and a 7 in figure about 9 pt -- close to the body text of a
-#'   typical two-column paper, which is what makes a figure legible at 100\%
+#'   typical two-column paper, which is what makes a figure legible at 100%
 #'   rather than only when zoomed. Pass a number to choose it yourself, or
 #'   \code{NA} to leave the plot's own text sizes untouched.
 #' @param dpi Resolution for raster output. Default 300.
@@ -132,6 +136,13 @@ save_paper_figure <- function(plot = ggplot2::last_plot(), filename, columns = 1
   # place that knows how large the figure will physically be. A theme carrying
   # absolute point sizes cannot know, so it produces text that is correct on one
   # canvas and unreadable on another.
+  is_ggplot <- inherits(plot, "ggplot")
+  if (!is_ggplot) {
+    if (!is.null(base_size) && !all(is.na(base_size))) {
+      warning("`base_size` has no effect, because `plot` is not a ggplot object.", call. = FALSE)
+    }
+    base_size <- NA
+  }
   if (is.null(base_size)) {
     base_size <- figure_base_size(width)
   }
@@ -149,11 +160,29 @@ save_paper_figure <- function(plot = ggplot2::last_plot(), filename, columns = 1
   # segfaults on GitHub Actions macOS runners), so it is never auto-selected
   # there; macOS' own pdf device handles fonts well.
   is_pdf <- grepl("\\.pdf$", filename, ignore.case = TRUE)
-  if (is.null(device) && is_pdf) {
-    use_cairo <- isTRUE(capabilities("cairo")[[1]]) &&
-      !identical(Sys.info()[["sysname"]], "Darwin")
-    if (use_cairo) {
-      device <- grDevices::cairo_pdf
+  use_cairo <- isTRUE(capabilities("cairo")[[1]]) &&
+    !identical(Sys.info()[["sysname"]], "Darwin")
+  if (is.null(device) && is_pdf && use_cairo) {
+    device <- grDevices::cairo_pdf
+  }
+
+  size <- paste0(round(width, 2), " x ", round(height, 2), " in")
+  if (is_ggplot && !inherits(plot, "patchwork")) {
+    # ggsave() repeats every warning and error of the plot. pdf() does not know all fonts
+    # of the other devices, and its error must not stop the figure.
+    cut <- tryCatch(
+      suppressMessages(suppressWarnings(
+        .cut_titles(plot, width, height, if (use_cairo) grDevices::cairo_pdf else grDevices::pdf)
+      )),
+      error = function(e) character(0)
+    )
+    if (length(cut) > 0) {
+      warning(
+        "Too long for a figure of ", size, ", so a part is missing: ",
+        paste(cut, collapse = ", "), ". Use ", if (width < 7) "`columns = 2`" else "a larger `width` and `height`",
+        " or a shorter text.",
+        call. = FALSE
+      )
     }
   }
 
@@ -170,7 +199,7 @@ save_paper_figure <- function(plot = ggplot2::last_plot(), filename, columns = 1
   }
 
   message(
-    "Saved figure to '", filename, "' (", width, " x ", height, " in",
+    "Saved figure to '", filename, "' (", size,
     if (!all(is.na(base_size))) paste0(", base font ", base_size, " pt") else "",
     ")."
   )
@@ -178,11 +207,54 @@ save_paper_figure <- function(plot = ggplot2::last_plot(), filename, columns = 1
 }
 
 
+# Internal: the titles of a ggplot that are longer than the figure, so that the output
+# misses a part of them. Their length depends on the font and is measured on a device.
+.cut_titles <- function(plot, width, height, device) {
+  titles <- c(
+    title = "title", subtitle = "subtitle", caption = "caption",
+    `xlab-t` = "top axis title", `xlab-b` = "x-axis title",
+    `ylab-l` = "y-axis title", `ylab-r` = "right axis title"
+  )
+  before <- grDevices::dev.cur()
+  file <- tempfile(fileext = ".pdf")
+  device(file, width = width, height = height)
+  on.exit({
+    grDevices::dev.off()
+    if (before > 1L) grDevices::dev.set(before)
+    unlink(file)
+  })
+
+  figure <- ggplot2::ggplotGrob(plot)
+  grid::pushViewport(grid::viewport(layout = grid::grid.layout(
+    length(figure$heights), length(figure$widths),
+    widths = figure$widths, heights = figure$heights, respect = figure$respect
+  )))
+  is_cut <- function(name) {
+    at <- match(name, figure$layout$name)
+    text <- if (!is.na(at)) Filter(function(g) inherits(g, "text"), as.list(figure$grobs[[at]]$children))
+    if (length(text) == 0L) {
+      return(FALSE)
+    }
+    cell <- figure$layout[at, ]
+    grid::pushViewport(grid::viewport(layout.pos.row = cell$t:cell$b, layout.pos.col = cell$l:cell$r))
+    on.exit(grid::popViewport())
+    edges <- grid::deviceLoc(
+      grid::unit.c(grid::grobX(text[[1L]], 180), grid::grobX(text[[1L]], 0)),
+      grid::unit.c(grid::grobY(text[[1L]], 270), grid::grobY(text[[1L]], 90)),
+      valueOnly = TRUE
+    )
+    # A hundredth of an inch is not visible
+    any(c(edges$x[1L], edges$y[1L]) < -0.01, edges$x[2L] > width + 0.01, edges$y[2L] > height + 0.01)
+  }
+  unname(titles[vapply(names(titles), is_cut, logical(1))])
+}
+
+
 #' Base font size for a figure of a given width
 #'
 #' The rule [save_paper_figure()] uses to pick a type size from a figure width.
 #' Text in a figure should read at roughly the body-text size of the document
-#' the figure is placed in; since a figure is usually placed at 100\%, that
+#' the figure is placed in; since a figure is usually placed at 100%, that
 #' means the type size has to follow the physical width. The rule is calibrated
 #' so that the two standard widths land on sensible values: 3.33 in (a
 #' two-column journal column) gives 7 pt and 7 in (full text width) gives 9 pt,
@@ -245,6 +317,16 @@ figure_base_size <- function(width, min_size = 6, max_size = 12) {
 #' @param subject the participant-ID column for a within-subjects design, as a
 #'   string; \code{NULL} (default) for a between-subjects design. Passed to
 #'   [check_normality_by_group()].
+#' @param selection \code{"prespecified"} (default): the sentence states that
+#'   the test was chosen a priori from the measurement scale and the design
+#'   (Welch tests for independent groups, a Greenhouse-Geisser-corrected
+#'   repeated-measures ANOVA or a paired \eqn{t}-test within subjects), and
+#'   reports the Shapiro-Wilk (and Brown-Forsythe) results as diagnostics
+#'   that did not determine the test. \code{"pretest"}: the sentence describes
+#'   the 0.3.2 logic, where the Shapiro-Wilk result chose between a parametric
+#'   and a non-parametric test. A non-significant Shapiro-Wilk test does not
+#'   show that the data are normal, so that sentence says only that normality
+#'   was not rejected.
 #'
 #' @return Invisibly returns the sentence(s) as a single string; the text is
 #'   also emitted via \code{message()}.
@@ -258,13 +340,18 @@ figure_base_size <- function(width, min_size = 6, max_size = 12) {
 #' # within subjects: the paired differences are tested
 #' d$id <- rep(1:20, times = 2)
 #' assumption_methods_text(d, x = "g", y = "v", subject = "id")
-assumption_methods_text <- function(data, x, y, include_homogeneity = FALSE, subject = NULL) {
+assumption_methods_text <- function(data, x, y, include_homogeneity = FALSE, subject = NULL,
+                                    selection = c("prespecified", "pretest")) {
   not_empty(data)
   not_empty(x)
   not_empty(y)
+  selection <- match.arg(selection)
 
   normal <- check_normality_by_group(data, x, y, subject = subject)
-  sentences <- .normality_sentence(normal, x)
+  sentences <- .normality_sentence(normal, x, selection)
+  if (identical(selection, "prespecified")) {
+    sentences <- c(.apriori_sentence(within = !is.null(subject)), sentences)
+  }
 
   if (isTRUE(include_homogeneity) && !is.null(subject)) {
     # A variance test across conditions treats them as independent groups, and
@@ -275,7 +362,22 @@ assumption_methods_text <- function(data, x, y, include_homogeneity = FALSE, sub
             "of a repeated-measures analysis.")
   } else if (isTRUE(include_homogeneity)) {
     homogeneous <- check_homogeneity_by_group(data, x, y)
-    sentences <- c(sentences, .homogeneity_sentence(homogeneous, parametric = isTRUE(as.logical(normal))))
+    sentences <- c(sentences, .homogeneity_sentence(
+      homogeneous,
+      parametric = identical(selection, "prespecified") || isTRUE(as.logical(normal)),
+      descriptive = identical(selection, "prespecified")
+    ))
+  }
+
+  if (identical(selection, "prespecified") && is.null(subject)) {
+    # Welch's ANOVA is computed with a tiny variance in these groups (see .figure_test()).
+    d <- .prepare_between_data(data, x, y)
+    if (nlevels(d[[x]]) > 2L && is.null(.no_test_reason(d, x, y))) {
+      constant <- levels(d[[x]])[tapply(d[[y]], d[[x]], function(v) min(v) == max(v))]
+      sentences <- c(sentences, .constant_note(if (length(constant) > 0L) {
+        paste("in", .and_list(paste("group", latex_escape(constant))))
+      }))
+    }
   }
 
   out <- paste(sentences, collapse = " ")
@@ -319,10 +421,11 @@ assumption_methods_text <- function(data, x, y, include_homogeneity = FALSE, sub
 
 # Internal: the normality part of assumption_methods_text(), built from the
 # attributes of check_normality_by_group().
-.normality_sentence <- function(normal, x) {
+.normality_sentence <- function(normal, x, selection = "pretest") {
+  pre <- identical(selection, "pretest")
   tests <- attr(normal, "tests")
   if (is.null(tests) || nrow(tests) == 0) {
-    return("Normality could not be assessed; non-parametric tests were used as a precaution.")
+    return(paste0("Normality could not be assessed", if (pre) "; non-parametric tests were used as a precaution." else "."))
   }
   method <- attr(normal, "method")
   if (is.null(method)) method <- "groupwise"
@@ -376,8 +479,8 @@ assumption_methods_text <- function(data, x, y, include_homogeneity = FALSE, sub
   } else {
     paste0(
       .and_list(paste0(group(untestable$group), " (", reason(untestable$n), ")")),
-      if (nrow(untestable) == 1) " could not be tested and was" else " could not be tested and were",
-      " therefore treated as non-normal"
+      " could not be tested",
+      if (pre) paste0(if (nrow(untestable) == 1) " and was" else " and were", " therefore treated as non-normal")
     )
   }
 
@@ -400,7 +503,7 @@ assumption_methods_text <- function(data, x, y, include_homogeneity = FALSE, sub
       } else {
         paste0(target, " (", reason(untestable$n[1]), ")")
       },
-      " could not be tested; non-parametric tests were used as a precaution."
+      " could not be tested", if (pre) "; non-parametric tests were used as a precaution." else "."
     )
   } else {
     rejected <- which(p_used < 0.05)
@@ -413,7 +516,7 @@ assumption_methods_text <- function(data, x, y, include_homogeneity = FALSE, sub
       paste0(
         what, " indicated a significant deviation from normality", evidence,
         if (nzchar(untestable_clause)) paste0(", and ", untestable_clause) else "",
-        "; therefore, non-parametric tests were used."
+        if (pre) "; therefore, non-parametric tests were used." else "; this did not determine the test."
       )
     } else {
       lowest <- which.min(p_used)
@@ -426,13 +529,14 @@ assumption_methods_text <- function(data, x, y, include_homogeneity = FALSE, sub
       }
       if (nzchar(untestable_clause)) {
         paste0(
-          what, " indicated no significant deviation from normality", evidence,
-          ", but ", untestable_clause, "; therefore, non-parametric tests were used."
+          what, if (pre) " did not reject normality" else " indicated no significant deviation from normality",
+          evidence, ", but ", untestable_clause,
+          if (pre) "; therefore, non-parametric tests were used." else "; this did not determine the test."
         )
       } else {
         paste0(
-          what, " indicated no significant deviation from normality", evidence,
-          "; therefore, parametric tests were used."
+          what, " did not reject normality", evidence,
+          if (pre) "; parametric tests were used." else "; this did not determine the test."
         )
       }
     }
@@ -440,12 +544,30 @@ assumption_methods_text <- function(data, x, y, include_homogeneity = FALSE, sub
   paste0(sentence, dropped_note)
 }
 
+# Internal: the a priori sentence of assumption_methods_text().
+.apriori_sentence <- function(within) {
+  if (within) {
+    paste0(
+      "The tests were chosen a priori from the measurement scale and the design, not from ",
+      "tests of the assumptions: repeated measures were analysed with a paired $t$-test ",
+      "(two conditions) or a repeated-measures ANOVA with Greenhouse--Geisser correction ",
+      "(more than two conditions)."
+    )
+  } else {
+    paste0(
+      "The tests were chosen a priori from the measurement scale and the design, not from ",
+      "tests of the assumptions: independent groups were compared with Welch's $t$-test ",
+      "(two groups) or Welch's one-way ANOVA (more than two groups)."
+    )
+  }
+}
+
 # Internal: the homogeneity-of-variance part of assumption_methods_text(). The
 # test is named as check_homogeneity_by_group() reports it (its "method"
 # attribute; rstatix's levene_test() centres on the median, i.e. the
 # Brown--Forsythe variant). A result without that attribute is described
 # generically rather than given a name it may not deserve.
-.homogeneity_sentence <- function(homogeneous, parametric) {
+.homogeneity_sentence <- function(homogeneous, parametric, descriptive = FALSE) {
   lev <- attr(homogeneous, "test")
   if (is.null(lev) || nrow(lev) == 0 || is.na(lev$p[1])) {
     return(character(0))
@@ -468,7 +590,7 @@ assumption_methods_text <- function(data, x, y, include_homogeneity = FALSE, sub
       test_name, " indicated unequal variances (", stats, ")",
       # Welch's correction is a property of the parametric tests; claiming it
       # for a rank-based analysis would describe something that did not happen
-      if (parametric) "; Welch-corrected statistics were used where applicable" else "",
+      if (descriptive) "; this did not determine the test, and Welch-corrected statistics were used" else if (parametric) "; Welch-corrected statistics were used where applicable" else "",
       "."
     )
   }

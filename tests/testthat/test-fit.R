@@ -871,6 +871,21 @@ test_that("the printed calls work with column names that a model function refuse
   expect_equal(as.numeric(stats::logLik(replayed(fit, d))), as.numeric(stats::logLik(fit$model)), tolerance = 1e-6)
 })
 
+test_that("nparLD stays the test when the excluded participants made the residuals non-normal", {
+  # A linear mixed model of the other 12 participants was fitted, although it could use all.
+  skip_if_not_installed("nparLD")
+  skip_if_not_installed("lme4")
+  set.seed(3)
+  d <- expand.grid(id = 1:14, ui = c("a", "b", "c"))
+  d$y <- round(stats::rnorm(14)[d$id] + c(0, 1, 0)[d$ui] + stats::rnorm(42), 1)
+  d$y[d$id == 13] <- c(NA, 14, 9)
+  d$y[d$id == 14] <- c(12, 7, NA)
+  f <- suppressMessages(fit_recommended(d, "y", "ui", cluster = "id", selection = "pretest", verbose = FALSE))
+  expect_identical(f$engine, "nparld")
+  expect_match(f$methods, "(12 clusters, 36 observations)", fixed = TRUE)
+  expect_match(f$methods, "so 2 of 14 levels of `id` were excluded. The test of normality includes them.", fixed = TRUE)
+})
+
 test_that("participants can differ in the effect of a condition on a nominal outcome", {
   skip_on_cran() # slow
   skip_if_not_installed("glmmTMB")

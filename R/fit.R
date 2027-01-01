@@ -3150,14 +3150,25 @@ fit_recommended <- function(data, outcome, predictors = NULL, cluster = NULL,
   # nparLD needs complete participants rather than merely complete rows. Apply
   # this exclusion before the final recommendation, so its assumptions and
   # manuscript sample counts describe exactly the observations fitted below.
+  # The residuals of these participants can look normal. The linear model would then
+  # use all participants again, and their residuals are not, so nparLD stays.
+  excluded <- NULL
   if (identical(rec$model_function, "nparLD::nparLD")) {
     completed <- .complete_within(
       data, cluster, predictors, outcome,
       context = if (isTRUE(verbose)) paste0("nparLD analysis of '", outcome, "': ") else NULL
-    )$data
-    if (nrow(completed) != nrow(data)) {
-      data <- .drop_unused_levels(completed, c(predictors, cluster))
-      rec <- recommend(type = rec$outcome_type)
+    )
+    n_excluded <- length(completed$dropped_subjects)
+    if (n_excluded > 0L) {
+      data <- .drop_unused_levels(completed$data, c(predictors, cluster))
+      again <- recommend(type = rec$outcome_type)
+      same <- identical(again$model_function, rec$model_function)
+      if (same) rec <- again else rec[c("n_obs", "n_clusters")] <- again[c("n_obs", "n_clusters")]
+      excluded <- paste0(
+        "nparLD needs a value in every condition, so ", n_excluded, " of ", n_excluded + completed$n_subjects,
+        " levels of `", cluster, "` were excluded.",
+        if (!same) " The test of normality includes them."
+      )
     }
   }
 
@@ -3443,7 +3454,7 @@ fit_recommended <- function(data, outcome, predictors = NULL, cluster = NULL,
       if (!nominal) paste0(" ", if (several) "Their slopes are" else "Its slope is", " reported per unit of the data.")
     )
   }
-  notes <- c(scaled_note, fit$notes, lrt_note, if (!is.null(equivalence)) paste0(
+  notes <- c(scaled_note, excluded, fit$notes, lrt_note, if (!is.null(equivalence)) paste0(
     "Equivalence was tested with two one-sided tests (TOST; Lakens, 2017) against bounds of ",
     .eq_bounds_txt(eq_bounds), " in raw units of `", outcome, "`",
     if (.adjustment_is_none(equivalence$adjust[[1]])) {

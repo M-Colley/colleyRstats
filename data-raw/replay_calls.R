@@ -23,7 +23,8 @@ pick <- function(...) {
 }
 chance <- function(p) stats::runif(1) < p
 
-# Up to three predictors, with codes, missing values, unused levels and column names as in real data
+# Up to three predictors, with codes, missing values, unused levels, constant conditions and
+# column names as in real data
 random_design <- function(type) {
   n <- pick(12, 18, 24)
   levels_a <- pick(2, 3, 4)
@@ -60,6 +61,7 @@ random_design <- function(type) {
   if (chance(0.3)) d$id <- factor(d$id)
   if (chance(0.3)) d <- subset(d, as.integer(id) > 2)
   if (type == "continuous" && chance(0.2)) d$y <- as.difftime(d$y, units = "mins")
+  if (type == "continuous" && chance(0.2)) d$y[d$a == d$a[1]] <- 0
   if (chance(0.2)) d$x <- as.Date("2027-01-01") + round(d$x)
 
   names <- pick(

@@ -718,8 +718,8 @@
 # observations. All factors in the model frame `mf` have sum-to-zero contrasts. car::Anova()
 # has these tests, too, but
 #   * car 3.1-5 stops the fits under the null hypotheses after 100 iterations. In simulated
-#     designs with a numeric predictor, 2% to 8% of them needed more, and chi-squared was up
-#     to 3.1 too large.
+#     designs in which a category was missing in a condition, chi-squared was up to 3.1 too
+#     large. Without such a condition, the p-values were right.
 #   * When a category never occurs in a condition, the effects of other variables on it are
 #     not defined there. car counts them in the degrees of freedom, so p is too large, and 1
 #     if nothing else is left.

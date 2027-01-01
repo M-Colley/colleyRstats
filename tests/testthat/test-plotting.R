@@ -1,4 +1,5 @@
 test_that("generateEffectPlot returns a ggplot object", {
+  set.seed(1)
   # Create dummy data
   df <- data.frame(
     strat = rep(c("A", "B"), each = 10),
@@ -46,6 +47,7 @@ test_that("ggstatsplot wrapper bracket labels follow figure resizing", {
 })
 
 test_that("generateEffectPlot errors on unknown effect type", {
+  set.seed(1)
   df <- data.frame(
     strat = rep(c("A", "B"), each = 10),
     emotion = rep(c("Happy", "Sad"), 10),
@@ -65,6 +67,7 @@ test_that("generateEffectPlot errors on unknown effect type", {
 })
 
 test_that("generateMoboPlot returns a ggplot object", {
+  set.seed(1)
   df <- data.frame(
     Iteration = 1:10,
     score = rnorm(10),
@@ -76,6 +79,7 @@ test_that("generateMoboPlot returns a ggplot object", {
 })
 
 test_that("generateMoboPlot2 returns a ggplot object", {
+  set.seed(1)
   df <- data.frame(
     Iteration = 1:10,
     score = rnorm(10),
@@ -94,6 +98,7 @@ test_that("generateMoboPlot2 returns a ggplot object", {
 })
 
 test_that("generateMoboPlot2 rejects data without both phases", {
+  set.seed(1)
   df <- data.frame(
     Iteration = 1:10,
     score = rnorm(10),
@@ -109,6 +114,7 @@ test_that("generateMoboPlot2 rejects data without both phases", {
 })
 
 test_that("generateMoboPlot2 uses documented default grouping and labels", {
+  set.seed(1)
   df <- data.frame(
     Iteration = 1:10,
     score = rnorm(10),
@@ -145,6 +151,7 @@ test_that("a condition that starts later does not change the colours of an anima
 })
 
 test_that("generateMoboPlot2 warns when the phases overlap", {
+  set.seed(1)
   d <- data.frame(Iteration = rep(1:10, 2), ConditionID = rep(c("cold", "warm"), each = 10), score = stats::rnorm(20),
                   Phase = rep(c("sampling", "optimization", "sampling", "optimization"), c(6, 4, 2, 8)))
   expect_warning(
@@ -167,6 +174,7 @@ test_that("the MOBO plots treat numeric codes as groups and need a numeric objec
 })
 
 test_that("animate_mobo2 needs more than one iteration", {
+  set.seed(1)
   skip_if_not_installed("av")
   df <- data.frame(
     Iteration = rep(1, 10),
@@ -292,6 +300,7 @@ test_that("generateEffectPlot names its axes after the columns", {
 })
 
 test_that("generateEffectPlot applies custom axis and legend labels", {
+  set.seed(1)
   df <- data.frame(
     strat = rep(c("A", "B"), each = 10),
     emotion = rep(c("Happy", "Sad"), 10),
@@ -317,6 +326,7 @@ test_that("generateEffectPlot applies custom axis and legend labels", {
 })
 
 test_that("plot wrappers reject unknown column names with a clear error", {
+  set.seed(1)
   main_df <- data.frame(
     CondID = factor(rep(c("A", "B"), each = 15)),
     tlx_mental = rnorm(30)
@@ -337,6 +347,7 @@ test_that("plot wrappers reject unknown column names with a clear error", {
 })
 
 test_that("plot wrappers warn when xlabels length does not match the groups", {
+  set.seed(1)
   main_df <- data.frame(
     CondID = factor(rep(c("A", "B", "C"), each = 10)),
     tlx_mental = rnorm(30)
@@ -352,6 +363,7 @@ test_that("plot wrappers warn when xlabels length does not match the groups", {
 })
 
 test_that("ggwithinstatsWithPriorNormalityCheck returns a ggplot object", {
+  set.seed(1)
   skip_on_cran() # slow
   main_df <- data.frame(
     Participant = factor(rep(1:10, each = 3)),
@@ -370,6 +382,7 @@ test_that("ggwithinstatsWithPriorNormalityCheck returns a ggplot object", {
 })
 
 test_that("ggbetweenstatsWithPriorNormalityCheck returns a ggplot object", {
+  set.seed(1)
   main_df <- data.frame(
     CondID = factor(rep(c("A", "B"), each = 15)),
     tlx_mental = rnorm(30)
@@ -386,6 +399,7 @@ test_that("ggbetweenstatsWithPriorNormalityCheck returns a ggplot object", {
 })
 
 test_that("ggbetweenstatsWithPriorNormalityCheckAsterisk returns a ggplot object", {
+  set.seed(1)
   main_df <- data.frame(
     CondID = factor(rep(c("A", "B"), each = 15)),
     tlx_mental = rnorm(30)
@@ -402,6 +416,7 @@ test_that("ggbetweenstatsWithPriorNormalityCheckAsterisk returns a ggplot object
 })
 
 test_that("ggwithinstatsWithPriorNormalityCheckAsterisk returns a ggplot object", {
+  set.seed(1)
   skip_on_cran() # slow
   main_df <- data.frame(
     Participant = factor(rep(1:10, each = 3)),
@@ -484,6 +499,7 @@ test_that("within wrapper pairs by participant, not by row order", {
 })
 
 test_that("asterisk within wrapper pairs by participant, not by row order", {
+  set.seed(1)
   skip_on_cran() # slow
   d <- within_df()
   shuffled <- d[sample(nrow(d)), ]
@@ -607,6 +623,7 @@ test_that("more than one row per participant and condition is an error", {
 has_signif <- function(p) any(vapply(p$layers, function(l) inherits(l$geom, "GeomSignif"), logical(1)))
 
 test_that("showPairwiseComp = FALSE removes the brackets", {
+  set.seed(1)
   skip_on_cran() # slow
   d <- within_df()
   on <- ggwithinstatsWithPriorNormalityCheck(d, "cond", "y", ylab = "Y", subject = "pid",
@@ -628,6 +645,7 @@ test_that("showPairwiseComp = FALSE removes the brackets", {
 })
 
 test_that("plotType hides the violin or the box", {
+  set.seed(1)
   skip_on_cran() # slow
   d <- within_df()
   geom_data <- function(p, geom) {
@@ -659,6 +677,7 @@ test_that("plotType hides the violin or the box", {
 })
 
 test_that("between wrappers no longer run an (ignored) Levene test", {
+  set.seed(1)
   skip_on_cran() # slow
   local_mocked_bindings(check_homogeneity_by_group = function(...) stop("Levene should not run"))
   between <- data.frame(g = factor(rep(c("A", "B", "C"), each = 15)), y = rnorm(45))
@@ -812,6 +831,7 @@ test_that("generateEffectPlot's main effect is the unweighted mean of cell means
 })
 
 test_that("generateEffectPlot warns about the unused numberColors", {
+  set.seed(1)
   df <- data.frame(strat = rep(c("A", "B"), each = 10), emotion = rep(c("Happy", "Sad"), 10),
                    score = rnorm(20))
   lifecycle::expect_deprecated(

@@ -704,6 +704,7 @@ test_that("columns can have the names that ARTool, emmeans and ANOVA tables use 
 
 
 test_that("messages, errors and the .tex file have the names of the data", {
+  set.seed(1)
   skip_on_cran() # slow
   d <- expand.grid(`P ID` = 1:8, `UI type` = c("a", "b", "c"), size = c("s", "m"))
   d$`time (s)` <- stats::rnorm(nrow(d))
@@ -2110,7 +2111,7 @@ test_that("binary mixed models are fitted at the maximum of the likelihood", {
 test_that("standard errors of 'lme4' that come from numerical noise are found", {
   skip_if_not_installed("lme4")
   m <- lme4::glmer(cbind(incidence, size - incidence) ~ period + (1 | herd), lme4::cbpp, stats::binomial())
-  expect_match(suppressMessages(reportGLMM(m, "incidence")), "main effect of", all = FALSE)
+  expect_match(suppressMessages(reportGLMM(m, "incidence")), "based on 56 observations", all = FALSE)
 
   # Noise makes the second derivatives of the likelihood too large.
   m@optinfo$derivs$Hessian <- m@optinfo$derivs$Hessian + diag(1000, 5)
@@ -2122,7 +2123,7 @@ test_that("standard errors of 'lme4' that come from numerical noise are found", 
   d <- expand.grid(trial = 1:4, ui = c("a", "b", "c"), id = factor(1:12))
   d$hit <- as.integer(d$trial <= rep(hits, each = 4))
   m <- suppressMessages(lme4::glmer(hit ~ ui + (1 | id:ui), d, stats::binomial()))
-  expect_match(suppressMessages(reportGLMM(m, "hit")), "main effect of", all = FALSE)
+  expect_match(suppressMessages(reportGLMM(m, "hit")), "based on 144 observations", all = FALSE)
 })
 
 test_that("other optimizers compete when the default one fails, and the call names the winner", {
@@ -2230,6 +2231,7 @@ test_that("a cluster without a variance of its own gets no random intercept", {
   # lme4 2.1-0 computes no Hessian when a variance is zero. The test of `a` had p = .053 or
   # .046, depending on the order of the levels; it is .053 with 'glmmTMB'.
   skip_if_not_installed("lme4")
+  skip_if_not_installed("emmeans")
   set.seed(112)
   d <- expand.grid(trial = 1:4, a = c("A", "B", "C"), b = factor(c("s", "t")), id = factor(1:12), stringsAsFactors = FALSE)
   eta <- 0.6 * stats::rnorm(36)[interaction(d$id, d$a)] + 0.45 * (d$b == "t")

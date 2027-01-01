@@ -132,7 +132,7 @@ test_that("an effect that is averaged over a condition without events has no tes
   d$y[d$g == "b" & d$r == 5] <- 1
   warnings <- testthat::capture_warnings(f <- fit_recommended(d, "y", c("g", "h"), outcome_type = "binary", verbose = FALSE))
   expect_length(warnings, 1L)
-  expect_match(warnings, "All values are equal with `g` = c and `h` = p, and also with `g` = c and `h` = q. An effect", fixed = TRUE)
+  expect_match(warnings, "All values are equal with `g` = c and `h` = p, and also with `g` = c and `h` = q, so the effects", fixed = TRUE)
   expect_identical(f$warnings, warnings)
   expect_identical(is.na(f$anova$p), c(FALSE, TRUE, FALSE))
   expect_match(f$text, "The main effect of \\textit{h} on y could not be assessed ($p$ = NA).", fixed = TRUE, all = FALSE)
@@ -144,6 +144,37 @@ test_that("an effect that is averaged over a condition without events has no tes
   expect_equal(f$anova$df1, c(2, 1, 1))
   f <- fit_recommended(d, "y", c("g", "h"), outcome_type = "binary", interaction = FALSE, verbose = FALSE)
   expect_equal(f$anova$statistic[2], lr(fit(y ~ g), fit(y ~ g + h)), tolerance = 1e-6)
+})
+
+
+test_that("a slope that is averaged over a condition with one value has no test", {
+  skip_if_not_installed("emmeans")
+  skip_if_not_installed("ordinal")
+  set.seed(1)
+  d <- data.frame(g = factor(rep(c("a", "b", "c"), each = 30)), x = stats::rnorm(90))
+  eta <- ifelse(d$g == "a", 1, -0.5) * d$x
+  d$hit <- stats::rbinom(90, 1, stats::plogis(eta))
+  d$errors <- stats::rpois(90, exp(0.5 + eta / 2))
+  d$rating <- as.integer(cut(eta + stats::rlogis(90), c(-Inf, -1, 0, 1, Inf)))
+  d[d$g == "c", c("hit", "errors", "rating")] <- rep(c(1, 0, 4), each = 30)
+  rest <- droplevels(d[d$g != "c", ])
+  check <- function(y, type, fit) {
+    expect_warning(f <- fit_recommended(d, y, c("g", "x"), outcome_type = type, verbose = FALSE), "All values are equal with `g` = c, so the effects", fixed = TRUE)
+    expect_identical(f$anova$term, c("g", "x", "g:x"))
+    expect_identical(is.na(f$anova$p), c(FALSE, TRUE, FALSE), label = y)
+    # The interaction has the test of the other conditions.
+    expect_equal(f$anova$statistic[3], lr(fit("g + x"), fit("g * x")), tolerance = 1e-4, label = y)
+    expect_equal(f$anova$df1, c(2, 1, 1), label = y)
+    f$model
+  }
+  model <- check("hit", "binary", function(rhs) stats::glm(paste("hit ~", rhs), stats::binomial(), rest))
+  check("errors", "count", function(rhs) stats::glm(paste("errors ~", rhs), stats::poisson(), rest))
+  check("rating", "ordinal", function(rhs) ordinal::clm(stats::as.formula(paste("factor(rating) ~", rhs)), data = rest))
+  # The coefficients of a model: the slope in c cannot be compared with the one in a.
+  none <- grep("could not be assessed", quiet(reportGLMM(model, dv = "hit")), fixed = TRUE, value = TRUE)
+  expect_length(none, 2L)
+  expect_match(none[1], "main effect of \\textit{x}", fixed = TRUE)
+  expect_match(none[2], "(\\textit{c} vs.\\ \\textit{a}) $\\times$ \\textit{x}", fixed = TRUE)
 })
 
 
@@ -236,11 +267,13 @@ test_that("the tests are right when the model does not converge", {
 
 
 test_that("the conditions that are infinite under a null hypothesis are found", {
-  expect_identical(.can_cancel(matrix(c(1, -2, 0), 1)), c(TRUE, TRUE, TRUE))
-  expect_identical(.can_cancel(matrix(c(1, 2, 0), 1)), c(FALSE, FALSE, TRUE))
-  expect_identical(.can_cancel(cbind(c(1, 0), c(0, 1), c(-1, -1), c(1, 1))), rep(TRUE, 4))
-  expect_identical(.can_cancel(cbind(c(1, 0), c(0, 1), c(-1, 0))), c(TRUE, FALSE, TRUE))
-  expect_identical(.can_cancel(matrix(0, 1, 0)), logical(0))
+  expect_identical(.can_cancel(diag(1), matrix(c(1, -2, 0), 1)), c(TRUE, TRUE, TRUE))
+  expect_identical(.can_cancel(diag(1), matrix(c(1, 2, 0), 1)), c(FALSE, FALSE, TRUE))
+  expect_identical(.can_cancel(diag(2), cbind(c(1, 0), c(0, 1), c(-1, -1), c(1, 1))), rep(TRUE, 4))
+  expect_identical(.can_cancel(diag(2), cbind(c(1, 0), c(0, 1), c(-1, 0))), c(TRUE, FALSE, TRUE))
+  expect_identical(.can_cancel(diag(1), matrix(0, 1, 0)), logical(0))
+  # Rounding errors are no coefficients.
+  expect_identical(.can_cancel(t(c(0, 1)), cbind(c(5, 1e-15), c(3, 2e-15))), c(TRUE, TRUE))
 })
 
 

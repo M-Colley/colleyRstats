@@ -645,7 +645,7 @@
     L <- .hypothesis(L, X)
     q <- qr(t(L))
     N <- qr.Q(q, complete = TRUE)[, -seq_len(q$rank), drop = FALSE]
-    cells <- limit$rows[.can_cancel(L %*% limit$D)]
+    cells <- limit$rows[.can_cancel(L, limit$D)]
     keep <- setdiff(seq_len(nrow(X)), unlist(cells))
     W <- X %*% N
     df <- rank(X[keep, , drop = FALSE]) - rank(W[keep, , drop = FALSE])
@@ -669,9 +669,9 @@
       0 # It compares only conditions with the same single value.
     } else {
       .result_warning(
-        "All values are equal with ", paste(names(cells), collapse = ", and also with "), ". An effect that is ",
-        "averaged over these and other conditions is not defined, so it has no test. Leave out the interaction ",
-        "(`interaction = FALSE`) or these conditions."
+        "All values are equal with ", paste(names(cells), collapse = ", and also with "), ", so the effects of ",
+        "other variables are not defined there. An average or comparison that includes them has no test. Leave ",
+        "out the interaction (`interaction = FALSE`) or these conditions."
       )
       NA_real_
     }
@@ -696,12 +696,15 @@
 }
 
 
-# Internal: which columns of M are part of a sum with positive weights that is zero? For
-# M = L %*% D, these are the conditions whose coefficients can be infinite although the
-# hypothesis L is true. A smallest such sum has a one-dimensional null space.
-.can_cancel <- function(M) {
+# Internal: which columns of M = L %*% D are part of a sum with positive weights that is
+# zero? These are the conditions whose coefficients can be infinite although the hypothesis
+# L is true. A smallest such sum has a one-dimensional null space.
+.can_cancel <- function(L, D) {
+  M <- L %*% D
   out <- logical(ncol(M))
-  tol <- 1e-8 * max(abs(M), 1e-8)
+  # The zeros of M have rounding errors. All of them are zero when L has only the slopes of a
+  # numeric predictor, so the scale comes from L and D.
+  tol <- 1e-8 * max(abs(L), 1e-8) * max(abs(D), 1e-8)
   for (size in seq_len(min(ncol(M), nrow(M) + 1L))) {
     for (s in utils::combn(ncol(M), size, simplify = FALSE)) {
       if (all(out[s])) next

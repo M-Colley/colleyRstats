@@ -217,7 +217,10 @@ repeat within a condition), negative-binomial models for over-dispersed counts,
 GLMs, clustered multinomial models, permutation tests for nominal outcomes,
 repeated-measures ANOVA, HC3-robust factorial ANOVA and Welch's tests.
 Every model term gets an omnibus test before the pairwise contrasts, and linear
-mixed models use Satterthwaite degrees of freedom.
+mixed models use Satterthwaite degrees of freedom. Some participants give almost the
+same answer in all trials of a condition. When a mixed model for yes/no answers or
+ratings has no valid test because of them, `fit_recommended()` compares one value per
+participant and condition and says so.
 
 The design decides which test a continuous outcome gets. Choosing the test with
 a normality test changes the error rates of the test that follows, so the

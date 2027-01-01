@@ -371,7 +371,7 @@
 #   2 conditions                   2%        44%        44%        69%
 #   3 conditions                   3%        56%        77%        83%
 #   3 conditions, 2 groups         4%        33%        64%        58%
-#   2 x 2 conditions               3%        29%        54%        60%
+#   2 x 2 conditions               5%        26%        49%        62%
 # For ratings (3 conditions), 7% of the tests were significant with an SD from 5 to 7, 2%
 # had p < .001, and 7% had no result. From 7 to 10, 33% had no result. So the limit is 5.
 # It is also 5 for correlated slopes, see .re_sds().

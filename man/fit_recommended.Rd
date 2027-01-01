@@ -371,8 +371,8 @@ far too small, in 2 of 1460 simulated models.
 Some participants give almost the same answer in all trials of a condition. The random
 effects of a model for yes/no answers or ratings then have a very large SD, and its
 p-values can be far too small. \code{fit_recommended()} compares one value per cluster and
-combination of the predictors instead: the share of successes or the mean rating. A
-warning and \code{$methods} say so, and \code{recommendation$outcome_type} is
+combination of the predictors instead: the share of successes, the mean rating or the mean
+count. A warning and \code{$methods} say so, and \code{recommendation$outcome_type} is
 \code{"continuous"}. In simulated data without an effect, 3\% to 5\% of these tests were
 significant. With the mixed model, it was up to 84\%.
 

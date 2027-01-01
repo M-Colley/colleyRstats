@@ -2287,6 +2287,7 @@ test_that("one value per participant and condition is compared when a model has 
   expect_equal(fit$anova, expected$anova)
   expect_equal(fit$contrasts, expected$contrasts)
   expect_identical(fit$recommendation$outcome_type, "continuous")
+  expect_output(print(fit), "  Warning     : A Generalized Linear Mixed Model", fixed = TRUE)
   text <- "The analysis uses the share of `hit` = yes for each combination of `id` and `ui` instead."
   expect_match(fit$warnings, text, fixed = TRUE, all = FALSE)
   expect_match(fit$methods, paste("The SD of its random effects is 3[0-9] on the scale of the linear predictor, .*", text), perl = TRUE)

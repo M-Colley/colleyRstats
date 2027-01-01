@@ -496,7 +496,8 @@ corrections under "Wrong or missing results" apply to every setting.
   correlation of 1 or -1 has no interval, because 'effectsize' returns [1.00, 1.00] for
   any number of participants.
 - `reportART()` labels its partial eta squared as computed on aligned ranks.
-- `print()` of a fit labelled the W statistic of a Wilcoxon test "Chisq".
+- `print()` of a fit shows its warnings. It labelled the W statistic of a Wilcoxon test
+  "Chisq".
 - Odds, rate and count ratios within a level such as `low - fast` were labelled
   `low / fast`.
 - Small negative numbers are printed as `0.00` instead of `-0.00`.

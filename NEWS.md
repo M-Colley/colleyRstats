@@ -329,10 +329,10 @@ corrections under "Wrong or missing results" apply to every setting.
   likelihood-ratio tests, a single condition that varies within participants gets a
   permutation test, and mixed models get Wald tests.
 - The likelihood-ratio tests of a multinomial regression do not come from `car::Anova()`.
-  'car' 3.1-5 stops the models without a term after 100 iterations. In simulated data with a
-  numeric predictor, 2% to 8% of these models needed more, and the p-values were wrong by up
-  to .07. 'car' also counts effects on a category that never occurs in a condition. They are
-  not defined there and have no degree of freedom now.
+  When a category never occurs in a condition, the effects of other variables on it are not
+  defined there. 'car' counts them in the degrees of freedom, which gave p = .176 instead of
+  .085 in an example. In such data, 'car' 3.1-5 can also stop too early, so that the
+  p-values were wrong by up to .07 and depended on the order of the categories.
 - The mixed model for a nominal outcome is fitted with 'glmmTMB' instead of 'mclogit'.
   'mclogit' 0.9.15 did not reach the optimum for three or more categories and warned
   about "false convergence" for every model. With its numeric gradient, it reported

@@ -877,7 +877,7 @@ classify_outcome <- function(y, ordinal_max_levels = 11L) {
     re <- .re_structures(cluster, slopes, dsg$numeric, crossed = dsg$random$slope_interaction)
     for (random in unique(list(c(re$intercept, re$components), re$intercept))) {
       f <- stats::as.formula(paste(.bt(outcome), "~", paste(c(fixed, random), collapse = " + ")))
-      pr <- .probe_fit(lme4::glmer(f, data = data, family = stats::poisson()))
+      pr <- .probe_fit(lme4::glmer(f, data = data, family = stats::poisson(), control = eval(.glmer_control)))
       m <- pr$model
       probe <- pr[c("converged", "singular", "warnings")]
       if (!is.null(m) && requireNamespace("glmmTMB", quietly = TRUE)) {
@@ -1305,9 +1305,8 @@ recommend_test <- function(data, outcome, predictors = NULL, cluster = NULL,
   f_mixed <- paste0(f_scaled, if (!is.null(re)) paste0(" + ", re) else "")
   f_fixed <- paste0(y, " ~ ", fixed_rhs)
   clustered <- isTRUE(ctx$clustered)
-  points <- function(fun) {
-    args <- .argument_string(.quadrature(str2lang(fun), re))
-    if (length(args) > 0L) paste0(", ", args) else ""
+  arguments <- function(fun) {
+    paste0(", ", .argument_string(.fit_arguments(str2lang(fun), re)), recycle0 = TRUE, collapse = "")
   }
 
   make <- function(recommendation, model_function, reporter, fit_call,
@@ -1323,7 +1322,7 @@ recommend_test <- function(data, outcome, predictors = NULL, cluster = NULL,
     ordinal = if (clustered) {
       make(
         "Cumulative Link Mixed Model (CLMM)", "ordinal::clmm", "reportCLMM",
-        paste0("ordinal::clmm(", f_mixed, points("ordinal::clmm"), ", data = your_data)"),
+        paste0("ordinal::clmm(", f_mixed, arguments("ordinal::clmm"), ", data = your_data)"),
         "the outcome is ordinal and the observations are clustered, so an ordinal (proportional-odds) model with random effects is appropriate",
         family = "cumulative link (logit)",
         alternatives = "nparLD (rank-based repeated measures) if proportional odds is untenable"
@@ -1344,7 +1343,7 @@ recommend_test <- function(data, outcome, predictors = NULL, cluster = NULL,
     binary = if (clustered) {
       make(
         "Generalized Linear Mixed Model (GLMM), binomial", "lme4::glmer", "reportGLMM",
-        paste0("lme4::glmer(", f_mixed, ", data = your_data, family = binomial", points("lme4::glmer"), ")"),
+        paste0("lme4::glmer(", f_mixed, ", data = your_data, family = binomial", arguments("lme4::glmer"), ")"),
         "the outcome is binary and the observations are clustered, so a mixed-effects logistic regression is appropriate",
         family = "binomial (logit)",
         alternatives = "glmmTMB::glmmTMB(..., family = binomial) for more flexible random structures"
@@ -1358,7 +1357,7 @@ recommend_test <- function(data, outcome, predictors = NULL, cluster = NULL,
         alternatives = "chi-squared / Fisher's exact test for a simple two-way contingency"
       )
     },
-    count = .recommend_count(ctx, f_mixed, f_fixed, make, if (clustered) points("lme4::glmer")),
+    count = .recommend_count(ctx, f_mixed, f_fixed, make, if (clustered) arguments("lme4::glmer")),
     nominal = if (isTRUE(ctx$only_within)) {
       several <- isTRUE(ctx$several_rows)
       make(
@@ -1402,7 +1401,7 @@ recommend_test <- function(data, outcome, predictors = NULL, cluster = NULL,
 
 
 # Internal: the count branch -- Poisson unless the Poisson fit is over-dispersed.
-.recommend_count <- function(ctx, f_mixed, f_fixed, make, points) {
+.recommend_count <- function(ctx, f_mixed, f_fixed, make, arguments) {
   dp <- ctx$dispersion
   od <- isTRUE(dp$overdispersed)
   disp_txt <- if (is.null(dp)) {
@@ -1427,7 +1426,7 @@ recommend_test <- function(data, outcome, predictors = NULL, cluster = NULL,
     }
     return(make(
       "Generalized Linear Mixed Model (GLMM), Poisson", "lme4::glmer", "reportGLMM",
-      paste0("lme4::glmer(", f_mixed, ", data = your_data, family = poisson", points, ")"),
+      paste0("lme4::glmer(", f_mixed, ", data = your_data, family = poisson", arguments, ")"),
       paste0("the outcome is a count and the observations are clustered, so a mixed-effects Poisson model is appropriate", disp_txt),
       family = "poisson (log)",
       alternatives = "glmmTMB::glmmTMB(..., family = nbinom2) if the counts turn out over-dispersed"

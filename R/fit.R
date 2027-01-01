@@ -202,13 +202,23 @@
 }
 
 
-# Internal: a clmm() or glmer() with one random intercept is fitted with quadrature,
-# because the tests can be wrong with the default, see .is_coarse(). .fit_eval() repeats
-# the fit with more points if the participants differ very much. These functions have no
-# quadrature for other random effects.
-.quadrature <- function(fun, random) {
-  has_it <- identical(fun, quote(ordinal::clmm)) || identical(fun, quote(lme4::glmer))
-  if (has_it && grepl("^\\(1 \\| [^|]+\\)$", random)) list(nAGQ = 20)
+# Internal: the optimizer for lme4::glmer(). The default of lme4 2.1-0 ends with the
+# Nelder-Mead method, which often stops below the maximum of the likelihood without a
+# message. In 65 simulated data sets with several random terms, the p-values differed by up
+# to .065 from those at the maximum, and by more than .02 in 5% of the data sets. bobyqa
+# reached the highest likelihood there and in 87 data sets with one random intercept, in
+# less than half the time.
+.glmer_control <- quote(lme4::glmerControl(optimizer = "bobyqa", optCtrl = list(maxfun = 2e5)))
+
+
+# Internal: the arguments of `fun` that are not the defaults. A clmm() or glmer() with one
+# random intercept is fitted with quadrature, because the tests can be wrong otherwise, see
+# .is_coarse(). .fit_eval() repeats the fit with more points if the participants differ very
+# much. These functions have no quadrature for other random effects.
+.fit_arguments <- function(fun, random) {
+  glmer <- identical(fun, quote(lme4::glmer))
+  quadrature <- (glmer || identical(fun, quote(ordinal::clmm))) && grepl("^\\(1 \\| [^|]+\\)$", random)
+  c(if (quadrature) list(nAGQ = 20), if (glmer) list(control = .glmer_control))
 }
 
 
@@ -327,20 +337,26 @@
   attempts <- list()
   for (re in candidates) {
     fml <- .fit_formula(outcome, predictors, cluster, interaction, random = re)
-    points <- .quadrature(fun, re)
+    args <- .fit_arguments(fun, re)
     res <- tryCatch(
-      do.call(.fit_eval, c(list(fun, fml, data), extra, points)),
+      do.call(.fit_eval, c(list(fun, fml, data), extra, args)),
       error = function(e) list(error = conditionMessage(e))
     )
     if (is.null(res$error) && conv_bad(res$warnings) && !is.null(retry_control)) {
+      other <- args
+      other$control <- retry_control
       retry <- tryCatch(
-        do.call(.fit_eval, c(list(fun, fml, data), extra, points, list(control = retry_control))),
+        do.call(.fit_eval, c(list(fun, fml, data), extra, other)),
         error = function(e) NULL
       )
-      if (!is.null(retry) && !conv_bad(retry$warnings)) res <- c(retry, list(control = retry_control))
+      if (!is.null(retry) && !conv_bad(retry$warnings)) {
+        res <- retry
+        args <- other
+      }
     }
     res$random <- re
-    res$args <- list(nAGQ = if (!is.null(points)) .n_points(res$model), control = res$control)
+    if (is.null(res$error) && !is.null(args$nAGQ)) args$nAGQ <- .n_points(res$model)
+    res$args <- args
     if (is.null(res$error)) {
       res$converged <- !conv_bad(res$warnings)
       res$singular <- isTRUE(tryCatch(.is_singular_fit(res$model), error = function(e) FALSE))
@@ -436,14 +452,20 @@
 }
 
 
-# Internal: the optimizers for a refit when the default one of lme4 fails, for
-# `control` = lme4::lmerControl or lme4::glmerControl.
-.retry_controls <- function(control) {
-  list(
-    bobyqa = bquote(.(control)(optimizer = "bobyqa", optCtrl = list(maxfun = 2e5))),
-    nlminbwrap = bquote(.(control)(optimizer = "nlminbwrap"))
+# Internal: the optimizers that compete with the first one when its fit is singular or does
+# not converge. The likelihood of a glmer() can have a second maximum where a variance is
+# zero. In 1200 simulated fits, bobyqa stopped there in 4 of them with its default steps and
+# in 1 with first steps of 0.2.
+.retry_controls <- list(
+  lmer = list(
+    bobyqa = quote(lme4::lmerControl(optimizer = "bobyqa", optCtrl = list(maxfun = 2e5))),
+    nlminbwrap = quote(lme4::lmerControl(optimizer = "nlminbwrap"))
+  ),
+  glmer = list(
+    `bobyqa with larger steps` = quote(lme4::glmerControl(optimizer = "bobyqa", optCtrl = list(maxfun = 2e5, rhobeg = 0.2))),
+    nlminbwrap = quote(lme4::glmerControl(optimizer = "nlminbwrap"))
   )
-}
+)
 
 
 # Internal: fit a mixed model with a stepwise random-effects reduction instead of
@@ -462,11 +484,10 @@
 # without this term. The order of the factor levels could decide about the Hessian. The
 # likelihood of a single remaining component can also be computed by quadrature.
 #
-# A convergence warning can be a false alarm, and a singular fit with correlated
-# slopes can be a local optimum. The optimizers in `controls` then compete with the
-# default one: a converged fit is preferred, and then the highest likelihood. This
-# is what lme4::allFit() does, but in lme4 2.1-0 it does not find the data of a
-# model that was fitted inside a function.
+# A convergence warning can be a false alarm, and a singular fit can be a local optimum.
+# The optimizers in `controls` then compete with the first one: a converged fit is
+# preferred, and then the highest likelihood. This is what lme4::allFit() does, but in
+# lme4 2.1-0 it does not find the data of a model that was fitted inside a function.
 .fit_mixed_stepwise <- function(fun, fun_chr, outcome, predictors, cluster, data,
                                 slopes, slope_interaction, interaction = TRUE, scaled = NULL,
                                 extra = list(), extra_str = NULL, controls = list()) {
@@ -478,15 +499,16 @@
   steps <- list()
   attempts <- list()
 
-  fit_with <- function(fml, args, control = NULL) {
+  fit_with <- function(fml, args) {
     res <- tryCatch(
-      do.call(.fit_eval, c(list(fun, fml, data), args, if (!is.null(control)) list(control = control))),
+      do.call(.fit_eval, c(list(fun, fml, data), extra, args)),
       error = function(e) list(error = conditionMessage(e))
     )
     if (!is.null(res$error)) {
       return(res)
     }
-    res$control <- control
+    if (!is.null(args$nAGQ)) args$nAGQ <- .n_points(res$model)
+    res$args <- args
     res$converged <- !any(grepl(.conv_pattern, res$warnings, ignore.case = TRUE)) &&
       .has_standard_errors(res$model)
     sds <- .re_sds(res$model)
@@ -507,15 +529,15 @@
   try_fit <- function(step, terms, kept) {
     random <- paste(terms, collapse = " + ")
     fml <- .fit_formula(outcome, predictors, cluster, interaction, random = random, scaled = scaled)
-    points <- .quadrature(fun, random)
-    args <- c(extra, points)
+    args <- .fit_arguments(fun, random)
     res <- fit_with(fml, args)
     correlated <- identical(step, "full model") && length(kept) > 0L
     # The likelihood is flat where a variance is almost zero, so each optimizer stops
     # at another value there. A singular fit with the same likelihood decides.
-    if (!isTRUE(res$converged) || (correlated && res$smallest < 5 * .re_singular_tol)) {
+    if (!isTRUE(res$converged) || res$smallest < 5 * .re_singular_tol) {
       for (optimizer in names(controls)) {
-        new <- fit_with(fml, args, controls[[optimizer]])
+        args$control <- controls[[optimizer]]
+        new <- fit_with(fml, args)
         if (better(new, res)) res <- c(new, list(optimizer = optimizer))
       }
     }
@@ -528,9 +550,7 @@
     res$random <- random
     res$slopes <- kept
     res$fun <- fun_chr
-    res$call_str <- .call_string(fun_chr, fml, c(extra_str, .argument_string(
-      list(nAGQ = if (!is.null(points)) .n_points(res$model), control = res$control)
-    )))
+    res$call_str <- .call_string(fun_chr, fml, c(extra_str, .argument_string(res$args)))
     steps[[length(steps) + 1L]] <<- data.frame(
       step = step, formula = paste(deparse(fml, width.cutoff = 500L), collapse = " "),
       random = random,
@@ -1440,7 +1460,7 @@
       ))
     }
     r <- .fit_mixed(fun, outcome, predictors, cluster, candidates, data,
-      interaction = interaction, extra = extra, retry_control = controls$bobyqa
+      interaction = interaction, extra = extra, retry_control = if (length(controls) > 0L) controls[[1L]]
     )
     result(
       r$model, engine, reporter, fun_chr,
@@ -1508,7 +1528,7 @@
         extra = list(family = if (binary) quote(stats::binomial()) else quote(stats::poisson())),
         extra_str = paste0("family = ", if (binary) "binomial" else "poisson"),
         engine = "glmer", reporter = "report_glmm",
-        controls = .retry_controls(quote(lme4::glmerControl))
+        controls = .retry_controls$glmer
       )
     },
     "glmmTMB::glmmTMB" = if (identical(rec$outcome_type, "nominal")) {
@@ -1551,7 +1571,7 @@
     "lmerTest::lmer" = {
       # lmerTest adds Satterthwaite degrees of freedom, which is what makes a
       # mixed model reportable in APA form at all; lme4 alone gives no p-values.
-      controls <- .retry_controls(quote(lme4::lmerControl))
+      controls <- .retry_controls$lmer
       if (requireNamespace("lmerTest", quietly = TRUE)) {
         mixed("lmerTest::lmer", quote(lmerTest::lmer),
           engine = "lmer", reporter = "report_glmm", controls = controls
@@ -2775,6 +2795,10 @@
 #' intercepts is above 5. These functions have no quadrature for several random effects,
 #' and \code{glmmTMB::glmmTMB()} has none at all.
 #'
+#' The optimizer for \code{lme4::glmer()} is \code{bobyqa}. The default of \pkg{lme4} often
+#' stops below the maximum of the likelihood without a message. In simulated yes/no data
+#' with several random effects, this changed p-values by up to .065.
+#'
 #' @section Participants who differ extremely:
 #' Participants who give almost the same answer in all conditions lead to random
 #' intercepts with a very large SD. Above 5 on the logit scale, the standard errors of
@@ -2905,9 +2929,9 @@
 #'
 #' @param re_reduction How the random-effects structure of a mixed model is reduced
 #'   when the full structure fails. \code{"stepwise"} (default) fits the full
-#'   structure with correlated random slopes first. If this fit of an \pkg{lme4}
-#'   model is singular, almost singular or does not converge, it is repeated with the
-#'   optimizers \code{bobyqa} and \code{nlminbwrap}, and the converged fit with the
+#'   structure with correlated random slopes first. Each fit of an \pkg{lme4}
+#'   model that is singular, almost singular or does not converge is repeated with two
+#'   other optimizers, and the converged fit with the
 #'   highest likelihood is used. A singular fit is preferred to another one with the
 #'   same likelihood. If the full structure is still singular or does not
 #'   converge, uncorrelated variance components replace the random slopes. For a

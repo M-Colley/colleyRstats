@@ -53,9 +53,9 @@ corrections under "Wrong or missing results" apply to every setting.
   ratings and summed Likert scores used to get a Poisson or negative-binomial
   model and now get an ordinal or linear one: re-run those analyses.
 - `fit_recommended()` reduces the random effects of mixed models step by step.
-  It fits the full structure with correlated random slopes first. If this fit of
-  an 'lme4' model is almost singular or does not converge, the optimizers `bobyqa`
-  and `nlminbwrap` compete with the default one. If the full structure still fails,
+  It fits the full structure with correlated random slopes first. A fit of 'lme4' that
+  is almost singular or does not converge is repeated with two other optimizers, and
+  the highest likelihood decides. If the full structure still fails,
   uncorrelated variance components replace the slopes: `(1 | id) + (1 | id:a)`
   for a factor (complex random intercepts, Scandola & Tidoni, 2024,
   <doi:10.1177/25152459231214454>) and `(0 + scale(x) | id)` for a numeric
@@ -217,6 +217,12 @@ corrections under "Wrong or missing results" apply to every setting.
   `fit_recommended()` fits these models with adaptive quadrature now
   (`nAGQ = 20`, or 50 if participants differ very much), and the methods text says so.
   `reportGLMM()` uses quadrature for the likelihood-ratio tests of such a model.
+- `fit_recommended()` fits binary and count mixed models with the optimizer `bobyqa`. The
+  default of `lme4::glmer()` often stops below the maximum of the likelihood without a
+  message, and where it stops can depend on the order of the rows. In simulated binary data
+  with several random effects, this changed p-values by up to .065, and by more than .02 in
+  5% of the data sets. `bobyqa` takes half the time. Use it in your own models, too:
+  `glmer(..., control = glmerControl(optimizer = "bobyqa"))`.
 - `fit_recommended()` left participants with missing values out of a linear mixed model that
   could use them. This happened when the residuals were normal only without these
   participants. 'nparLD' stays the test then, and `$methods` says how many participants it

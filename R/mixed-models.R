@@ -1390,7 +1390,7 @@ recommend_test <- function(data, outcome, predictors = NULL, cluster = NULL,
     } else {
       make(
         "Multinomial logistic regression", "nnet::multinom", NA_character_,
-        paste0("nnet::multinom(", f_scaled, ", data = your_data)"),
+        paste0("nnet::multinom(", f_scaled, ", maxit = 1000, data = your_data)"),
         "the outcome is unordered categorical with more than two levels, so a multinomial model is appropriate",
         family = "multinomial",
         alternatives = "collapse to a binary outcome and use logistic regression if the research question allows"

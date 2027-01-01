@@ -336,7 +336,8 @@ tests can find effects too often, and \code{$methods} says so. In simulated data
 factors without an effect, 25\% of the tests of the main effects were significant with 3
 or 4 successes, and 10\% with 5 to 8. For a nominal outcome with a \code{cluster}, it was
 11\% to 15\% with 3 to 14 answers in the rarest category, and 29\% when this category never
-occurred in a condition. Combine rare categories if this makes sense for your question.
+occurred in a condition. Without a cluster, it was 10\% with fewer than five such answers per
+coefficient, and 7\% with more. Combine rare categories if this makes sense for your question.
 
 In a model with interactions, a main effect is an average over all conditions. When
 all levels of the factor have the same single value in one condition, their
@@ -344,8 +345,8 @@ difference is not defined there, so this main effect has no test (\code{NA}), an
 warning says so. The slope of a numeric predictor is not defined in such a condition,
 either. Use \code{interaction = FALSE} or leave this condition out. The interaction is
 tested with the other conditions and has fewer degrees of freedom.
-The same happens in a model of a nominal outcome with a \code{cluster} when a category
-never occurs in a condition.
+The same happens in a model of a nominal outcome when a category never occurs in a
+condition.
 }
 
 \section{Quadrature}{
@@ -380,8 +381,7 @@ components.
 
 A multinomial model compares each category with a reference category, and the
 test of a predictor covers all of these comparisons. Independent observations
-get Type III likelihood-ratio tests (\code{car::Anova()}). An outcome with two
-categories is binary.
+get Type III likelihood-ratio tests. An outcome with two categories is binary.
 
 When the only predictor is a condition that varies within participants, a permutation test
 compares the answers of each participant. With one answer per condition, this is the

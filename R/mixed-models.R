@@ -368,10 +368,10 @@ classify_outcome <- function(y, ordinal_max_levels = 11L) {
 # recommendation. Rows with a missing value are removed first, because scale() would include
 # them. Conditions that are coded as numbers become factors, because a model would take them
 # as a linear trend. Ratings and binary outcomes become factors when the model needs them.
-# ARTool::art() needs factors, and so does ordinal::clmm() for a term like (1 | id:a).
-# nparLD::nparLD() needs participants with all conditions, and factors without unused levels.
-# afex::aov_car() confuses some names of levels, see .afex_levels().
-# The calls for a clustered nominal outcome do all this themselves.
+# An outcome that is a time becomes a number. ARTool::art() needs factors, and so does
+# ordinal::clmm() for a term like (1 | id:a). nparLD::nparLD() needs participants with all
+# conditions, and factors without unused levels. afex::aov_car() confuses some names of
+# levels, see .afex_levels(). The calls for a clustered nominal outcome do all this themselves.
 .raw_data_call <- function(call, data, rec) {
   if (grepl("^(dplyr|withr)::", call)) {
     return(call)
@@ -380,13 +380,23 @@ classify_outcome <- function(y, ordinal_max_levels = 11L) {
   labels <- identical(rec$outcome_type, "ordinal") && !is.ordered(y) && !is.numeric(y)
   used <- c(rec$outcome, rec$predictors, rec$cluster)
   rows <- stats::complete.cases(data[used])
+  steps <- if (!all(rows)) paste0("tidyr::drop_na(", paste(.bt(used), collapse = ", "), ")")
+  nparld <- startsWith(call, "nparLD::nparLD(")
+  if (nparld) {
+    n <- table(data[[rec$cluster]][rows])
+    whole <- data[[rec$cluster]] %in% names(n)[n == max(n)]
+    if (any(rows & !whole)) steps <- c(steps, paste0("dplyr::filter(dplyr::n() == ", max(n), ", .by = ", .bt(rec$cluster), ")"))
+    rows <- rows & whole
+  }
   only_factors <- startsWith(call, "ARTool::art(") ||
     startsWith(call, "ordinal::clmm(") && grepl(":", rec$random$term, fixed = TRUE)
   factors <- Filter(function(v) {
     x <- data[[v]][rows]
-    if (is.factor(x)) nlevels(x) > nlevels(droplevels(x)) else only_factors || is.numeric(x)
-  }, c(names(which(rec$categorical)), if (only_factors) rec$cluster))
+    number <- !identical(v, rec$cluster) && (is.numeric(x) || .is_time(x))
+    if (is.factor(x)) nlevels(x) > nlevels(droplevels(x)) else only_factors || number
+  }, c(names(which(rec$categorical)), if (only_factors || nparld) rec$cluster))
   convert <- c(
+    if (.is_time(y)) stats::setNames("as.numeric(%s)", rec$outcome),
     if (identical(rec$outcome_type, "ordinal") && is.numeric(y)) stats::setNames("ordered(%s)", rec$outcome),
     if (identical(rec$outcome_type, "binary") && !is.factor(y) && !is.logical(y) &&
       !(is.numeric(y) && all(y %in% c(0, 1, NA)))) stats::setNames("factor(%s)", rec$outcome),
@@ -398,17 +408,14 @@ classify_outcome <- function(y, ordinal_max_levels = 11L) {
     convert[names(new)] <- paste0("factor(%s, labels = ", vapply(new, deparse1, ""), ")")
   }
   columns <- .bt(names(convert))
-  n <- if (startsWith(call, "nparLD::nparLD(")) table(data[[rec$cluster]][rows])
-  whole <- if (length(unique(n)) > 1L) {
-    paste0("dplyr::filter(dplyr::n() == ", max(n), ", .by = ", .bt(rec$cluster), ")")
+  if (length(convert) > 0L) {
+    steps <- c(steps, paste0("dplyr::mutate(", paste(columns, "=", sprintf(convert, columns), collapse = ", "), ")"))
   }
-  steps <- paste(c(
-    if (length(c(convert, whole)) > 0L) "dplyr::ungroup(your_data)" else "your_data",
-    if (!all(rows)) paste0("tidyr::drop_na(", paste(.bt(used), collapse = ", "), ")"),
-    whole,
-    if (length(convert) > 0L) paste0("dplyr::mutate(", paste(columns, "=", sprintf(convert, columns), collapse = ", "), ")")
-  ), collapse = " |> ")
-  paste0(gsub("your_data", steps, call, fixed = TRUE), if (labels) "  # outcome must be an ordered factor")
+  from <- if (any(grepl("^dplyr::", steps))) "dplyr::ungroup(your_data)" else "your_data"
+  paste0(
+    gsub("your_data", paste(c(from, steps), collapse = " |> "), call, fixed = TRUE),
+    if (labels) "  # outcome must be an ordered factor"
+  )
 }
 
 
@@ -1102,7 +1109,8 @@ recommend_test <- function(data, outcome, predictors = NULL, cluster = NULL,
   if (identical(outcome_type, "auto") && .is_time(data[[outcome]])) outcome_type <- "continuous"
 
   # Every check runs on the rows a model would actually use.
-  data <- .plain_numbers(as.data.frame(data), c(outcome, predictors), dates = TRUE)
+  raw <- as.data.frame(data)
+  data <- .plain_numbers(raw, c(outcome, predictors), dates = TRUE)
   cc <- stats::complete.cases(data[, c(outcome, predictors, cluster), drop = FALSE])
   d <- data[cc, , drop = FALSE]
   if (nrow(d) == 0L) {
@@ -1248,7 +1256,7 @@ recommend_test <- function(data, outcome, predictors = NULL, cluster = NULL,
     rationale = rec$rationale
   )
   out$fit_call <- .rename_in_call(
-    .raw_data_call(out$fit_call, data, out),
+    .raw_data_call(out$fit_call, raw, out),
     .safe_names(data, c(outcome, predictors, cluster))
   )
   out$methods_text <- .recommendation_methods_text(out)

@@ -843,9 +843,16 @@ test_that("the printed calls work with column names that a model function refuse
   fit <- run(d, "score %", c("UI (type)", "size"), selection = "pretest")
   expect_match(fit$recommendation$fit_call, "^ARTool::art")
   expect_equal(stats::anova(replayed(fit, d))$`Pr(>F)`, fit$anova$p)
+  # The outcome can be the difference of two times.
+  d$`time taken` <- as.difftime(10 + log(d$`score %`), units = "mins")
+  fit <- suppressMessages(run(d, "time taken", c("UI (type)", "size")))
+  expect_equal(replayed(fit, d)$anova_table$`Pr(>F)`, fit$anova$p)
+  rec <- suppressMessages(recommend_test(d, "time taken", c("UI (type)", "size"), "P ID"))
+  expect_identical(rec$fit_call, fit$recommendation$fit_call)
 
   # nparLD() also needs participants with all conditions and levels that occur.
   d <- d[d$size == "s", ][-2, ]
+  d$`P ID` <- factor(d$`P ID`)
   d$`UI (type)` <- factor(d$`UI (type)`, levels = 1:4)
   fit <- run(d, "score %", "UI (type)", selection = "pretest")
   expect_match(fit$recommendation$fit_call, "^nparLD::nparLD")

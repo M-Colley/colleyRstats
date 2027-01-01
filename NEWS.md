@@ -473,9 +473,9 @@ corrections under "Wrong or missing results" apply to every setting.
   linear trend when the call was repeated. Numeric ratings become an ordered factor, and
   `ARTool::art()` and `ordinal::clmm()` get factors for the conditions and participants.
   Before, these calls stopped with an error. Rows with missing values are removed before a
-  numeric predictor is standardized. For functions that stop at a name such as `P ID`
-  ('afex', 'ARTool', 'glmmTMB', 'nparLD'), the call renames the columns. It also renames
-  levels that 'afex' confuses with a variable.
+  numeric predictor is standardized. An outcome that is a time becomes a number. For
+  functions that stop at a name such as `P ID` ('afex', 'ARTool', 'glmmTMB', 'nparLD'),
+  the call renames the columns. It also renames levels that 'afex' confuses with a variable.
 
 ### Other fixes
 

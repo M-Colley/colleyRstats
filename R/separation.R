@@ -299,15 +299,18 @@
 #   20 points: 0 of 248 data sets up to an estimated SD of 5
 # Above, they can be wrong with any number of points, see .unreliable_se(). With several
 # random terms, clmm() uses other code. 0 of 1500 data sets had this error.
-.is_coarse <- function(model) {
-  one <- if (inherits(model, "clmm")) {
+.is_coarse <- function(model) .has_one_intercept(model) && .n_points(model) < .points(model)
+
+
+# Internal: does this model have one random intercept and no other random effect?
+.has_one_intercept <- function(model) {
+  if (inherits(model, "clmm")) {
     length(model$ST) == 1L && length(model$ST[[1L]]) == 1L
   } else if (inherits(model, "glmerMod")) {
     identical(unname(lme4::getME(model, "cnms")), list("(Intercept)"))
   } else {
     .is_glmer_model(model)
   }
-  one && .n_points(model) < .points(model)
 }
 
 
@@ -358,31 +361,41 @@
 .unreliable_se <- function(model) inherits(model, "clmm") && .intercept_sd(model) > 5
 
 
-# Internal: above 30, the outcome hardly varies within participants, and no test of the
-# model is valid. With correlated slopes, the limit is lower, see .re_sds(). The value is a
-# warning, or NULL.
-.extreme_sd_text <- function(model, info = .mixed_model_info(model)) {
-  if (!info$link %in% c("logit", "probit", "cloglog", "loglog", "cauchit")) {
+# Internal: the SD of the random effects of a model for yes/no answers or ratings when it is
+# so large that the tests are not valid, or NULL. The outcome then hardly varies within a
+# participant and condition. The limit is 30 for one random intercept with quadrature, see
+# the table above. The approximation of the likelihood without quadrature fails earlier.
+# Significant tests in simulated yes/no data without an effect, for uncorrelated components
+# like (1 | id) + (1 | id:a), by the SD of their sum:
+#                            up to 10   10 to 15   15 to 20   20 to 30
+#   2 conditions                   2%        44%        44%        69%
+#   3 conditions                   3%        56%        77%        83%
+#   3 conditions, 2 groups         4%        33%        64%        58%
+#   2 x 2 conditions               3%        29%        54%        60%
+# For ratings (3 conditions), 7% of the tests were significant with an SD from 5 to 7, 2%
+# had p < .001, and 7% had no result. From 7 to 10, 33% had no result. So the limit is 5.
+# It is also 5 for correlated slopes, see .re_sds().
+.extreme_sd <- function(model, info = .mixed_model_info(model)) {
+  mixed <- isS4(model) || inherits(model, c("glmmTMB", "clmm"))
+  if (!mixed || !info$link %in% c("logit", "probit", "cloglog", "loglog", "cauchit")) {
     return(NULL)
   }
-  mixed <- isS4(model) || inherits(model, c("glmmTMB", "clmm"))
-  if (mixed && any(vapply(.re_covariances(model), function(v) any(v[upper.tri(v)] != 0), logical(1)))) {
-    # The SD of the sum. That of the intercepts depends on where the slopes are zero.
-    sd <- tryCatch(.re_sds(model)[["sum"]], error = function(e) NA)
-    return(if (isTRUE(sd > .re_extreme_sd)) {
-      paste0(
-        "The random effects of this model have SD = ", .fmt_num(sd, 0), " on the scale of the linear predictor. With ",
-        "such a large SD and correlated random slopes, the p-values can be far too small. Fit uncorrelated components ",
-        "instead, for example `(1 | id) + (1 | id:condition)`."
-      )
-    })
-  }
-  sd <- .intercept_sd(model)
-  if (sd > 30) {
-    paste0(
-      "The random intercepts of `", names(sd), "` have SD = ", .fmt_num(sd, 0), ", so the outcome hardly varies within `",
-      names(sd), "`. The p-values of such a model can be far too small. Check them with a rank-based test, for ",
-      "example `stats::friedman.test()`."
+  correlated <- any(vapply(.re_covariances(model), function(v) any(v[upper.tri(v)] != 0), logical(1)))
+  limit <- if (.has_one_intercept(model)) 30 else if (correlated || inherits(model, "clmm")) .re_extreme_sd else 10
+  sd <- tryCatch(.re_sds(model)[["sum"]], error = function(e) NA)
+  if (isTRUE(sd > limit)) sd
+}
+
+
+# Internal: the warning of the reporters for such a model.
+.warn_extreme_sd <- function(model) {
+  sd <- .extreme_sd(model)
+  if (!is.null(sd)) {
+    warning(
+      "The SD of the random effects of this model is ", .fmt_num(sd, 0), " on the scale of the linear predictor. The ",
+      "p-values can be far too small then. Compare one value per participant and condition instead, for example the ",
+      "share of successes or the mean rating. `fit_recommended()` does this when it is necessary.",
+      call. = FALSE
     )
   }
 }
@@ -405,7 +418,7 @@
   se <- function(...) sqrt(diag(as.matrix(suppressWarnings(stats::vcov(model, ...)))))
   wrong <- se()
   known <- se(use.hessian = FALSE)
-  if (!any(wrong < 0.9 * known) || !is.null(.extreme_sd_text(model))) {
+  if (!any(wrong < 0.9 * known) || !is.null(.extreme_sd(model))) {
     return(invisible())
   }
   model@devcomp$cmp[["tolPwrss"]] <- 1e-10

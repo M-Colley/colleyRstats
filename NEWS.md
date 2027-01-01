@@ -258,12 +258,20 @@ corrections under "Wrong or missing results" apply to every setting.
   `reportggstatsplotPostHoc()` warns when a figure of 'ggstatsplot' has both adjustments.
   **Redraw figures with asterisks or pairwise p-values of three or more independent
   groups.**
-- Participants who give almost the same answer in all conditions lead to random
-  intercepts with a very large SD. Above 5, the standard errors of `ordinal::clmm()`
-  are not reliable: with an SD between 10 and 30, 18% of the Wald tests were
-  significant in 379 simulated data sets without an effect. `fit_recommended()` and
-  `reportCLMM()` use likelihood-ratio tests then (7%). Above 30, the tests of all
-  logistic and ordinal mixed models are too often significant, and a warning says so.
+- Binary and ordinal mixed models gave p-values that are far too small when participants
+  give almost the same answer in all trials of a condition. `ordinal::clmm()` often stops
+  for such data with a random intercept per participant and condition. `fit_recommended()`
+  then left this intercept out, and 52% of 54 such tests were significant in simulated
+  ratings without an effect. In an example with 12 participants and three trials, 0.3.2
+  gives p = .0008. `fit_recommended()` compares one value per participant and condition
+  now, the share of successes or the mean rating (p = .291). It does the same when the
+  random effects have an SD that is too large for a valid test. A warning and `$methods`
+  say so. `reportGLMM()` and `reportCLMM()` warn about such a model. **Re-run binary and
+  ordinal mixed models with several trials per condition.**
+- Above an SD of 5, the standard errors of `ordinal::clmm()` with one random intercept are
+  not reliable: with an SD between 10 and 30, 18% of the Wald tests were significant in 379
+  simulated data sets without an effect. `fit_recommended()` and `reportCLMM()` use
+  likelihood-ratio tests then (7%).
 - The check for over-dispersion missed most over-dispersed counts of repeated-measures
   designs, so `recommend_test()` and `fit_recommended()` used a Poisson model whose
   p-values are too small. With 20 participants, two conditions and one count per

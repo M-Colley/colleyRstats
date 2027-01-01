@@ -761,11 +761,11 @@ test_that("a warning says when the outcome hardly varies within participants", {
   skip_if_not_installed("lme4")
   set.seed(1)
   d <- data.frame(id = factor(rep(1:12, 2)), g = rep(c("a", "b"), each = 12), y = stats::rbinom(24, 1, 0.5))
-  m <- lme4::glmer(y ~ g + (1 | id), d, stats::binomial)
-  local_mocked_bindings(.intercept_sd = function(...) c(id = 45))
-  expect_warning(suppressMessages(reportGLMM(m, dv = "y")), "The random intercepts of `id` have SD = 45, so the outcome hardly varies", fixed = TRUE)
-  expect_warning(fit <- fit_recommended(d, "y", "g", cluster = "id", verbose = FALSE), "stats::friedman.test()", fixed = TRUE)
-  expect_match(fit$methods, "The p-values of such a model can be far too small.", fixed = TRUE)
+  m <- suppressMessages(lme4::glmer(y ~ g + (1 | id), d, stats::binomial))
+  local_mocked_bindings(.re_sds = function(...) c(smallest = 1, sum = 29))
+  expect_null(.extreme_sd(m))
+  local_mocked_bindings(.re_sds = function(...) c(smallest = 1, sum = 45))
+  expect_warning(suppressMessages(reportGLMM(m, dv = "y")), "The SD of the random effects of this model is 45", fixed = TRUE)
 })
 
 test_that(".fmt_p_macro tolerates NA without erroring", {

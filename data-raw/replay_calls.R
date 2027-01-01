@@ -8,7 +8,8 @@
 #
 # The defaults are the seeds 1 to 100 and all outcome types, which takes about four minutes.
 # The script uses the installed version of colleyRstats and prints each call that fails or
-# gives another result.
+# gives another result. Small differences are possible when participants differ extremely,
+# e.g. an SD of 61 with seed 459, because the optimizer then stops at different values.
 
 library(colleyRstats)
 arguments <- commandArgs(TRUE)
@@ -55,6 +56,10 @@ random_design <- function(type) {
   }
   if (chance(0.3)) d$y[sample(rows, 3)] <- NA
   if (chance(0.2)) d$x[sample(rows, 2)] <- NA
+  if (chance(0.3)) d$id <- factor(d$id)
+  if (chance(0.3)) d <- subset(d, as.integer(id) > 2)
+  if (type == "continuous" && chance(0.2)) d$y <- as.difftime(d$y, units = "mins")
+  if (chance(0.2)) d$x <- as.Date("2027-01-01") + round(d$x)
 
   names <- pick(
     c(y = "y", a = "a", b = "b", x = "x", id = "id"),
@@ -94,9 +99,9 @@ for (seed in seeds) {
     interaction = chance(0.8), random_slopes = if (chance(0.15)) character(0),
     selection = pick("prespecified", "prespecified", "pretest"),
     rm_method = pick("anova", "lmm"), art_error = pick("strata", "mixed")
-  ))), error = function(e) NULL)
-  if (is.null(fit)) {
-    results <- c(results, "no fit")
+  ))), error = function(e) paste("no fit:", conditionMessage(e)))
+  if (is.character(fit)) {
+    results <- c(results, fit)
     next
   }
   your_data <- design$data

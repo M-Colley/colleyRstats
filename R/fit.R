@@ -3060,7 +3060,7 @@ fit_recommended <- function(data, outcome, predictors = NULL, cluster = NULL,
   eq_bounds <- .check_equivalence_bounds(equivalence_bounds)
   .check_columns(data, c(outcome, predictors, cluster))
   if (identical(outcome_type, "auto") && .is_time(data[[outcome]])) outcome_type <- "continuous"
-  data <- .plain_numbers(as.data.frame(data), c(outcome, predictors), dates = TRUE, verbose = isTRUE(verbose))
+  data <- as.data.frame(data)
 
   map <- .safe_names(data, c(outcome, predictors, cluster))
   if (length(map) > 0L) {
@@ -3093,6 +3093,8 @@ fit_recommended <- function(data, outcome, predictors = NULL, cluster = NULL,
     )
   }
 
+  raw <- data
+  data <- .plain_numbers(raw, c(outcome, predictors), dates = TRUE, verbose = isTRUE(verbose))
   recommend <- function(type = outcome_type, slopes = random_slopes) {
     recommend_test(
       data,
@@ -3129,7 +3131,6 @@ fit_recommended <- function(data, outcome, predictors = NULL, cluster = NULL,
     )
   }
 
-  raw <- data
   # Every engine fits the complete cases that recommend_test() judged. ARTool and
   # nparLD refuse a missing value outright ("cannot be performed when fixed effects
   # have missing data"), and the others would each drop their own rows silently.

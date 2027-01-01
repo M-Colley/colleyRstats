@@ -610,6 +610,9 @@ test_that("a group in which all values are equal can be compared", {
   tmp <- 2 / 13 / 8
   expect_equal(f$anova$statistic, sum(w * m^2) / (2 * (1 + 2 * tmp)), tolerance = 1e-5)
   expect_equal(f$anova$df2, 1 / (3 * tmp), tolerance = 1e-5)
+  # The printed call changes the constant group in the same way.
+  again <- eval(str2lang(f$recommendation$fit_call), list(your_data = dplyr::group_by(d, g)))
+  expect_equal(again$p.value, f$anova$p)
   d$y[d$g == "voice"] <- 1
   expect_error(fit_recommended(d, "y", "g", verbose = FALSE), "several groups are constant with different values: `g` = gaze and `g` = voice", fixed = TRUE)
   expect_error(fit_recommended(d[1:29, ], "y", "g", verbose = FALSE), "There is only one observation with `g` = gaze.", fixed = TRUE)
@@ -625,6 +628,8 @@ test_that("a group in which all values are equal can be compared", {
   m <- tapply(d$y, cell, mean)
   by_hand <- vapply(list(c(-1, 1, -1, 1), c(-1, -1, 1, 1), c(1, -1, -1, 1)), function(l) sum(l * m)^2 / sum(l^2 * v), numeric(1))
   expect_equal(f$anova$statistic, by_hand, tolerance = 1e-5)
+  again <- eval(str2lang(f$recommendation$fit_call), list(your_data = d))
+  expect_equal(again[f$anova$term, "Pr(>F)"], f$anova$p)
   expect_error(fit_recommended(d[10:40, ], "y", c("a", "b"), verbose = FALSE), "only one observation with `a` = a1 and `b` = b1", fixed = TRUE)
 })
 
@@ -2291,6 +2296,7 @@ test_that("one value per participant and condition is compared when a model has 
   expect_equal(fit$contrasts, expected$contrasts)
   expect_identical(fit$recommendation$outcome_type, "continuous")
   expect_output(print(fit), "Outcome     : share of hit = yes [(]continuous[)].*  Warning     : A Generalized Linear Mixed Model")
+  expect_output(print(fit$recommendation), "Outcome        : share of hit = yes [(]continuous[)]")
   expect_identical(plot_fit(fit)$labels$y, "share of hit = yes")
   text <- "The analysis uses the share of `hit` = yes for each combination of `id` and `ui` instead."
   expect_match(fit$warnings, text, fixed = TRUE, all = FALSE)
@@ -2315,6 +2321,11 @@ test_that("one value per participant and condition is compared when a model has 
   raw <- rbind(raw, data.frame(`user id` = 1, ui = NA, hit = "unsure", check.names = FALSE))
   expect_message(fit <- suppressWarnings(fit_recommended(raw, "hit", "ui", "user id")), "summarise(hit = mean(hit == \"yes\")", fixed = TRUE)
   again <- suppressMessages(eval(str2lang(fit$recommendation$fit_call), list(your_data = raw)))
+  expect_equal(again$anova_table[["Pr(>F)"]], fit$anova$p)
+  # Codes with more than 15 digits
+  raw$hit <- ifelse(raw$hit == "yes", 2 / 3, 1 / 3)
+  fit <- suppressWarnings(fit_recommended(raw, "hit", "ui", "user id", outcome_type = "binary", verbose = FALSE))
+  again <- suppressMessages(eval(str2lang(fit$recommendation$fit_call), list(your_data = dplyr::group_by(raw, ui))))
   expect_equal(again$anova_table[["Pr(>F)"]], fit$anova$p)
   d$hit[5] <- NA
 

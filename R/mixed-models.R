@@ -411,7 +411,8 @@ classify_outcome <- function(y, ordinal_max_levels = 11L) {
   if (length(convert) > 0L) {
     steps <- c(steps, paste0("dplyr::mutate(", paste(columns, "=", sprintf(convert, columns), collapse = ", "), ")"))
   }
-  from <- if (any(grepl("^dplyr::", steps))) "dplyr::ungroup(your_data)" else "your_data"
+  by <- any(grepl("^dplyr::", steps)) || grepl("= your_data |> dplyr::", call, fixed = TRUE)
+  from <- if (by) "dplyr::ungroup(your_data)" else "your_data"
   paste0(
     gsub("your_data", paste(c(from, steps), collapse = " |> "), call, fixed = TRUE),
     if (labels) "  # outcome must be an ordered factor"
@@ -1924,7 +1925,7 @@ recommend_test <- function(data, outcome, predictors = NULL, cluster = NULL,
 #' @export
 print.colley_recommendation <- function(x, ...) {
   cat("<colleyRstats analysis recommendation>\n")
-  cat("  Outcome        : ", x$outcome, " (", x$outcome_type, ")\n", sep = "")
+  cat("  Outcome        : ", .outcome_label(x), " (", x$outcome_type, ")\n", sep = "")
   pred_txt <- if (is.null(x$predictors)) {
     "(none)"
   } else {
@@ -2073,6 +2074,8 @@ print.colley_recommendation <- function(x, ...) {
     "generalized linear mixed model"
   } else if (gaussian) {
     "linear model"
+  } else if (is.na(family_name)) {
+    paste("model of class", class(model)[[1]]) # for example nlme::lme()
   } else {
     "generalized linear model"
   }
@@ -2129,6 +2132,9 @@ print.colley_recommendation <- function(x, ...) {
 # `.stat_name`.
 .mixed_fixed_effects <- function(model, exponentiate = FALSE, conf_level = 0.95,
                                  include_intercept = FALSE, ci_method = NULL) {
+  ordinal <- inherits(model, c("clm", "clmm", "clm2", "clmm2"))
+  # 'insight' stops for this link. The table of the coefficients does not depend on it.
+  if (ordinal && identical(model$link, "loglog")) model$link <- "cloglog"
   args <- list(model, effects = "fixed", exponentiate = exponentiate, ci = conf_level)
   # For a Gamma model, parameters returns t-tests with the residual degrees of freedom.
   glmm <- inherits(model, "glmerMod")
@@ -2158,7 +2164,7 @@ print.colley_recommendation <- function(x, ...) {
   # This drops thresholds named "1|2", but also the "threshold.1" / "spacing"
   # parameters of equidistant or symmetric thresholds. A level such as "tap|swipe"
   # has the same sign, so the name alone does not identify a threshold.
-  if (inherits(model, c("clm", "clmm", "clm2", "clmm2"))) {
+  if (ordinal) {
     df <- df[gsub("`", "", df$Parameter) %in% gsub("`", "", names(model$beta)), , drop = FALSE]
   } else if (!inherits(model, c("lm", "merMod", "glmmTMB", "polr"))) {
     df <- df[!grepl("|", df$Parameter, fixed = TRUE), , drop = FALSE]
@@ -2597,11 +2603,17 @@ print.colley_recommendation <- function(x, ...) {
 }
 
 
+# Internal: the name of a family or link for LaTeX, such as "truncated_nbinom2" or "1/mu^2".
+.family_tex <- function(x) {
+  gsub("(1/)?mu\\\\textasciicircum\\{\\}(-?[0-9.]+)", "$\\1\\\\mu^{\\2}$", latex_escape(x))
+}
+
+
 # Internal: the opening sentence -- what was fitted and how it was tested.
 .report_intro <- function(info, dv_tex, omni, label, exponentiate, ci_method, labelled,
                           coefficients = TRUE) {
   s <- paste0(
-    "A ", info$kind, if (!is.null(info$family_desc)) paste0(" (", info$family_desc, ")") else "",
+    "A ", info$kind, if (!is.null(info$family_desc)) paste0(" (", .family_tex(info$family_desc), ")") else "",
     " was fitted for ", dv_tex, "."
   )
   df_txt <- if (!is.null(ci_method)) paste0(", using ", .df_method_label(ci_method)) else ""
@@ -2634,7 +2646,7 @@ print.colley_recommendation <- function(x, ...) {
   } else if (exponentiate) {
     " are reported exponentiated"
   } else if (!is.na(info$link) && !identical(info$link, "identity")) {
-    paste0(" are on the ", info$link, " scale")
+    paste0(" are on the ", .family_tex(info$link), " scale")
   } else {
     ""
   }
@@ -2735,11 +2747,7 @@ print.colley_recommendation <- function(x, ...) {
   separation <- .separation(model, info)
   r2 <- if (is.null(separation) || !is.null(attr(separation, "why"))) quiet(performance::r2_nakagawa(model))
   icc <- quiet(performance::icc(model))
-  # For other families and links, both depend on the unit of the outcome: 'insight' does not
-  # compute the residual variance on the scale of the linear predictor.
-  valid <- info$gaussian || info$link %in% c("logit", "probit", "cloglog", "sqrt") ||
-    (identical(info$link, "log") && !info$family %in% c("gaussian", "inverse.gaussian"))
-  if (!isTRUE(valid)) {
+  if (!.has_valid_r2(model, info)) {
     if (!is.null(r2) || !is.null(icc)) {
       message("R squared and the ICC are not reported: 'insight' has no valid residual variance for this model (", info$family_desc, ").")
     }
@@ -2776,6 +2784,25 @@ print.colley_recommendation <- function(x, ...) {
     out <- c(out, paste0("The random effects had ", paste(one, collapse = "; "), "."))
   }
   out
+}
+
+
+# Internal: are the R squared and the ICC of 'insight' valid for a mixed model? Both need the
+# residual variance on the scale of the linear predictor. That of 'insight' 1.8.0 was compared
+# with the variance of simulated values for the families of 'glmmTMB'. It was within 5% for
+# the families and links below. It was wrong, and could depend on the unit of the outcome, for
+# nbinom1, nbinom12, truncated_genpois, ordbeta and t, for a negative binomial model with a
+# square-root link, and for an identity or inverse link of other families. 'insight' also
+# ignores a formula for the dispersion.
+.has_valid_r2 <- function(model, info) {
+  if (inherits(model, "glmmTMB") && length(glmmTMB::fixef(model)$disp) > 1L) return(FALSE)
+  if (isTRUE(info$gaussian)) return(TRUE)
+  if (info$link %in% c("logit", "probit", "cloglog")) return(!identical(info$family, "ordbeta"))
+  families <- switch(as.character(info$link),
+    log = "^(poisson|negative binomial( .NB2.)?|genpois|compois|truncated_(poisson|nbinom[12])|Gamma|lognormal|tweedie)$",
+    sqrt = "^(poisson|genpois|compois)$"
+  )
+  !is.null(families) && grepl(families, info$family)
 }
 
 
@@ -2947,21 +2974,37 @@ print.colley_recommendation <- function(x, ...) {
 #' the Wald tests of a model without quadrature are not valid, because participants differ
 #' too much.
 #'
+#' \strong{Numeric predictors.} Standardize them with \code{scale()} before you fit a
+#' generalized mixed model. \code{glmer()}, \code{glmmTMB()} and \code{ordinal::clmm()} have
+#' numerical errors when a predictor has very large values, very small values, or a mean far
+#' from zero. Examples are times in milliseconds and a year. In 600 simulated data sets without
+#' an effect (20 participants, the years 2016 to 2025), 74% of the Wald tests of \code{year} in
+#' a logistic \code{glmer()} were significant, and 3% of those of \code{scale(year)}. The
+#' reports check such models with a second fit. They stop when estimates or standard errors are
+#' more than 25% off, and say by how much. They also stop for models with
+#' \code{autoscale = TRUE}, because \pkg{lme4} 2.1-0 does not convert all results into the
+#' units of the data.
+#'
 #' \strong{Response times.} For a \code{glmer()} with an estimated dispersion, such as a
-#' Gamma model of response times, \pkg{lme4} 2.1-0 returns standard errors that are far too
-#' small in three cases: an identity link and times in milliseconds, a random effect
-#' without variance, and 10,000 or more observations. In simulated times in milliseconds
-#' without an effect and with an identity link, 24% of the Wald tests of Gamma models and 37%
-#' of those of inverse Gaussian models were significant. \code{reportGLMM()} uses the standard
-#' errors for known variances of the random effects in these cases (4% and 8%), and a warning
-#' and the text say so. R squared and the ICC are not reported for an identity link or the
-#' inverse Gaussian family, because they would depend on the unit of the outcome.
+#' Gamma model of response times, \pkg{lme4} 2.1-0 can return standard errors that are far too
+#' small. The reasons are an identity link and times in milliseconds, a numeric predictor as
+#' described above, a random effect without variance, 10,000 or more observations, and the
+#' settings \code{nAGQ = 0} and \code{calc.derivs = FALSE}. In simulated times in
+#' milliseconds without an effect and with an identity link, 24% of the Wald tests of Gamma
+#' models and 37% of those of inverse Gaussian models were significant. \code{reportGLMM()}
+#' uses the standard errors for known variances of the random effects then (4% and 8%), and a
+#' warning and the text say so.
+#'
+#' \strong{R squared and ICC.} They are left out with a message when \pkg{insight} 1.8.0 has no
+#' valid residual variance for the family and link of the model. Examples are an identity or
+#' inverse link of a Gamma model, the inverse Gaussian family, \code{nbinom1()} and a formula
+#' for the dispersion. They would depend on the unit of the outcome or differ much from the
+#' variance of simulated values.
 #'
 #' \strong{Settings of \code{glmer()}.} With the defaults of \pkg{lme4}, the fit can stop
 #' below the maximum of the likelihood, and the standard errors can be far too small, both
-#' without a message. \code{reportGLMM()} stops when the standard errors are more than 20%
-#' too small. Standardize numeric predictors with \code{scale()}, and use
-#' \code{control = glmerControl(optimizer = "bobyqa", tolPwrss = 1e-10)}.
+#' without a message. \code{reportGLMM()} stops when such standard errors are more than 25%
+#' off. Use \code{control = glmerControl(optimizer = "bobyqa", tolPwrss = 1e-10)}.
 #'
 #' \strong{Degrees of freedom.} Coefficient \eqn{t}-tests of linear mixed
 #' models use Satterthwaite's degrees of freedom (\pkg{lmerTest}; the
@@ -2981,7 +3024,7 @@ print.colley_recommendation <- function(x, ...) {
 #' [latex_preamble()].
 #'
 #' @param model A fitted model (\code{lmer}, \code{glmer}, \code{glmmTMB},
-#'   \code{lm}, \code{glm}, or \code{glm.nb}).
+#'   \code{lm}, \code{aov}, \code{glm}, or \code{glm.nb}). Other classes give a warning.
 #' @param dv Name of the dependent variable, used in the sentence text.
 #' @param exponentiate \code{"auto"} (default; exponentiate for logit-link
 #'   binomial and log-link count families), or \code{TRUE}/\code{FALSE} to
@@ -3024,9 +3067,16 @@ reportGLMM <- function(model, dv = "Testdependentvariable", exponentiate = "auto
   not_empty(dv)
   .check_alpha(alpha)
 
+  if (inherits(model, "aov")) class(model) <- "lm" # the same model
+  known <- c("lm", "glm", "negbin", "lmerMod", "lmerModLmerTest", "glmerMod", "glmmTMB", "clm", "clmm", "clmm2")
+  if (!class(model)[[1]] %in% known) {
+    warning("`reportGLMM()` does not know the class \"", class(model)[[1]], "\". Check the description of the model and all tests.", call. = FALSE)
+  }
+
   info <- .mixed_model_info(model)
   exp <- if (identical(exponentiate, "auto")) info$exponentiate else isTRUE(exponentiate)
-  .check_glmer(model)
+  .check_autoscale(model)
+  .check_estimates(model, info)
   corrected <- .corrected_glmer(model)
   if (!is.null(corrected)) {
     model <- corrected
@@ -3089,6 +3139,9 @@ reportGLMM <- function(model, dv = "Testdependentvariable", exponentiate = "auto
 #'   by more than 25%. When the SD of the random intercepts is above 5, these standard
 #'   errors are not reliable either, and all tests are likelihood-ratio tests.
 #'
+#'   Standardize numeric predictors with \code{scale()}, see "Numeric predictors" in
+#'   [reportGLMM()].
+#'
 #' @return Invisibly returns the reported sentence(s) as a character vector; the
 #'   text is also emitted via \code{message()}.
 #' @export
@@ -3121,7 +3174,7 @@ reportCLMM <- function(model, dv = "Testdependentvariable", exponentiate = "auto
   exp <- if (identical(exponentiate, "auto")) info$exponentiate else isTRUE(exponentiate)
   if (inherits(model, "clmm")) {
     model <- .without_flat_directions(model)
-    if (is.null(.separation(model, info))) .check_clmm(model)
+    .check_estimates(model, info)
     .warn_extreme_sd(model)
   }
 

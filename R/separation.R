@@ -425,62 +425,149 @@
 }
 
 
-# Internal: stop when the standard errors of a glmer() are wrong. lme4 gets them from finite
-# differences between the likelihood at the end of the optimization and new values next to
-# it. Both have small numerical errors, and these can dominate the differences. The standard
-# errors are then far too small, often without a message. In lme4 2.1-0, this happened in 2
-# of 1460 simulated binary models with the default tolerance, and in none with that of
-# .glmer_control.
-#
-# The standard errors for known variances of the random effects need no finite differences,
-# and they are usually smaller. If they are larger, a second Hessian decides. It has larger
-# steps and a smaller tolerance.
-.check_glmer <- function(model) {
-  if (!inherits(model, "glmerMod") || model@devcomp$dims[["useSc"]] == 1L || isTRUE(model@devcomp$cmp[["tolPwrss"]] <= 1e-10)) {
-    return(invisible()) # see .corrected_glmer() for a model with an estimated dispersion
-  }
-  se <- function(...) sqrt(diag(as.matrix(suppressWarnings(stats::vcov(model, ...)))))
-  wrong <- se()
-  known <- se(use.hessian = FALSE)
-  if (!any(wrong < 0.9 * known) || !is.null(.extreme_sd(model))) {
+# Internal: the standard errors of a glmer().
+.glmer_se <- function(model, ...) sqrt(diag(as.matrix(suppressWarnings(stats::vcov(model, ...)))))
+
+
+# Internal: stop for a model with `autoscale = TRUE`. lme4 2.1-0 standardizes the predictors
+# for the fit then, and it does not convert all results into the units of the data. The
+# estimate of an only predictor is wrong (issue 1077 of 'lme4'), all estimates when lme4
+# drops a column of the model matrix, a model without an intercept, the degrees of freedom of
+# lmerTest 3.2-1 (issue 65 of 'lmerTest'), and the R squared of insight 1.8.0.
+.check_autoscale <- function(model) {
+  if (!inherits(model, "merMod")) {
     return(invisible())
   }
-  model@devcomp$cmp[["tolPwrss"]] <- 1e-10
-  model@pp <- model@pp$copy() # otherwise, the deviance function changes the model of the user
-  theta <- lme4::getME(model, "theta")
-  right <- tryCatch(
-    {
-      H <- stats::optimHess(
-        c(theta, lme4::fixef(model)), lme4::getME(model, "devfun"),
-        control = list(ndeps = c(rep(1e-3, length(theta)), known / 100))
-      )
-      suppressWarnings(sqrt(diag(2 * solve(H)))[-seq_along(theta)])
-    },
-    error = function(e) NA
-  )
-  i <- which.min(wrong / right)
-  if (length(i) == 1L && wrong[[i]] < 0.8 * right[[i]]) {
+  X <- model@pp$X
+  data <- stats::model.matrix(stats::terms(model), model@frame, contrasts.arg = attr(X, "contrasts"))
+  if (!isTRUE(all.equal(as.matrix(X), data[, colnames(X), drop = FALSE], check.attributes = FALSE))) {
     stop(
-      "The standard errors of this `glmer()` model are wrong, for example ", signif(wrong[[i]], 2), " instead of ",
-      signif(right[[i]], 2), " for `", names(wrong)[[i]], "`, so its tests are not valid. This numerical error of 'lme4' ",
-      "can occur with the default tolerance. Standardize numeric predictors with `scale()`, and fit the model with ",
-      "`control = lme4::glmerControl(optimizer = \"bobyqa\", tolPwrss = 1e-10)`.",
+      "This model was fitted with `autoscale = TRUE`. 'lme4' and other packages do not convert all of its results into the ",
+      "units of the data. Standardize numeric predictors with `scale()` instead, and fit the model without `autoscale`.",
       call. = FALSE
     )
   }
 }
 
 
+# Internal: `model` with other second derivatives `H` of the deviance. vcov() inverts them.
+.with_hessian <- function(model, H) {
+  model@optinfo$derivs$Hessian <- H
+  model
+}
+
+
+# Internal: can the values of a predictor lead to numerical errors? `X` is a .design(). lme4
+# and clmm() compute second derivatives with steps of 1e-4 for all coefficients, and glmmTMB
+# with steps of 1e-3. For a predictor x, the relative error of a step h grows with
+# h * mean(x^2) / sd(x), so with large values and with a mean far from zero. Examples are
+# times in milliseconds and a year. In 600 simulated data sets without an effect (20
+# participants, the years 2016 to 2025), 74% of the Wald tests of the year in a logistic
+# glmer() were significant, 58% in a Poisson model, and 3% and 5% after scale(). Rounding
+# errors dominate for very small values, when the standard error is above about 10. lm(),
+# glm(), clm() and lmer() have no such errors, and linear models of glmmTMB only for an SD of
+# 1e-6.
+#
+# With these limits, .check_estimates() found 99% of 1409 wrong fits in simulated data (17
+# types of models, 25 combinations of mean and SD). It stopped none of 3227 right ones.
+.extreme_units <- function(X) {
+  norm <- attr(X, "norm")
+  centered <- norm * sqrt(colSums(scale(X, scale = FALSE)^2))
+  any(centered > 0 & (centered < 0.15 | norm^2 / sqrt(nrow(X)) > 500 * centered))
+}
+
+
+# Internal: stop when the results of a generalized mixed model are wrong. The right ones come
+# from a second fit, whose predictors are uncorrelated and have the same size. It is
+# necessary in three cases:
+# (1) The units of the predictors lead to numerical errors, see .extreme_units().
+# (2) The standard errors of a glmer() are smaller than those for known variances of the
+#     random effects. lme4 gets them from finite differences between the likelihood at the
+#     end of the optimization and new values next to it. Both have small numerical errors,
+#     and these can dominate the differences. In lme4 2.1-0, this happened in 2 of 1460
+#     simulated binary models with the default tolerance, and in none with that of
+#     .glmer_control.
+# (3) A clmm() has one random intercept and too few quadrature points, see .is_coarse().
+.check_estimates <- function(model, info) {
+  if (!inherits(model, c("glmerMod", "glmmTMB", "clmm")) || isTRUE(info$gaussian)) {
+    return(invisible())
+  }
+  glmer <- inherits(model, "glmerMod")
+  if (glmer && model@devcomp$dims[["useSc"]] == 1L) {
+    return(invisible()) # see .corrected_glmer()
+  }
+  X <- .design(model)
+  units <- .extreme_units(X)
+  coarse <- inherits(model, "clmm") && .is_coarse(model)
+  noise <- glmer && !isTRUE(model@devcomp$cmp[["tolPwrss"]] <= 1e-10) && is.null(.extreme_sd(model)) &&
+    any(.glmer_se(model) < 0.9 * .glmer_se(model, use.hessian = FALSE))
+  if (!units && (!(coarse || noise) || !is.null(.separation(model, info)))) {
+    return(invisible())
+  }
+
+  names <- intersect(colnames(X), names(.fixed_coef(model)))
+  right <- if (length(names) > 0L && !is.null(.ml_function(model))) {
+    tryCatch({
+      fit <- .refit(model, X, seq_len(nrow(X)), same = !coarse)
+      if (coarse) fit$model <- .without_flat_directions(fit$model)
+      if (!.has_standard_errors(fit$model)) stop("no standard errors")
+      G <- qr.solve(X, fit$B)
+      est <- .fixed_estimates(fit$model, colnames(G))
+      cbind(b = drop(G %*% est$b), se = sqrt(rowSums((G %*% est$V) * G)))[names, , drop = FALSE] / attr(X, "norm")[names]
+    }, error = function(e) NULL)
+  }
+  package <- if (glmer) "lme4" else if (inherits(model, "glmmTMB")) "glmmTMB" else "ordinal"
+  if (is.null(right) || anyNA(right)) {
+    if (units && length(names) > 0L) {
+      warning(
+        "The results of this model can be wrong. '", package, "' has numerical errors when a predictor has very large or very ",
+        "small values. Standardize numeric predictors with `scale()`, and fit the model again.",
+        call. = FALSE
+      )
+    }
+    return(invisible())
+  }
+
+  found <- cbind(b = .fixed_coef(model)[names], se = sqrt(diag(.fixed_vcov(model)))[names])
+  off <- cbind(b = abs(found[, "b"] - right[, "b"]) / right[, "se"], se = abs(log(found[, "se"] / right[, "se"])))
+  if (!units && coarse) off[, "b"] <- 0 # Quadrature changes the estimates, too.
+  off[is.na(off)] <- Inf
+  wrong <- rowSums(off > log(1.25)) > 0
+  if (!any(wrong)) {
+    return(invisible())
+  }
+  # An example, if possible of a predictor
+  predictors <- names != "(Intercept)"
+  if (any(wrong[predictors])) off[!predictors, ] <- 0
+  i <- arrayInd(which.max(off), dim(off))
+  settings <- c(
+    if (units || noise) "Standardize numeric predictors with `scale()`, and fit the model ",
+    if (!units && !noise) "Fit the model ",
+    if (noise) "with `control = lme4::glmerControl(optimizer = \"bobyqa\", tolPwrss = 1e-10)`." else
+      if (coarse) paste0("with `nAGQ = ", .points(model), "`.") else "again."
+  )
+  stop(
+    "The ", if (i[[2L]] == 1L) "estimates" else "standard errors", " of this `", c(lme4 = "glmer", glmmTMB = "glmmTMB", ordinal = "clmm")[[package]],
+    "()` model are wrong, for example ", signif(found[i], 2), " instead of ", signif(right[i], 2), " for `", names[[i[[1L]]]],
+    "`, so its tests are not valid. This numerical error of '", package, "' can occur with ",
+    if (units) "very large or very small values of a predictor" else if (noise) "the default tolerance" else "one random intercept",
+    ". ", settings,
+    call. = FALSE
+  )
+}
+
+
 # Internal: a glmer() with an estimated dispersion (Gamma, inverse Gaussian) and the standard
 # errors for known variances of the random effects, when those of lme4 are wrong; otherwise
 # NULL. lme4 2.1-0 returns wrong ones in two cases:
-# (1) Times in milliseconds with an identity link. lme4 computes the second derivatives of
-#     the likelihood with steps of 1e-4. Rounding errors dominate when a standard error is
-#     much larger than that. In simulated data, the errors were below 10% for standard errors
-#     up to 7, and up to 65% for standard errors from 14 to 23.
-# (2) A variance of zero, or at least 10,000 observations. lme4 does not compute these
-#     derivatives, and multiplies the covariance matrix by the dispersion, which the
-#     working weights contain already (issue 1071 of 'lme4').
+# (1) The standard error is far from the steps of 1e-4, with which lme4 computes the second
+#     derivatives of the likelihood. Rounding errors dominate for large ones, for example for
+#     times in milliseconds with an identity link. In simulated data, the errors were below
+#     10% for standard errors up to 7, and up to 65% for standard errors from 14 to 23. The
+#     steps are too long for a predictor with very large values, see .extreme_units().
+# (2) lme4 did not compute these derivatives: a variance of zero, at least 10,000
+#     observations, `nAGQ = 0` or `calc.derivs = FALSE`. It multiplies the covariance matrix
+#     by the dispersion, which the working weights contain already (issue 1071 of 'lme4').
 # Significant Wald tests in simulated times in milliseconds without an effect:
 #                                                     lme4   this function   glmmTMB
 #   Gamma, identity link (753 models)                  24%              4%        5%
@@ -490,52 +577,34 @@
   if (!inherits(model, "glmerMod") || model@devcomp$dims[["useSc"]] == 0L) {
     return(NULL)
   }
-  se <- function(...) sqrt(diag(as.matrix(suppressWarnings(stats::vcov(model, ...)))))
-  wrong <- se()
-  no_derivatives <- isTRUE(all.equal(wrong, se(use.hessian = FALSE)))
   phi <- tryCatch(model@resp$phi(), error = function(e) 1) # older versions have other weights
   known <- stats::sigma(model)^2 / phi * as.matrix(model@pp$unsc())
   right <- sqrt(diag(known))
-  off <- abs(log(wrong / right))
-  if (!(no_derivatives || max(right) > 10) || max(off) < log(1.1)) {
+  off <- abs(log(.glmer_se(model) / right))
+  no_derivatives <- isTRUE(all.equal(.glmer_se(model), .glmer_se(model, use.hessian = FALSE)))
+  if (anyNA(off) || !(no_derivatives || max(right) > 10 || .extreme_units(.design(model))) || max(off) < log(1.1)) {
     return(NULL)
   }
-  i <- which.max(off)
-  warning(
-    "'lme4' returns wrong standard errors for this `glmer()` model, for example ", signif(wrong[[i]], 2), " instead of ",
-    signif(right[[i]], 2), " for `", names(wrong)[[i]], "`. The report uses the right ones, but `summary()` and 'emmeans' do not.",
-    call. = FALSE
-  )
-  # vcov() inverts the second derivatives of the deviance.
-  model@optinfo$derivs$Hessian <- as.matrix(Matrix::bdiag(diag(length(model@theta)), 2 * solve(known)))
-  model
-}
-
-
-# Internal: stop when the standard errors of a clmm() are wrong.
-.check_clmm <- function(model) {
-  if (!inherits(model, "clmm") || !.is_coarse(model) || length(model$beta) == 0L) {
-    return(invisible())
-  }
-  X <- scale(.fixed_matrix(model), scale = FALSE)
-  fit <- tryCatch(.refit(model, X, seq_len(nrow(X))), error = function(e) NULL)
-  if (is.null(fit) || !.has_standard_errors(.without_flat_directions(fit$model))) {
-    return(invisible())
-  }
-  G <- qr.solve(X, fit$B[, -1L, drop = FALSE])
-  V <- .fixed_vcov(fit$model)[colnames(G), colnames(G), drop = FALSE]
-  right <- sqrt(rowSums((G %*% V) * G))
-  se <- sqrt(diag(.fixed_vcov(model)))[colnames(X)]
-  off <- abs(log(se / right))
-  if (!isTRUE(max(off) < log(1.25))) {
-    i <- which.max(replace(off, is.na(off), Inf))
+  new <- .with_hessian(model, tryCatch(
+    as.matrix(Matrix::bdiag(diag(length(model@theta)), 2 * solve(known))),
+    error = function(e) NULL
+  ))
+  # The inversion can fail when the units of the predictors differ very much.
+  if (!isTRUE(max(abs(.glmer_se(new) / right - 1)) < 0.01)) {
     stop(
-      "The standard errors of this `clmm()` model are wrong, for example ", signif(se[[i]], 2), " instead of ",
-      signif(right[[i]], 2), " for `", colnames(X)[[i]], "`, so its tests are not valid. This numerical error of ",
-      "'ordinal' can occur with one random intercept. Fit the model with `nAGQ = ", .points(model), "`.",
+      "'lme4' returns wrong standard errors for this `glmer()` model, and the report cannot correct them, because the units ",
+      "of the predictors differ too much. Standardize numeric predictors with `scale()`, and fit the model again.",
       call. = FALSE
     )
   }
+  i <- which.max(off)
+  warning(
+    "'lme4' returns wrong standard errors for this `glmer()` model, for example ", signif(.glmer_se(model)[[i]], 2), " instead of ",
+    signif(right[[i]], 2), " for `", names(lme4::fixef(model))[[i]], "`. The report uses the right ones, but `summary()` and ",
+    "'emmeans' do not.",
+    call. = FALSE
+  )
+  new
 }
 
 
@@ -609,9 +678,10 @@
 # Internal: a model with another design matrix `W` for its fixed effects, fitted to the rows
 # `keep` of its model frame. The other parts of the model stay the same. All variables come
 # from the model frame, because the data can have changed since the fit, and a function that
-# fitted the model has taken its data with it. Returns the `model`, its `loglik` and its
-# design matrix `B` with the intercept.
-.refit <- function(model, W, keep) {
+# fitted the model has taken its data with it. The likelihood is computed with quadrature if
+# the model needs it, or in the `same` way. Returns the `model`, its `loglik` and its design
+# matrix `B` with the intercept.
+.refit <- function(model, W, keep, same = FALSE) {
   fun <- if (.is_glmer_model(model)) quote(lme4::glmer) else .ml_function(model)
   by_lme4 <- identical(fun[[2L]], quote(lme4))
   ordinal <- inherits(model, c("clm", "clmm"))
@@ -662,8 +732,8 @@
   original <- stats::getCall(model)
   value <- function(a) tryCatch(eval(original[[a]], outside), error = function(e) NULL)
   cl <- list(control = if (!by_lme4 || isS4(model)) value("control"))
-  if (by_lme4 && is.null(cl$control)) cl$control <- eval(.glmer_control)
-  if (by_lme4 || inherits(model, "clmm")) cl$nAGQ <- if (.is_coarse(model)) .points(model) else .n_points(model)
+  if (by_lme4 && (same || is.null(cl$control))) cl$control <- eval(.glmer_control)
+  if (by_lme4 || inherits(model, "clmm")) cl$nAGQ <- if (.is_coarse(model) && !same) .points(model) else .n_points(model)
   if (ordinal) {
     cl <- c(cl, model[c("link", "threshold")], model$formulas[c("nominal", "scale")])
   } else if (identical(fun, quote(glmmTMB::glmmTMB))) {
@@ -700,7 +770,7 @@
   }
   best <- fit()
   # The random intercepts can differ more under the null hypothesis.
-  if (.is_coarse(best)) {
+  if (.is_coarse(best) && !same) {
     cl$nAGQ <- .points(best)
     best <- fit()
   }

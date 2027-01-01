@@ -243,7 +243,7 @@ reportNPAV <- function(model, dv = "Testdependentvariable", write_to_clipboard =
 #'     tlx_mental = stats::rnorm(80),
 #'     Video      = factor(rep(c("A", "B"), each = 40)),
 #'     gesture    = factor(rep(c("G1", "G2"), times = 40)),
-#'     eHMI       = factor(rep(c("On", "Off"), times = 40)),
+#'     eHMI       = factor(rep(c("On", "Off"), each = 2, times = 20)),
 #'     UserID     = factor(rep(1:20, each = 4))
 #'   )
 #'

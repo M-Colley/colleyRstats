@@ -208,7 +208,7 @@
 # to .065 from those at the maximum, and by more than .02 in 5% of the data sets. bobyqa
 # reached the highest likelihood there and in 87 data sets with one random intercept, in
 # less than half the time. The tolerance is smaller than the default because of the standard
-# errors, see .check_glmer().
+# errors, see .check_estimates().
 #
 # bobyqa stops after 10,000 evaluations. When participants differ extremely, the likelihood of
 # correlated slopes can increase with every step. Without this limit, one fit took 142 s
@@ -664,6 +664,7 @@
 .instead <- function(out, why, values, sink_to, verbose) {
   rec <- out$recommendation
   notes <- substring(out$methods, nchar(rec$methods_text) + 1L)
+  rec$fit_call <- gsub("dplyr::ungroup(your_data)", "your_data", rec$fit_call, fixed = TRUE)
   rec$fit_call <- gsub("your_data", values$call, rec$fit_call, fixed = TRUE)
   rec$outcome_label <- values$label
   rec$methods_text <- paste(why, .recommendation_methods_text(rec))
@@ -692,7 +693,10 @@
     values <- levels(factor(x))
     two <- length(values) == 2L
     event <- values[[if (two) 2L else 1L]]
-    value <- paste(y, if (two) "==" else "!=", if (is.numeric(x) || is.logical(x)) event else deparse(event))
+    code <- sort(unique(x))[[if (two) 2L else 1L]]
+    # Codes such as 2/3 need more than 15 digits.
+    exact <- if (is.numeric(x) && as.numeric(event) != code) deparse(as.numeric(code), control = "digits17") else event
+    value <- paste(y, if (two) "==" else "!=", if (is.numeric(x) || is.logical(x)) exact else deparse(event))
     what <- paste0("share of `", rec$outcome, "` ", if (two) "= " else "other than ", event)
   } else {
     value <- if (is.numeric(x)) y else paste0("as.integer(", if (is.factor(x)) y else paste0("factor(", y, ")"), ")")
@@ -1352,8 +1356,8 @@
 # values of the outcome are equal, e.g. because nobody made an error there. Tests for
 # unequal variances have a limit when the variance of a cell goes to zero. For two
 # groups it is the result of stats::t.test(). But stats::oneway.test() returns NaN and
-# car::hccm() stops when it is zero. $cells has the names of the changed cells and $rows
-# their rows.
+# car::hccm() stops when it is zero. $cells has the names of the changed cells, $rows
+# their rows, and $call the code for the data.
 .vary_constant_cells <- function(data, outcome, factors) {
   y <- data[[outcome]]
   cell <- interaction(lapply(data[factors], as.character), drop = TRUE, sep = "\r")
@@ -1375,13 +1379,19 @@
   constant <- tapply(y, cell, function(v) min(v) == max(v))
   cells <- names(constant)[constant]
   i <- cell %in% cells
+  call <- "your_data"
   if (length(cells) > 0L) {
-    sds <- tapply(y, cell, stats::sd)
+    sd <- signif(min(tapply(y, cell, stats::sd)[!constant]) / 1000, 3)
     pattern <- stats::ave(seq_along(y), cell, FUN = function(i) as.vector(scale(seq_along(i) %% 2)))
     data[[outcome]] <- as.numeric(y)
-    data[[outcome]][i] <- y[i] + min(sds[!constant]) / 1000 * pattern[i]
+    data[[outcome]][i] <- y[i] + sd * pattern[i]
+    v <- .bt(outcome)
+    call <- paste0(
+      "your_data |> dplyr::mutate(", v, " = ", v, " + if (dplyr::n_distinct(", v, ") == 1) ", deparse(sd),
+      " * c(scale(dplyr::row_number() %% 2)) else 0, .by = c(", paste(.bt(factors), collapse = ", "), "))"
+    )
   }
-  list(data = data, cells = unname(label(cells)), rows = i, values = length(unique(y[i])))
+  list(data = data, cells = unname(label(cells)), rows = i, values = length(unique(y[i])), call = call)
 }
 
 
@@ -1966,7 +1976,7 @@
       .fit_need("car", "a heteroscedasticity-robust (HC3) factorial ANOVA")
       ctr <- stats::setNames(rep(list("contr.sum"), length(cat_preds)), cat_preds)
       # Without interactions, the residuals of a constant cell vary.
-      full <- if (interaction) .vary_constant_cells(data, outcome, cat_preds) else list(data = data)
+      full <- if (interaction) .vary_constant_cells(data, outcome, cat_preds) else list(data = data, call = "your_data")
       r <- .fit_eval(quote(stats::lm), no_re, full$data, contrasts = ctr)
       if (any(full$rows)) {
         X <- stats::model.matrix(r$model)
@@ -1988,11 +1998,11 @@
       tab <- suppressMessages(car::Anova(r$model, type = 3, white.adjust = "hc3"))
       out <- result(
         r$model, "lm_hc3", NA_character_, "car::Anova",
-        paste0(
+        sub("your_data", full$call, fixed = TRUE, paste0(
           "car::Anova(", .call_string("stats::lm", no_re, paste0(
             "contrasts = list(", paste0(.bt(cat_preds), " = \"contr.sum\"", collapse = ", "), ")"
           )), ", type = 3, white.adjust = \"hc3\")"
-        ),
+        )),
         report_object = tab, anova = .tag_method(.anova_rows(tab), "HC3"),
         warnings = r$warnings, messages = r$messages, notes = constant_note(full$cells)
       )
@@ -2008,11 +2018,13 @@
           call. = FALSE
         )
       }
-      classical(
+      out <- classical(
         stats::oneway.test(one_way, data = groups$data, var.equal = FALSE),
         "stats::oneway.test", "var.equal = FALSE",
         notes = constant_note(groups$cells)
       )
+      out$call_str <- sub("your_data", groups$call, out$call_str, fixed = TRUE)
+      out
     },
     "stats::kruskal.test" = classical(
       stats::kruskal.test(one_way, data = data), "stats::kruskal.test"

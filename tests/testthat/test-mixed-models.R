@@ -782,6 +782,7 @@ test_that("a warning says when the outcome hardly varies within participants", {
 })
 
 test_that("a mixed model of response times has right standard errors", {
+  skip_on_cran() # slow
   skip_if_not_installed("lme4")
   skip_if_not_installed("glmmTMB")
   set.seed(1)
@@ -813,10 +814,99 @@ test_that("a mixed model of response times has right standard errors", {
   expect_match(text[[1]], "The standard errors are those for known variances of the random effects.", fixed = TRUE)
   # 'insight' returns a conditional R squared of 1 for times in milliseconds.
   expect_no_match(text, "R^2", fixed = TRUE)
+  # The steps for the second derivatives are too long for minutes in milliseconds.
+  d$order <- rep(sample(6), each = 2)
+  d$ms <- 60000 * d$order
+  m <- fit(id_time ~ ms + (1 | id), d, stats::Gamma("log"))
+  m@optinfo$derivs$Hessian <- 4 * m@optinfo$derivs$Hessian
+  reference <- suppressMessages(reportGLMM(fit(id_time ~ order + (1 | id), d, stats::Gamma("log")), "time"))
+  expect_warning(text <- suppressMessages(reportGLMM(m, "time")), "'lme4' returns wrong standard errors", fixed = TRUE)
+  chisq <- function(text) as.numeric(sub(".*chi\\^2\\(1\\) = ([0-9.]+)[$].*", "\\1", text[[2]]))
+  expect_equal(chisq(text), chisq(reference), tolerance = 0.15)
+  # The correction is not possible when the units of the predictors differ very much.
+  d$start <- 1e9 * d$trial
+  m <- fit(time ~ ui + start + (1 | id), d, stats::Gamma("identity"))
+  m@optinfo$derivs$Hessian <- NULL
+  expect_error(reportGLMM(m, "time"), "Standardize numeric predictors with `scale()`", fixed = TRUE)
 
   # A Gaussian family with a log link is no linear mixed model.
   m <- fit(time ~ ui + (1 | id), d, stats::gaussian("log"))
   expect_match(suppressMessages(reportGLMM(m, "time"))[[1]], "A generalized linear mixed model (gaussian family, log link) was", fixed = TRUE)
+})
+
+test_that("wrong results because of the values of a predictor are found", {
+  skip_on_cran() # slow
+  skip_if_not_installed("lme4")
+  skip_if_not_installed("glmmTMB")
+  set.seed(1)
+  d <- expand.grid(trial = 1:10, id = factor(1:20))
+  d$x <- as.numeric(scale(d$trial - stats::runif(200)))
+  eta <- stats::rnorm(20)[d$id] + 0.3 * d$x
+  d$hit <- stats::rbinom(200, 1, stats::plogis(eta))
+  d$year <- 2020 + 3 * d$x
+  d$ms <- 1e5 * d$x
+  d$income <- 5000 + 2000 * d$x
+  glmer <- function(f) suppressWarnings(lme4::glmer(f, d, stats::binomial(), control = lme4::glmerControl(optimizer = "bobyqa", tolPwrss = 1e-10)))
+  tmb <- function(f, ...) suppressWarnings(glmmTMB::glmmTMB(f, d, family = stats::binomial(), ...))
+  report <- function(m) suppressMessages(reportGLMM(m, "success"))
+  z <- function(text) sub(".*([$]z = [^$]+[$]).*", "\\1", grep("The slope of", text, value = TRUE))
+
+  expect_error(report(glmer(hit ~ year + (1 | id))), "standard errors of this `glmer[(][)]` model are wrong, for example 0[.]0\\d+ instead of 0[.]0\\d+ for `year`")
+  expect_error(report(tmb(hit ~ ms + (1 | id))), "standard errors of this `glmmTMB[(][)]` model are wrong, .* for `ms`.* Standardize numeric predictors with `scale[(][)]`, and fit the model again[.]$")
+  # No comparison is possible with a penalized likelihood.
+  prior <- data.frame(prior = "normal(0, 3)", class = "fixef")
+  expect_warning(report(tmb(hit ~ ms + (1 | id), priors = prior)), "The results of this model can be wrong. 'glmmTMB' has numerical errors", fixed = TRUE)
+  # These results are right.
+  right <- z(report(glmer(hit ~ x + (1 | id))))
+  expect_match(right, "^[$]z = -?[0-9.]+[$]$")
+  expect_no_warning(text <- report(glmer(hit ~ income + (1 | id))))
+  expect_identical(z(text), right)
+  expect_identical(z(report(glmer(hit ~ scale(year) + (1 | id)))), right)
+
+  skip_if_not_installed("ordinal")
+  d$rating <- cut(eta + stats::rlogis(200), c(-Inf, -1, 0, 1, Inf), ordered_result = TRUE)
+  m <- suppressWarnings(ordinal::clmm(rating ~ year + (1 | id), data = d, nAGQ = 20))
+  expect_error(suppressMessages(reportCLMM(m, "rating")), "of this `clmm[(][)]` model are wrong, .* for `year`.* Standardize numeric predictors")
+})
+
+test_that("a model with `autoscale = TRUE` is refused", {
+  # lme4 2.1-0 returns an estimate for standardized days, but its standard error for days.
+  skip_if_not_installed("lme4", "2.0.0")
+  for (f in c(Reaction ~ Days + (1 | Subject), Reaction ~ Days + I(Days^2) + (1 | Subject), Reaction ~ 0 + Days + (1 | Subject))) {
+    m <- lme4::lmer(f, lme4::sleepstudy, control = lme4::lmerControl(autoscale = TRUE))
+    expect_error(reportGLMM(m, "time"), "fitted with `autoscale = TRUE`", fixed = TRUE)
+  }
+  m <- lme4::lmer(Reaction ~ scale(Days) + (1 | Subject), lme4::sleepstudy, control = lme4::lmerControl(autoscale = TRUE))
+  expect_match(suppressMessages(reportGLMM(m, "time")), "based on 180 observations", fixed = TRUE, all = FALSE)
+})
+
+test_that("the R squared and the ICC are left out without a valid residual variance", {
+  skip_on_cran() # slow
+  skip_if_not_installed("glmmTMB")
+  set.seed(1)
+  d <- expand.grid(trial = 1:6, ui = c("a", "b"), id = factor(1:30))
+  d$n <- stats::rnbinom(360, mu = exp(1 + 0.5 * stats::rnorm(30)[d$id]), size = 3)
+  has_r2 <- function(family, ...) {
+    m <- suppressWarnings(glmmTMB::glmmTMB(n ~ ui + (1 | id), d, family = family, ...))
+    text <- suppressWarnings(suppressMessages(reportGLMM(m, "errors")))
+    any(grepl("$R^2$", text, fixed = TRUE)) && any(grepl("intraclass correlation", text, fixed = TRUE))
+  }
+
+  expect_true(has_r2(stats::poisson()))
+  expect_true(has_r2(glmmTMB::nbinom2()))
+  # 'insight' 1.8.0 returns an ICC of .02 for nbinom1 and .00 for the square-root link, and
+  # ignores the formula for the dispersion.
+  expect_false(has_r2(glmmTMB::nbinom1()))
+  expect_false(has_r2(glmmTMB::nbinom2("sqrt")))
+  expect_false(has_r2(glmmTMB::nbinom2(), dispformula = ~ui))
+})
+
+test_that("names of families and links are valid LaTeX", {
+  expect_identical(
+    colleyRstats:::.family_tex("inverse.gaussian family, 1/mu^2 link"),
+    "inverse.gaussian family, $1/\\mu^{2}$ link"
+  )
+  expect_identical(colleyRstats:::.family_tex("truncated_nbinom2 family, log link"), "truncated\\_nbinom2 family, log link")
 })
 
 test_that(".fmt_p_macro tolerates NA without erroring", {
@@ -836,6 +926,29 @@ test_that("reportGLMM does not crash on a rank-deficient model", {
   d$g_copy <- d$g # perfectly collinear -> aliased / un-estimable terms
   m <- stats::lm(y ~ g + g_copy, data = d)
   expect_error(suppressWarnings(suppressMessages(reportGLMM(m, dv = "y"))), NA)
+})
+
+test_that("reportGLMM accepts aov() and warns about an unknown class", {
+  d <- data.frame(ui = factor(rep(c("a", "b", "c"), 10)), y = as.numeric(datasets::women$height[rep(1:15, 2)]))
+  report <- function(m) suppressMessages(reportGLMM(m, "y"))
+  expect_identical(report(stats::aov(y ~ ui, d)), report(stats::lm(y ~ ui, d)))
+
+  skip_if_not_installed("MASS")
+  d$rating <- factor(rep(1:3, c(8, 10, 12)), ordered = TRUE)
+  expect_warning(text <- report(MASS::polr(rating ~ ui, d, Hess = TRUE)), "does not know the class \"polr\"", fixed = TRUE)
+  expect_match(text[[1]], "^A model of class polr was fitted")
+})
+
+test_that("reportCLMM accepts the loglog link", {
+  skip_if_not_installed("ordinal")
+  # 'insight' stops for this link. It is the cloglog link for ratings in the reverse order.
+  wine <- ordinal::wine
+  text <- suppressMessages(reportCLMM(ordinal::clm(rating ~ temp, data = wine, link = "loglog"), "rating"))
+  wine$rating <- factor(wine$rating, levels = rev(levels(wine$rating)), ordered = TRUE)
+  mirror <- suppressMessages(reportCLMM(ordinal::clm(rating ~ temp, data = wine, link = "cloglog"), "rating"))
+  z <- function(text) sub(".*[$]z = (-?[0-9.]+)[$].*", "\\1", grep("vs.", text, fixed = TRUE, value = TRUE))
+  expect_match(text[[1]], "(loglog link)", fixed = TRUE)
+  expect_identical(paste0("-", z(text)), z(mirror))
 })
 
 test_that("reportCLMM rejects a non-ordinal model", {

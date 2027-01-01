@@ -2922,7 +2922,9 @@ print.colley_recommendation <- function(x, ...) {
 #' \strong{Quadrature.} Fit a \code{glmer()} with one random intercept and few
 #' observations per participant with \code{nAGQ = 20}. The default of \pkg{lme4}, the
 #' Laplace approximation of the likelihood, is far off for few binary observations.
-#' Likelihood-ratio tests use quadrature for such a model in any case.
+#' Likelihood-ratio tests use quadrature for such a model in any case. A warning says when
+#' the Wald tests of a model without quadrature are not valid, because participants differ
+#' too much.
 #'
 #' \strong{Settings of \code{glmer()}.} With the defaults of \pkg{lme4}, the fit can stop
 #' below the maximum of the likelihood, and the standard errors can be far too small, both

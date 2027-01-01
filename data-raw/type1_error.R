@@ -5,10 +5,10 @@
 #
 #   Rscript data-raw/type1_error.R [data sets per design] [workers] [designs ...]
 #
-# The defaults are 200 data sets, 4 workers and all designs. With 2 workers, this takes
-# about 20 minutes. The script uses the installed version of colleyRstats, so it can also
-# describe an older version. The rates of binary_rare and count_unequal are above 5%, see
-# .few_events_text() and .few_clusters().
+# The defaults are 200 data sets, 4 workers and all designs, which takes about half an hour.
+# The script uses the installed version of colleyRstats, so it can also describe an older
+# version. The rates of binary_rare and count_unequal are above 5%, see .few_events_text()
+# and .few_clusters().
 
 arguments <- commandArgs(TRUE)
 runs <- if (length(arguments) > 0) as.integer(arguments[1]) else 200L

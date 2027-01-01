@@ -760,13 +760,19 @@ test_that("ordinal mixed models have the right standard errors", {
 
 test_that("a warning says when the outcome hardly varies within participants", {
   skip_if_not_installed("lme4")
-  set.seed(1)
-  d <- data.frame(id = factor(rep(1:12, 2)), g = rep(c("a", "b"), each = 12), y = stats::rbinom(24, 1, 0.5))
-  m <- suppressMessages(lme4::glmer(y ~ g + (1 | id), d, stats::binomial))
-  local_mocked_bindings(.re_sds = function(...) c(smallest = 1, sum = 29))
-  expect_null(.extreme_sd(m))
+  # Successes of 20 participants in four trials. The Laplace approximation gives p < .001
+  # for the two groups, and quadrature gives p = .15.
+  hits <- as.integer(strsplit("03043404044040000444", "")[[1]])
+  d <- expand.grid(trial = 1:4, id = factor(1:20))
+  d$group <- c("a", "b")[as.integer(d$id) %% 2 + 1]
+  d$hit <- as.integer(d$trial <= rep(hits, each = 4))
+  run <- function(...) suppressWarnings(lme4::glmer(hit ~ group + (1 | id), d, stats::binomial(), ...))
+  expect_warning(suppressMessages(reportGLMM(run(), dv = "hit")), "is 22 on .* Fit it with `lme4::glmer[(][.]{3}, nAGQ = 50[)]`")
+  m <- run(nAGQ = 50)
+  expect_no_warning(suppressMessages(reportGLMM(m, dv = "hit")))
+
   local_mocked_bindings(.re_sds = function(...) c(smallest = 1, sum = 45))
-  expect_warning(suppressMessages(reportGLMM(m, dv = "y")), "The SD of the random effects of this model is 45", fixed = TRUE)
+  expect_warning(suppressMessages(reportGLMM(m, dv = "hit")), "is 45 on .* Compare one value per participant and condition")
 })
 
 test_that(".fmt_p_macro tolerates NA without erroring", {

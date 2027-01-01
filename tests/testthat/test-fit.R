@@ -2293,12 +2293,15 @@ test_that("one value per participant and condition is compared when a model has 
   expect_match(fit$methods, paste("The SD of its random effects is 3[0-9] on the scale of the linear predictor, .*", text), perl = TRUE)
   expect_identical(readLines(tex)[[1]], fit$methods_tex)
 
-  # The printed call gives the result with the raw data, also with missing values.
-  d[["user id"]] <- d$id
-  d$hit[5] <- NA
-  expect_message(fit <- suppressWarnings(fit_recommended(d, "hit", "ui", "user id")), "summarise(hit = mean(hit == \"yes\")", fixed = TRUE)
-  again <- suppressMessages(eval(str2lang(fit$recommendation$fit_call), list(your_data = d)))
+  # The printed call gives the result with the raw data, also with missing values and an
+  # answer that occurs only in an incomplete row.
+  raw <- data.frame(`user id` = d$id, ui = d$ui, hit = as.character(d$hit), check.names = FALSE)
+  raw$hit[5] <- NA
+  raw <- rbind(raw, data.frame(`user id` = 1, ui = NA, hit = "unsure", check.names = FALSE))
+  expect_message(fit <- suppressWarnings(fit_recommended(raw, "hit", "ui", "user id")), "summarise(hit = mean(hit == \"yes\")", fixed = TRUE)
+  again <- suppressMessages(eval(str2lang(fit$recommendation$fit_call), list(your_data = raw)))
   expect_equal(again$anova_table[["Pr(>F)"]], fit$anova$p)
+  d$hit[5] <- NA
 
   # A model of the user has a warning, and the old reduction keeps its model.
   m <- suppressMessages(lme4::glmer(hit ~ ui + (1 | id) + (1 | id:ui), d, stats::binomial))

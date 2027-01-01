@@ -217,7 +217,10 @@ corrections under "Wrong or missing results" apply to every setting.
   three trials, p was .001 and .398. With the exact likelihood, it is .219 and .024.
   `fit_recommended()` fits these models with adaptive quadrature now
   (`nAGQ = 20`, or 50 if participants differ very much), and the methods text says so.
-  `reportGLMM()` uses quadrature for the likelihood-ratio tests of such a model.
+  `reportGLMM()` uses quadrature for the likelihood-ratio tests of such a model. It warns
+  when a model without quadrature has random intercepts with an SD above 10. In simulated
+  yes/no data, 44% of the Wald tests of a between-participants factor were then significant
+  without an effect.
 - `fit_recommended()` fits binary and count mixed models with the optimizer `bobyqa`. The
   default of `lme4::glmer()` often stops below the maximum of the likelihood without a
   message, and where it stops can depend on the order of the rows. In simulated binary data
@@ -265,9 +268,11 @@ corrections under "Wrong or missing results" apply to every setting.
   ratings without an effect. In an example with 12 participants and three trials, 0.3.2
   gives p = .0008. `fit_recommended()` compares one value per participant and condition
   now, the share of successes or the mean rating (p = .291). It does the same when the
-  random effects have an SD that is too large for a valid test. A warning and `$methods`
-  say so. `reportGLMM()` and `reportCLMM()` warn about such a model. **Re-run binary and
-  ordinal mixed models with several trials per condition.**
+  random effects have an SD that is too large for a valid test. In 400 simulated data sets
+  without an effect, 32% of the tests were significant for yes/no answers and 35% for
+  ratings. It is 2.5% and 5.8% now. A warning and `$methods` say so. `reportGLMM()` and
+  `reportCLMM()` warn about such a model. **Re-run binary and ordinal mixed models with
+  several trials per condition.**
 - Above an SD of 5, the standard errors of `ordinal::clmm()` with one random intercept are
   not reliable: with an SD between 10 and 30, 18% of the Wald tests were significant in 379
   simulated data sets without an effect. `fit_recommended()` and `reportCLMM()` use

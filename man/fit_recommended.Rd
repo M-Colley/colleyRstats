@@ -377,7 +377,7 @@ count. A warning and \code{$methods} say so, and \code{recommendation$outcome_ty
 significant. With the mixed model, it was up to 84\%.
 
 This happens when a model with several random terms has an SD above 10 (ratings: above 5)
-on the scale of the linear predictor, or a model with one random intercept an SD above 30.
+on the scale of the linear predictor, or a model with one random intercept an SD above 20.
 It also happens when a model cannot be estimated with one of its random terms, although
 no variance is zero.
 

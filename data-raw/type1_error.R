@@ -7,7 +7,8 @@
 #
 # The defaults are 200 data sets, 4 workers and all designs. With 2 workers, this takes
 # about 20 minutes. The script uses the installed version of colleyRstats, so it can also
-# describe an older version. The rates of binary_rare are above 5%, see .few_events_text().
+# describe an older version. The rates of binary_rare and count_unequal are above 5%, see
+# .few_events_text() and .few_clusters().
 
 arguments <- commandArgs(TRUE)
 runs <- if (length(arguments) > 0) as.integer(arguments[1]) else 200L
@@ -39,13 +40,10 @@ designs <- list(
     d$y <- rnbinom(nrow(d), mu = exp(eta), size = 2)
     list(d, "a", "count")
   },
-  # Counts, six levels, three trials. There are fewer than five participants per level.
-  count_many_levels = function() {
-    d <- crossed(24, a = factor(1:6), trial = 1:3)
-    eta <- rnorm(24)[d$id] + rnorm(144)[interaction(d$id, d$a)]
-    d$y <- rpois(nrow(d), exp(1 + 0.6 * eta))
-    list(d, "a", "count")
-  },
+  # Counts, six levels, three trials. There are fewer than five participants per level. The
+  # effects of all levels vary equally between participants, or up to 20 times as much.
+  count_many_levels = function() six_levels(rep(1, 6)),
+  count_unequal = function() six_levels(20^(0:5 / 5)),
   # Over-dispersed counts, two levels, one count per level.
   count_single = function() {
     d <- crossed(20, a = factor(1:2))
@@ -93,6 +91,12 @@ designs <- list(
     nominal(crossed(pick(12, 16, 24, 36), a = levels_of(2), b = levels_of(pick(2, 3))), c("a", "b"))
   }
 )
+six_levels <- function(sd) {
+  d <- crossed(24, a = factor(1:6), trial = 1:3)
+  effects <- rnorm(144, 0, rep(sd / sqrt(mean(sd^2)), each = 24))
+  d$y <- rpois(nrow(d), exp(1 + 0.6 * (rnorm(24)[d$id] + effects[interaction(d$id, d$a)])))
+  list(d, "a", "count")
+}
 # Participants differ in their preferences and in the effect of `a`.
 nominal <- function(d, predictors) {
   differ <- function(g, sd) rnorm(nlevels(g), 0, sd)[g]
@@ -119,7 +123,7 @@ chosen <- if (length(arguments) > 2) arguments[-(1:2)] else names(designs)
 stopifnot("Unknown design" = chosen %in% names(designs))
 cluster <- parallel::makePSOCKcluster(workers)
 invisible(parallel::clusterCall(cluster, function(paths) .libPaths(paths), .libPaths()))
-parallel::clusterExport(cluster, c("pick", "crossed", "levels_of", "designs", "nominal", "one"))
+parallel::clusterExport(cluster, c("pick", "crossed", "levels_of", "designs", "six_levels", "nominal", "one"))
 cat("colleyRstats", format(utils::packageVersion("colleyRstats")), "\n")
 for (design in chosen) {
   results <- do.call(rbind, parallel::parLapplyLB(cluster, seq_len(runs), one, design = design, chunk.size = 1))

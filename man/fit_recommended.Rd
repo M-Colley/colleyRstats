@@ -254,7 +254,13 @@ interaction slope when there are several trials per cluster and cell. For a bina
 nominal outcome with one answer per cell, a slope needs at least three answers per level.
 The slopes of a binary, count or ordinal outcome are uncorrelated when there are fewer than
 five clusters per random coefficient, e.g. fewer than 20 participants with four conditions.
-When that fit is singular or does not converge, the structure is simplified step
+Such a model assumes that the effects of all conditions vary equally between participants.
+In simulated counts with 24 participants, six conditions and no effect on average, 7\% of
+the tests were significant when this was true. It was 12\% when the largest standard
+deviation of these effects was 3 times the smallest one, and 15\% to 24\% when it was 20
+times the smallest one. Correlated slopes did not have lower rates.
+
+When a fit is singular or does not converge, the structure is simplified step
 by step down to random intercepts; what was dropped, and why, is announced
 and written into \code{$methods}. A singular final fit is flagged in
 \code{$singular}.

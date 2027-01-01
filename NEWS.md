@@ -74,9 +74,12 @@ corrections under "Wrong or missing results" apply to every setting.
   the start when there are fewer than five participants per random coefficient, e.g. fewer
   than 20 participants with four conditions. The tests of such a model with correlated
   slopes find effects too often. In simulated counts with 24 participants, six conditions
-  and no effect on average, 13% of the tests were significant, and 5% with uncorrelated
-  components. The fits are faster, too: 7 instead of 35 seconds on average for six data sets
-  with 12 participants, 3 x 4 conditions and a rating.
+  and no effect on average, 15% of the tests were significant, and 7% with uncorrelated
+  components. The second rate is higher when the effects of some conditions vary more
+  between participants than those of others: 12% for standard deviations that differ by a
+  factor of 3, and 15% to 24% for a factor of 20. Correlated slopes are not better then. The
+  fits with components are faster: 7 instead of 35 seconds on average for six data sets with
+  12 participants, 3 x 4 conditions and a rating.
 - `fit_recommended()` also replaces correlated random slopes of a binary, count or
   ordinal model by uncorrelated components when the random effects have a standard
   deviation above 5. Such a model can have p-values that are far too small. In an

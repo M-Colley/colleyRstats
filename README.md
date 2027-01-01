@@ -487,7 +487,7 @@ For questions or remarks, please contact [Mark Colley](https://m-colley.github.i
 @misc{colley2025rstats,
   author       = {Mark Colley},
   title        = {colleyRstats: Functions to Streamline Statistical Analysis and Reporting},
-  year         = {2026},
+  year         = {2027},
   howpublished = {\url{https://github.com/M-Colley/colleyRstats}},
   note         = {A collection of custom R functions for streamlining statistical analysis, visualizations, and APA-compliant reporting.},
   doi          = {10.5281/zenodo.16875754},

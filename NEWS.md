@@ -218,9 +218,9 @@ corrections under "Wrong or missing results" apply to every setting.
   `fit_recommended()` fits these models with adaptive quadrature now
   (`nAGQ = 20`, or 50 if participants differ very much), and the methods text says so.
   `reportGLMM()` uses quadrature for the likelihood-ratio tests of such a model. It warns
-  when a model without quadrature has random intercepts with an SD above 10. In simulated
-  yes/no data, 44% of the Wald tests of a between-participants factor were then significant
-  without an effect.
+  when a model without quadrature has random intercepts with an SD above 10 (probit link:
+  above 3). In simulated yes/no data, 44% of the Wald tests of a between-participants factor
+  were then significant without an effect.
 - `fit_recommended()` fits binary and count mixed models with the optimizer `bobyqa`. The
   default of `lme4::glmer()` often stops below the maximum of the likelihood without a
   message, and where it stops can depend on the order of the rows. In simulated binary data
@@ -269,7 +269,7 @@ corrections under "Wrong or missing results" apply to every setting.
   gives p = .0008. `fit_recommended()` compares one value per participant and condition
   now, the share of successes or the mean rating (p = .291). It does the same when the
   random effects have an SD that is too large for a valid test. In 400 simulated data sets
-  without an effect, 32% of the tests were significant for yes/no answers and 35% for
+  without an effect, 34% of the tests were significant for yes/no answers and 35% for
   ratings. It is 2.5% and 5.8% now. A warning and `$methods` say so. `reportGLMM()` and
   `reportCLMM()` warn about such a model. **Re-run binary and ordinal mixed models with
   several trials per condition.**
@@ -443,6 +443,21 @@ corrections under "Wrong or missing results" apply to every setting.
   participants, the main effect gave p = .046 instead of .063. The tests and intervals use
   the residual degrees of freedom now, as `summary()` does. **Re-run reports of such
   models with small samples.**
+- `reportGLMM()` gave p-values that are far too small for many `lme4::glmer()` models of
+  response times. 'lme4' 2.1-0 returns wrong standard errors for a Gamma or inverse Gaussian
+  model in three cases: an identity link and times in milliseconds, a random effect without
+  variance, and 10,000 or more observations. In simulated times in milliseconds without an
+  effect and with an identity link, 24% of the tests of Gamma models and 37% of those of
+  inverse Gaussian models were significant. It is 4% and 8% now. The report uses the
+  standard errors for known variances of the random effects, and a warning says so.
+  **Re-run reports of such models.**
+- `reportGLMM()` tested the coefficients of these models with t and the residual degrees of
+  freedom, next to Wald chi-square tests of the terms. It reports z now, as for other
+  `glmer()` models. R squared and the ICC are left out with a message for an identity link,
+  the inverse Gaussian family, and a Gaussian family with a log link. They depended on the
+  unit of the outcome: a model of times in milliseconds had a conditional R squared of 1.
+- `reportGLMM()` stopped for a `lme4::glmer()` with `family = gaussian("log")`, and called a
+  `glm()` with this family a linear model.
 - `add_pareto_emoa_column()` and `add_pareto_moocore_column()` ignored the names of
   `maximise`. With `maximise = c(workload = FALSE, trust = TRUE)` and the objectives in
   the opposite order, workload was maximised and trust was minimised. **Check Pareto

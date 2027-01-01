@@ -771,8 +771,52 @@ test_that("a warning says when the outcome hardly varies within participants", {
   m <- run(nAGQ = 50)
   expect_no_warning(suppressMessages(reportGLMM(m, dv = "hit")))
 
-  local_mocked_bindings(.re_sds = function(...) c(smallest = 1, sum = 45))
+  # Without quadrature, the limit is 10 for a logit link and 3 for a probit link.
+  sum <- 45
+  local_mocked_bindings(.re_sds = function(...) c(smallest = 1, sum = sum))
   expect_warning(suppressMessages(reportGLMM(m, dv = "hit")), "is 45 on .* Compare one value per participant and condition")
+  sum <- 4
+  expect_no_warning(suppressMessages(reportGLMM(run(), dv = "hit")))
+  m <- suppressWarnings(lme4::glmer(hit ~ group + (1 | id), d, stats::binomial("probit")))
+  expect_warning(suppressMessages(reportGLMM(m, dv = "hit")), "is 4.0 on .* Fit it with `lme4::glmer[(][.]{3}, nAGQ = 50[)]`")
+})
+
+test_that("a mixed model of response times has right standard errors", {
+  skip_if_not_installed("lme4")
+  skip_if_not_installed("glmmTMB")
+  set.seed(1)
+  d <- expand.grid(trial = 1:2, ui = c("a", "b", "c"), id = factor(1:12))
+  d$time <- round(stats::rgamma(72, 8, 8 / (700 + 140 * stats::rnorm(12)[d$id])))
+  d$other <- round(stats::rgamma(72, 8, 8 / 700))
+  fit <- function(...) suppressWarnings(suppressMessages(lme4::glmer(...)))
+  z <- function(text) as.numeric(sub(".*[$]z = (-?[0-9.]+)[$].*", "\\1", grep("vs.", text, fixed = TRUE, value = TRUE)))
+
+  # The participants have no variance. lme4 2.1-0 uses the dispersion twice then, and both
+  # contrasts have p < .001.
+  m <- fit(other ~ ui + (1 | id), d, stats::Gamma("log"))
+  reference <- suppressWarnings(glmmTMB::glmmTMB(other ~ ui + (1 | id), d, family = stats::Gamma("log")))
+  right <- summary(reference)$coefficients$cond[-1, "z value"]
+  expect_equal(z(suppressWarnings(suppressMessages(reportGLMM(m, "time")))), right, tolerance = 0.15, ignore_attr = TRUE)
+  # The standard errors of lme4 are right when the participants have a variance.
+  d$id_time <- d$time * exp(as.numeric(d$id) / 10)
+  expect_no_warning(text <- suppressMessages(reportGLMM(fit(id_time ~ ui + (1 | id), d, stats::Gamma("log")), "time")))
+  expect_no_match(text, "known variances", fixed = TRUE)
+  expect_match(text, "conditional $R^2$", fixed = TRUE, all = FALSE)
+
+  # With an identity link, rounding errors make the second derivatives too large.
+  m <- fit(time ~ ui + (1 | id), d, stats::Gamma("identity"))
+  m@optinfo$derivs$Hessian <- 4 * m@optinfo$derivs$Hessian
+  reference <- suppressWarnings(glmmTMB::glmmTMB(time ~ ui + (1 | id), d, family = stats::Gamma("identity")))
+  right <- summary(reference)$coefficients$cond[-1, "z value"]
+  expect_warning(text <- suppressMessages(reportGLMM(m, "time")), "'lme4' returns wrong standard errors for this `glmer()` model, for example", fixed = TRUE)
+  expect_equal(z(text), right, tolerance = 0.15, ignore_attr = TRUE)
+  expect_match(text[[1]], "The standard errors are those for known variances of the random effects.", fixed = TRUE)
+  # 'insight' returns a conditional R squared of 1 for times in milliseconds.
+  expect_no_match(text, "R^2", fixed = TRUE)
+
+  # A Gaussian family with a log link is no linear mixed model.
+  m <- fit(time ~ ui + (1 | id), d, stats::gaussian("log"))
+  expect_match(suppressMessages(reportGLMM(m, "time"))[[1]], "A generalized linear mixed model (gaussian family, log link) was", fixed = TRUE)
 })
 
 test_that(".fmt_p_macro tolerates NA without erroring", {

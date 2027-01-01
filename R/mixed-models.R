@@ -1740,6 +1740,10 @@ recommend_test <- function(data, outcome, predictors = NULL, cluster = NULL,
 }
 
 
+# Internal: the outcome in plain text, or the value that replaced it, see .instead().
+.outcome_label <- function(x) if (is.null(x$outcome_label)) x$outcome else x$outcome_label
+
+
 # Internal: assemble the APA-style methods sentence for a recommendation (or,
 # from fit_recommended(), for the model actually fitted). Column and function
 # names are wrapped in backticks; .methods_tex() turns those into \texttt{}.
@@ -1760,11 +1764,13 @@ recommend_test <- function(data, outcome, predictors = NULL, cluster = NULL,
   } else {
     paste0("the observations are independent (", x$n_obs, " observations)")
   }
-  s <- paste0("The outcome `", x$outcome, "` is ", type_desc, ", and ", dependence, ".")
+  # fit_recommended() can replace the outcome of a mixed model after the fit, see .instead().
+  replaced <- !is.null(x$outcome_label)
+  s <- paste0(if (replaced) "This value" else paste0("The outcome `", x$outcome, "`"), " is ", type_desc, ", and ", dependence, ".")
 
   apriori <- identical(x$outcome_type, "continuous") && identical(x$selection, "prespecified") &&
     length(x$predictors) > 0L
-  if (apriori) {
+  if (apriori && !replaced) {
     s <- c(s, paste0(
       "The test was chosen a priori from the measurement scale and the design, ",
       "not from tests of the assumptions."
@@ -2035,7 +2041,7 @@ print.colley_recommendation <- function(x, ...) {
   has_random <- inherits(model, c("merMod", "clmm", "clmm2")) ||
     (inherits(model, "glmmTMB") &&
       isTRUE(tryCatch(.has_bars(stats::formula(model)[[3]]), error = function(e) TRUE)))
-  gaussian <- !is.na(family_name) && identical(family_name, "gaussian")
+  gaussian <- !is.na(family_name) && identical(family_name, "gaussian") && identical(link, "identity")
   is_binomial <- !is.na(family_name) && family_name %in% c("binomial", "quasibinomial", "betabinomial")
   is_count <- !is.na(family_name) &&
     grepl("poisson|negative binomial|nbinom|genpois|compois", family_name, ignore.case = TRUE)
@@ -2073,7 +2079,7 @@ print.colley_recommendation <- function(x, ...) {
 
   family_desc <- if (is_cumulative) {
     if (!is.na(link)) paste0(link, " link") else NULL
-  } else if (!is.na(family_name) && !(gaussian && identical(link, "identity"))) {
+  } else if (!is.na(family_name) && !gaussian) {
     paste0(family_name, " family", if (!is.na(link)) paste0(", ", link, " link") else "")
   } else {
     NULL
@@ -2124,6 +2130,9 @@ print.colley_recommendation <- function(x, ...) {
 .mixed_fixed_effects <- function(model, exponentiate = FALSE, conf_level = 0.95,
                                  include_intercept = FALSE, ci_method = NULL) {
   args <- list(model, effects = "fixed", exponentiate = exponentiate, ci = conf_level)
+  # For a Gamma model, parameters returns t-tests with the residual degrees of freedom.
+  glmm <- inherits(model, "glmerMod")
+  if (glmm) ci_method <- "normal"
   if (!is.null(ci_method)) args$ci_method <- ci_method
   pars <- tryCatch(
     suppressMessages(do.call(parameters::model_parameters, args)),
@@ -2161,7 +2170,7 @@ print.colley_recommendation <- function(x, ...) {
   stat_col <- intersect(c("t", "z", "Statistic", "F"), names(df))
   stat_col <- if (length(stat_col)) stat_col[[1L]] else NA_character_
   df$.stat <- if (!is.na(stat_col)) df[[stat_col]] else rep(NA_real_, nrow(df))
-  df$.stat_name <- rep(stat_col, nrow(df))
+  df$.stat_name <- rep(if (glmm) "z" else stat_col, nrow(df))
   if (!"df_error" %in% names(df)) df$df_error <- rep(NA_real_, nrow(df))
   rownames(df) <- NULL
   df
@@ -2624,7 +2633,7 @@ print.colley_recommendation <- function(x, ...) {
     paste0(" are reported as ", info$effect_long, " (", label, ")")
   } else if (exponentiate) {
     " are reported exponentiated"
-  } else if (!is.na(info$link) && !info$gaussian && !identical(info$link, "identity")) {
+  } else if (!is.na(info$link) && !identical(info$link, "identity")) {
     paste0(" are on the ", info$link, " scale")
   } else {
     ""
@@ -2726,6 +2735,17 @@ print.colley_recommendation <- function(x, ...) {
   separation <- .separation(model, info)
   r2 <- if (is.null(separation) || !is.null(attr(separation, "why"))) quiet(performance::r2_nakagawa(model))
   icc <- quiet(performance::icc(model))
+  # For other families and links, both depend on the unit of the outcome: 'insight' does not
+  # compute the residual variance on the scale of the linear predictor.
+  valid <- info$gaussian || info$link %in% c("logit", "probit", "cloglog", "sqrt") ||
+    (identical(info$link, "log") && !info$family %in% c("gaussian", "inverse.gaussian"))
+  if (!isTRUE(valid)) {
+    if (!is.null(r2) || !is.null(icc)) {
+      message("R squared and the ICC are not reported: 'insight' has no valid residual variance for this model (", info$family_desc, ").")
+    }
+    r2 <- NULL
+    icc <- NULL
+  }
   if (!is.null(r2$R2_conditional) && isTRUE(r2$R2_conditional[[1]] > 1 - 1e-8)) {
     message("R squared and the ICC are not reported: 'insight' could not compute the residual variance.")
     r2 <- NULL
@@ -2752,7 +2772,7 @@ print.colley_recommendation <- function(x, ...) {
       re$kind, " ", plain(re$name), " (", plain(re$group), ") = ", .fmt_num(re$value),
       ifelse(is.na(re$low + re$high), "", paste0(", 95\\% CI $[", .fmt_num(re$low), ", ", .fmt_num(re$high), "]$"))
     )
-    if (isTRUE(info$gaussian)) one <- c(one, paste0("SD of the residuals = ", .fmt_num(stats::sigma(model))))
+    if (identical(info$family, "gaussian")) one <- c(one, paste0("SD of the residuals = ", .fmt_num(stats::sigma(model))))
     out <- c(out, paste0("The random effects had ", paste(one, collapse = "; "), "."))
   }
   out
@@ -2811,6 +2831,7 @@ print.colley_recommendation <- function(x, ...) {
   label_map <- .coef_label_map(model, data_units)
   intro <- .report_intro(info, dv_tex, omni, label, exponentiate, ci_method, labelled = !is.null(label_map) && isTRUE(attr(label_map, "has_factor")),
     coefficients = coefficients)
+  intro <- paste(c(intro, info$note), collapse = " ")
   if (!is.null(separation) && isTRUE(coefficients)) {
     why <- paste(
       .separation_text(separation, dv),
@@ -2926,6 +2947,16 @@ print.colley_recommendation <- function(x, ...) {
 #' the Wald tests of a model without quadrature are not valid, because participants differ
 #' too much.
 #'
+#' \strong{Response times.} For a \code{glmer()} with an estimated dispersion, such as a
+#' Gamma model of response times, \pkg{lme4} 2.1-0 returns standard errors that are far too
+#' small in three cases: an identity link and times in milliseconds, a random effect
+#' without variance, and 10,000 or more observations. In simulated times in milliseconds
+#' without an effect and with an identity link, 24% of the Wald tests of Gamma models and 37%
+#' of those of inverse Gaussian models were significant. \code{reportGLMM()} uses the standard
+#' errors for known variances of the random effects in these cases (4% and 8%), and a warning
+#' and the text say so. R squared and the ICC are not reported for an identity link or the
+#' inverse Gaussian family, because they would depend on the unit of the outcome.
+#'
 #' \strong{Settings of \code{glmer()}.} With the defaults of \pkg{lme4}, the fit can stop
 #' below the maximum of the likelihood, and the standard errors can be far too small, both
 #' without a message. \code{reportGLMM()} stops when the standard errors are more than 20%
@@ -2996,6 +3027,11 @@ reportGLMM <- function(model, dv = "Testdependentvariable", exponentiate = "auto
   info <- .mixed_model_info(model)
   exp <- if (identical(exponentiate, "auto")) info$exponentiate else isTRUE(exponentiate)
   .check_glmer(model)
+  corrected <- .corrected_glmer(model)
+  if (!is.null(corrected)) {
+    model <- corrected
+    info$note <- "The standard errors are those for known variances of the random effects."
+  }
   .warn_extreme_sd(model)
 
   .report_mixed(

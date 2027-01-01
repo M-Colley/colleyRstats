@@ -660,11 +660,17 @@
 
 
 # Internal: the analysis `out` of the values of .cell_means(), which replaces a model whose
-# tests are not valid. `why` is the reason, and `call` the code that computes the values.
-.instead <- function(out, why, call, sink_to, verbose) {
-  out$recommendation$fit_call <- gsub("your_data", call, out$recommendation$fit_call, fixed = TRUE)
+# tests are not valid. `why` is the reason.
+.instead <- function(out, why, values, sink_to, verbose) {
+  rec <- out$recommendation
+  notes <- substring(out$methods, nchar(rec$methods_text) + 1L)
+  rec$fit_call <- gsub("your_data", values$call, rec$fit_call, fixed = TRUE)
+  rec$outcome_label <- values$label
+  rec$methods_text <- paste(why, .recommendation_methods_text(rec))
+  rec$methods_tex <- .methods_tex(rec$methods_text)
+  out$recommendation <- rec
   out$warnings <- c(why, out$warnings)
-  out$methods <- paste(why, out$methods)
+  out$methods <- paste0(rec$methods_text, notes)
   out$methods_tex <- .methods_tex(out$methods)
   out$sentences <- c(out$methods_tex, out$text)
   warning(why, call. = FALSE)
@@ -674,27 +680,39 @@
 }
 
 
-# Internal: one value per cluster and combination of the predictors: the share of the second
-# value of a binary outcome, otherwise the mean. `call` is the code for the raw data.
+# Internal: one value per cluster and combination of the predictors: the share of successes
+# of a binary outcome, otherwise the mean. `call` is the code for the raw data. A binomial
+# model takes all values except the first one as successes.
 .cell_means <- function(raw, rec) {
   complete <- stats::complete.cases(as.data.frame(raw)[c(rec$outcome, rec$cluster, rec$predictors)])
   x <- raw[[rec$outcome]][complete]
   y <- .bt(rec$outcome)
   by <- .bt(c(rec$cluster, rec$predictors))
   if (identical(rec$outcome_type, "binary")) {
-    event <- levels(factor(x))[[2L]]
-    value <- paste(y, "==", if (is.numeric(x) || is.logical(x)) event else deparse(event))
-    what <- paste0("the share of `", rec$outcome, "` = ", event)
+    values <- levels(factor(x))
+    two <- length(values) == 2L
+    event <- values[[if (two) 2L else 1L]]
+    value <- paste(y, if (two) "==" else "!=", if (is.numeric(x) || is.logical(x)) event else deparse(event))
+    what <- paste0("share of `", rec$outcome, "` ", if (two) "= " else "other than ", event)
   } else {
     value <- if (is.numeric(x)) y else paste0("as.integer(", if (is.factor(x)) y else paste0("factor(", y, ")"), ")")
-    what <- paste0("the mean of `", rec$outcome, "`", if (!is.numeric(x)) " (the categories as numbers from 1)")
+    what <- paste0("mean of `", rec$outcome, "`", if (!is.numeric(x)) " (the categories as numbers from 1)")
   }
-  what <- paste0(what, " for each combination of ", .and_list(paste0("`", c(rec$cluster, rec$predictors), "`")))
   call <- paste0(
     "dplyr::ungroup(your_data) |> tidyr::drop_na(", paste(c(y, by), collapse = ", "), ") |> ",
     "dplyr::summarise(", y, " = mean(", value, "), .by = c(", paste(by, collapse = ", "), "))"
   )
-  list(data = eval(str2lang(call), list(your_data = raw)), call = call, what = what)
+  list(
+    call = call, label = gsub("`", "", what, fixed = TRUE),
+    what = paste0("the ", what, " for each combination of ", .and_list(paste0("`", c(rec$cluster, rec$predictors), "`")))
+  )
+}
+
+
+# Internal: say that the analysis has no likelihood-ratio tests, although they were requested.
+.say_no_lrt <- function(test) {
+  message("`omnibus_test = \"LRT\"` applies to regression models of binary, count, ordinal and nominal outcomes. ",
+          "The test is unchanged: ", test, ".")
 }
 
 
@@ -2884,7 +2902,7 @@
 #' combination of the predictors instead: the share of successes, the mean rating or the mean
 #' count. A warning and \code{$methods} say so, and \code{recommendation$outcome_type} is
 #' \code{"continuous"}. In simulated data without an effect, 3% to 5% of these tests were
-#' significant. With the mixed model, it was up to 84%.
+#' significant. With the mixed model, it was up to 83%.
 #'
 #' This happens when a model with several random terms has an SD above 10 (ratings: above 5)
 #' on the scale of the linear predictor, or a model with one random intercept an SD above 20.
@@ -3309,13 +3327,14 @@ fit_recommended <- function(data, outcome, predictors = NULL, cluster = NULL,
       if (!is.null(eq_bounds)) .check_equivalence_supported(fit, rec, eq_bounds)
       means <- .cell_means(raw, rec)
       out <- tryCatch(fit_recommended(
-        means$data, outcome, predictors, cluster,
+        eval(str2lang(means$call), list(your_data = raw)), outcome, predictors, cluster,
         outcome_type = "continuous", interaction = interaction, contrasts = contrasts,
         adjust = adjust, verbose = FALSE, factors = names(which(rec$categorical)), alpha = alpha,
         selection = selection, rm_method = rm_method, art_error = art_error
       ), error = identity)
       if (!inherits(out, "error")) {
-        return(.instead(out, paste0(invalid, " The analysis uses ", means$what, " instead."), means$call, sink_to, verbose))
+        if (identical(omnibus_test, "LRT") && isTRUE(verbose)) .say_no_lrt(out$recommendation$recommendation)
+        return(.instead(out, paste0(invalid, " The analysis uses ", means$what, " instead."), means, sink_to, verbose))
       }
       invalid <- paste0(invalid, " An analysis of ", means$what, " is not possible: ", conditionMessage(out))
     }
@@ -3333,10 +3352,7 @@ fit_recommended <- function(data, outcome, predictors = NULL, cluster = NULL,
   separated <- !is.null(fit$separation)
   lrt <- identical(fit$engine, "multinom") || (by_likelihood && (separated || identical(omnibus_test, "LRT")))
   few_events <- if (lrt) .few_events_text(fit$model, outcome, if (nominal) data[[outcome]])
-  if (identical(omnibus_test, "LRT") && !lrt && isTRUE(verbose)) {
-    message("`omnibus_test = \"LRT\"` applies to regression models of binary, count, ordinal and nominal outcomes. ",
-            "The test is unchanged: ", rec$recommendation, ".")
-  }
+  if (identical(omnibus_test, "LRT") && !lrt && isTRUE(verbose)) .say_no_lrt(rec$recommendation)
   if (separated && isTRUE(verbose)) {
     message(.separation_text(fit$separation, outcome, nominal), " All tests are likelihood-ratio tests.",
       if (!is.null(few_events)) paste0(" ", few_events))
@@ -3701,7 +3717,7 @@ fit_recommended <- function(data, outcome, predictors = NULL, cluster = NULL,
 #' @export
 print.colley_fit <- function(x, ...) {
   cat("<colleyRstats fitted analysis>\n")
-  cat("  Outcome     : ", x$recommendation$outcome,
+  cat("  Outcome     : ", .outcome_label(x$recommendation),
     " (", x$recommendation$outcome_type, ")\n",
     sep = ""
   )

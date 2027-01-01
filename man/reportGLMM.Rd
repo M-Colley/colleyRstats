@@ -104,6 +104,16 @@ Likelihood-ratio tests use quadrature for such a model in any case. A warning sa
 the Wald tests of a model without quadrature are not valid, because participants differ
 too much.
 
+\strong{Response times.} For a \code{glmer()} with an estimated dispersion, such as a
+Gamma model of response times, \pkg{lme4} 2.1-0 returns standard errors that are far too
+small in three cases: an identity link and times in milliseconds, a random effect
+without variance, and 10,000 or more observations. In simulated times in milliseconds
+without an effect and with an identity link, 24\% of the Wald tests of Gamma models and 37\%
+of those of inverse Gaussian models were significant. \code{reportGLMM()} uses the standard
+errors for known variances of the random effects in these cases (4\% and 8\%), and a warning
+and the text say so. R squared and the ICC are not reported for an identity link or the
+inverse Gaussian family, because they would depend on the unit of the outcome.
+
 \strong{Settings of \code{glmer()}.} With the defaults of \pkg{lme4}, the fit can stop
 below the maximum of the likelihood, and the standard errors can be far too small, both
 without a message. \code{reportGLMM()} stops when the standard errors are more than 20\%

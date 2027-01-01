@@ -368,7 +368,14 @@
 # Internal: the SD of the random effects of a model for yes/no answers or ratings when it is
 # so large that the tests are not valid, or NULL. The outcome then hardly varies within a
 # participant and condition. The limit is 20 for one random intercept with quadrature, see
-# the tables above. The approximation of the likelihood without quadrature fails earlier.
+# the tables above. The approximation of the likelihood without quadrature fails earlier, and
+# the limit depends on the link. Significant tests of a between-participants factor in
+# simulated yes/no data without an effect (at least 1200 data sets for each link):
+#                                limit   up to the limit   above it
+#   logit                           10                6%        56%
+#   probit                           3               10%        47%
+#   cloglog (also for loglog)        1               17%        26%
+#   cauchit                          1               14%        47%
 # Significant tests in simulated yes/no data without an effect, for uncorrelated components
 # like (1 | id) + (1 | id:a), by the SD of their sum:
 #                            up to 10   10 to 15   15 to 20   20 to 30
@@ -379,16 +386,19 @@
 # For ratings (3 conditions), 7% of the tests were significant with an SD from 5 to 7, 2%
 # had p < .001, and 7% had no result. From 7 to 10, 33% had no result. So the limit is 5.
 # It is also 5 for correlated slopes, see .re_sds().
+.laplace_limits <- c(logit = 10, probit = 3, cloglog = 1, loglog = 1, cauchit = 1)
 .extreme_sd <- function(model, info = .mixed_model_info(model)) {
   mixed <- isS4(model) || inherits(model, c("glmmTMB", "clmm"))
-  if (!mixed || !info$link %in% c("logit", "probit", "cloglog", "loglog", "cauchit")) {
+  if (!mixed || !info$link %in% names(.laplace_limits)) {
     return(NULL)
   }
-  correlated <- any(vapply(.re_covariances(model), function(v) any(v[upper.tri(v)] != 0), logical(1)))
+  terms <- .re_covariances(model)
+  if (length(terms) == 0L) return(NULL) # a glmmTMB() without random effects
+  correlated <- any(vapply(terms, function(v) any(v[upper.tri(v)] != 0), logical(1)))
   ordinal <- inherits(model, "clmm")
   # The likelihood-ratio tests of a clmm() with one random intercept always use quadrature.
   quadrature <- .has_one_intercept(model) && (ordinal || .n_points(model) >= 20)
-  limit <- if (quadrature) 20 else if (correlated || ordinal) .re_extreme_sd else 10
+  limit <- if (quadrature) 20 else min(.laplace_limits[[info$link]], if (correlated || ordinal) .re_extreme_sd)
   sd <- tryCatch(.re_sds(model)[["sum"]], error = function(e) NA)
   if (isTRUE(sd > limit)) sd
 }
@@ -399,7 +409,7 @@
   sd <- .extreme_sd(model)
   if (!is.null(sd)) {
     warning(
-      "The SD of the random effects of this model is ", .fmt_num(sd, 0), " on the scale of the linear predictor. The ",
+      "The SD of the random effects of this model is ", .fmt_num(sd, if (sd < 10) 1 else 0), " on the scale of the linear predictor. The ",
       "p-values can be far too small then. ",
       if (.is_coarse(model)) {
         paste0("Fit it with `", if (inherits(model, "clmm")) "ordinal::clmm" else "lme4::glmer", "(..., nAGQ = 50)`.")
@@ -426,8 +436,8 @@
 # and they are usually smaller. If they are larger, a second Hessian decides. It has larger
 # steps and a smaller tolerance.
 .check_glmer <- function(model) {
-  if (!inherits(model, "glmerMod") || isTRUE(model@devcomp$cmp[["tolPwrss"]] <= 1e-10)) {
-    return(invisible())
+  if (!inherits(model, "glmerMod") || model@devcomp$dims[["useSc"]] == 1L || isTRUE(model@devcomp$cmp[["tolPwrss"]] <= 1e-10)) {
+    return(invisible()) # see .corrected_glmer() for a model with an estimated dispersion
   }
   se <- function(...) sqrt(diag(as.matrix(suppressWarnings(stats::vcov(model, ...)))))
   wrong <- se()
@@ -436,6 +446,7 @@
     return(invisible())
   }
   model@devcomp$cmp[["tolPwrss"]] <- 1e-10
+  model@pp <- model@pp$copy() # otherwise, the deviance function changes the model of the user
   theta <- lme4::getME(model, "theta")
   right <- tryCatch(
     {
@@ -457,6 +468,47 @@
       call. = FALSE
     )
   }
+}
+
+
+# Internal: a glmer() with an estimated dispersion (Gamma, inverse Gaussian) and the standard
+# errors for known variances of the random effects, when those of lme4 are wrong; otherwise
+# NULL. lme4 2.1-0 returns wrong ones in two cases:
+# (1) Times in milliseconds with an identity link. lme4 computes the second derivatives of
+#     the likelihood with steps of 1e-4. Rounding errors dominate when a standard error is
+#     much larger than that. In simulated data, the errors were below 10% for standard errors
+#     up to 7, and up to 65% for standard errors from 14 to 23.
+# (2) A variance of zero, or at least 10,000 observations. lme4 does not compute these
+#     derivatives, and multiplies the covariance matrix by the dispersion, which the
+#     working weights contain already (issue 1071 of 'lme4').
+# Significant Wald tests in simulated times in milliseconds without an effect:
+#                                                     lme4   this function   glmmTMB
+#   Gamma, identity link (753 models)                  24%              4%        5%
+#   inverse Gaussian, identity link (753 models)       37%              8%
+#   Gamma, log link, a variance of zero (174 models)   23%              1%        1%
+.corrected_glmer <- function(model) {
+  if (!inherits(model, "glmerMod") || model@devcomp$dims[["useSc"]] == 0L) {
+    return(NULL)
+  }
+  se <- function(...) sqrt(diag(as.matrix(suppressWarnings(stats::vcov(model, ...)))))
+  wrong <- se()
+  no_derivatives <- isTRUE(all.equal(wrong, se(use.hessian = FALSE)))
+  phi <- tryCatch(model@resp$phi(), error = function(e) 1) # older versions have other weights
+  known <- stats::sigma(model)^2 / phi * as.matrix(model@pp$unsc())
+  right <- sqrt(diag(known))
+  off <- abs(log(wrong / right))
+  if (!(no_derivatives || max(right) > 10) || max(off) < log(1.1)) {
+    return(NULL)
+  }
+  i <- which.max(off)
+  warning(
+    "'lme4' returns wrong standard errors for this `glmer()` model, for example ", signif(wrong[[i]], 2), " instead of ",
+    signif(right[[i]], 2), " for `", names(wrong)[[i]], "`. The report uses the right ones, but `summary()` and 'emmeans' do not.",
+    call. = FALSE
+  )
+  # vcov() inverts the second derivatives of the deviance.
+  model@optinfo$derivs$Hessian <- as.matrix(Matrix::bdiag(diag(length(model@theta)), 2 * solve(known)))
+  model
 }
 
 

@@ -519,6 +519,9 @@ expand_latex_macros <- function(x, format = c("latex", "markdown")) {
   out
 }
 
+# Internal: a confidence level as a percentage, such as 95 or 99.5.
+.fmt_percent <- function(level) sub("\\.?0+$", "", .fmt_num(100 * level, 3))
+
 # Internal: a significance level for display, with all of its decimals.
 .fmt_alpha <- function(alpha) {
   .fmt_bounded(alpha, max(2L, nchar(sub("^[^.]*\\.?", "", format(alpha, scientific = FALSE)))))
@@ -553,7 +556,7 @@ expand_latex_macros <- function(x, format = c("latex", "markdown")) {
   }
   if (!is.null(n_welch)) {
     lim <- .fmt_bounded(.omega2_ci(f, df, df_error, conf_level, n_welch), digits)
-    return(paste0(base, ", ", format(100 * conf_level), "\\% CI: [", lim[[1L]], ", ", lim[[2L]], "]"))
+    return(paste0(base, ", ", .fmt_percent(conf_level), "\\% CI: [", lim[[1L]], ", ", lim[[2L]], "]"))
   }
   paste0(base, .effect_ci_text(name, value, low, high, conf_level, f, df, df_error, digits))
 }

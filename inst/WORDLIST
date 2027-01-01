@@ -24,6 +24,7 @@ Cousineau
 Cramer
 Cronbach
 Cronbach's
+autocorrelated
 datawizard
 de
 DEPRECATIONS
@@ -72,6 +73,7 @@ Konietschke
 Kruschke
 Kuo
 Körber
+intra
 lmerTest
 LMM
 LMMs
@@ -94,6 +96,7 @@ Matuschek
 Mauchly
 Mdn
 Morey
+Nakagawa
 NPAV
 Noguchi
 Pandoc
@@ -106,6 +109,8 @@ RTLX
 Rochon
 Rosenthal
 Rosenthal's
+Schielzeth
+Schielzeth's
 SDs
 SSQ
 SUS

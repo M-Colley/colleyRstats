@@ -489,7 +489,7 @@ reportART <- function(model, dv = "Testdependentvariable", write_to_clipboard = 
   if (is.null(rte) || nrow(rte) == 0L) {
     return(character(0))
   }
-  pct <- paste0(format(round(100 * conf, 1), trim = TRUE), "\\%")
+  pct <- paste0(.fmt_percent(conf), "\\%")
   items <- vapply(seq_len(nrow(rte)), function(i) {
     ci <- if (is.na(rte$low[i]) || is.na(rte$high[i])) {
       ""

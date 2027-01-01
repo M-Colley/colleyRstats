@@ -661,7 +661,7 @@ test_that("only location / conditional-mean coefficients are reported", {
 
   # A scale effect is not a location odds ratio.
   ms <- ordinal::clm(rating ~ temp, scale = ~contact, data = ordinal::wine)
-  expect_false(any(grepl("contact", suppressMessages(reportCLMM(ms, dv = "rating")))))
+  expect_false(any(grepl("contact", suppressMessages(reportCLMM(ms, dv = "rating"))[-1])))
 
   # Zero-inflated glmmTMB: condB/condC were reported twice, the second copy
   # being the zero-inflation logit exponentiated and labelled IRR.
@@ -873,12 +873,42 @@ test_that("wrong results because of the values of a predictor are found", {
   d$rating <- cut(eta + stats::rlogis(200), c(-Inf, -1, 0, 1, Inf), ordered_result = TRUE)
   m <- suppressWarnings(ordinal::clmm(rating ~ year + (1 | id), data = d, nAGQ = 20))
   expect_error(suppressMessages(reportCLMM(m, "rating")), "of this `clmm[(][)]` model are wrong, .* for `year`.* Standardize the predictors")
-  suppressPackageStartupMessages(withr::local_package("ordinal")) # clmm2() looks for clm2() in the search path.
-  m <- suppressWarnings(clmm2(rating ~ year, random = id, data = d, Hess = TRUE))
-  expect_warning(suppressMessages(reportCLMM(m, "rating")), "The results of this model can be wrong", fixed = TRUE)
-  d$age <- 65 + 5 * d$x
-  m <- suppressWarnings(clmm2(rating ~ age, random = id, data = d, Hess = TRUE))
-  expect_no_warning(suppressMessages(reportCLMM(m, "rating")))
+})
+
+test_that("models of clmm2() are refused", {
+  skip_if_not_installed("ordinal")
+  # Both ratings have the same distribution. On Linux, the report was "significant" with z = -557.76
+  # for a similar model.
+  d <- data.frame(id = gl(15, 1, 30), g = gl(2, 15, labels = c("a", "b")), rating = ordered(rep(1:5, 6)))
+  # The functions of 'ordinal' find each other only when the package is attached.
+  suppressPackageStartupMessages(withr::local_package("ordinal"))
+  m <- suppressWarnings(clmm2(rating ~ g, random = id, data = d, Hess = TRUE))
+  for (report in list(reportCLMM, reportGLMM)) {
+    expect_error(report(m, "rating"), "standard errors of `ordinal::clmm2()` can be far too small", fixed = TRUE)
+  }
+})
+
+test_that("coefficients of an ordinal model with scale effects are no odds ratios", {
+  skip_if_not_installed("ordinal")
+  skip_if_not_installed("parameters")
+  set.seed(3)
+  d <- data.frame(g = gl(3, 80, labels = c("a", "b", "c")), `x 1` = stats::rnorm(240), check.names = FALSE)
+  d$rating <- cut(stats::rlogis(240) * c(1, 1, 3)[d$g], c(-Inf, -2, -0.7, 0.7, 2, Inf), ordered_result = TRUE)
+  report <- function(...) suppressMessages(reportCLMM(ordinal::clm(..., data = d), "rating"))
+  text <- report(rating ~ g, scale = ~g)
+  expect_match(text[1], "The model has scale effects of \\textit{g}, which are not reported.", fixed = TRUE)
+  expect_match(text[1], "Coefficients are on the logit scale", fixed = TRUE)
+  expect_match(text[length(text)], "was (not )?significant \\([$]b = ")
+  expect_no_match(text, "odds ratio|OR =")
+  text <- report(rating ~ 1, nominal = ~g)
+  expect_identical(text, paste(
+    "A cumulative link model was fitted for rating. The model has nominal effects of \\textit{g}, which are not",
+    "reported. No fixed-effect terms were available to report."
+  ))
+  for (text in list(report(rating ~ g), report(rating ~ g, scale = ~1))) {
+    expect_match(text[1], "Coefficients are reported as odds ratios", fixed = TRUE)
+    expect_no_match(text[1], "The model has")
+  }
 })
 
 test_that("right results with an age as a predictor are reported", {

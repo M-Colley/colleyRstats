@@ -44,7 +44,7 @@
   }
   tryCatch({
     cells <- names(.constant_conditions(model)$rows)
-    if (length(cells) > 0L && (!is.null(.ml_function(model)) || inherits(model, "clmm2"))) return(cells)
+    if (length(cells) > 0L && !is.null(.ml_function(model))) return(cells)
     if (.unreliable_se(model)) {
       sd <- .intercept_sd(model)
       return(structure(character(0), why = paste0(
@@ -208,11 +208,7 @@
 # Internal: the design matrix of the fixed effects without the intercept and without
 # coefficients that the model does not estimate because of collinear predictors.
 .fixed_matrix <- function(model) {
-  X <- if (inherits(model, "clmm2")) {
-    stats::model.matrix(.fixed_terms(model), .model_frame(model))
-  } else {
-    insight::get_modelmatrix(model)
-  }
+  X <- insight::get_modelmatrix(model)
   if (is.list(X)) X <- X$X # ordinal::clm()
   X[, !colnames(X) %in% c("(Intercept)", .dropped_coefs(model)), drop = FALSE]
 }
@@ -246,7 +242,7 @@
 # of ordinal models take its place. The columns are divided by their `norm`.
 .design <- function(model) {
   X <- .fixed_matrix(model)
-  if (inherits(model, c("clm", "clmm", "clmm2")) || attr(.fixed_terms(model), "intercept") > 0) X <- cbind("(Intercept)" = 1, X)
+  if (inherits(model, c("clm", "clmm")) || attr(.fixed_terms(model), "intercept") > 0) X <- cbind("(Intercept)" = 1, X)
   norm <- sqrt(colSums(X^2))
   norm[norm == 0] <- 1
   structure(sweep(X, 2L, norm, `/`), norm = norm)
@@ -476,9 +472,6 @@
     norm <- sqrt(colSums(X^2))
     centered <- sqrt(colSums(scale(X, scale = FALSE)^2))
     any(centered > 0 & (centered < 0.15 | norm^2 / sqrt(nrow(X)) > limit * centered))
-  }
-  if (inherits(model, "clmm2")) {
-    return(c(fixed = extreme(.fixed_matrix(model), 5e4), random = FALSE))
   }
   other <- if (inherits(model, "glmmTMB")) lapply(c("Xzi", "Xdisp"), function(x) as.matrix(glmmTMB::getME(model, x)))
   c(
@@ -763,14 +756,14 @@
 # (5) A glmer() was fitted with `nAGQ = 0`. Its estimates do not maximize the likelihood.
 .check_estimates <- function(model, info) {
   package <- c(
-    lmerMod = "lme4", lmerModLmerTest = "lme4", glmerMod = "lme4", glmmTMB = "glmmTMB", clmm = "ordinal", clmm2 = "ordinal"
+    lmerMod = "lme4", lmerModLmerTest = "lme4", glmerMod = "lme4", glmmTMB = "glmmTMB", clmm = "ordinal"
   )[class(model)[[1L]]]
   if (is.na(package)) {
     return(invisible())
   }
   linear <- inherits(model, "lmerMod")
   outcome <- .has_extreme_outcome(model)
-  slopes <- !inherits(model, "clmm2") && !is.null(.standardized_random(model))
+  slopes <- !is.null(.standardized_random(model))
   approximate <- package == "lme4" && !linear && .n_points(model) == 0
   again <- outcome || slopes || approximate
   second <- if (again) tryCatch(.second_fit(model), error = function(e) NULL)

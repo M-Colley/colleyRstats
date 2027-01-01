@@ -2022,9 +2022,10 @@ print.colley_recommendation <- function(x, ...) {
 # exponentiate the coefficients, and the effect-size label to print). Odds
 # ratios exist only on the logit scale and incidence-rate ratios only on the
 # log scale: exp() of a probit coefficient is not an odds ratio, so other links
-# report the raw coefficient and name the link.
+# report the raw coefficient and name the link. So do models of ordinal::clm() with
+# scale effects, because the odds ratio of a condition then differs between the ratings.
 .mixed_model_info <- function(model) {
-  is_cumulative <- inherits(model, c("clmm", "clm", "clmm2"))
+  is_cumulative <- inherits(model, c("clmm", "clm"))
   family_raw <- if (is_cumulative) {
     "cumulative link"
   } else {
@@ -2032,14 +2033,14 @@ print.colley_recommendation <- function(x, ...) {
   }
   link <- if (is_cumulative) {
     l <- tryCatch(as.character(model$link), error = function(e) character(0))
-    if (length(l) && l[[1]] != "logistic") l[[1]] else "logit" # "logistic" in clmm2()
+    if (length(l)) l[[1]] else "logit"
   } else {
     tryCatch(stats::family(model)$link, error = function(e) NA_character_)
   }
   if (is.null(link) || length(link) == 0) link <- NA_character_
   family_name <- if (is_cumulative) "cumulative link" else .normalise_family(family_raw)
 
-  has_random <- inherits(model, c("merMod", "clmm", "clmm2")) ||
+  has_random <- inherits(model, c("merMod", "clmm")) ||
     (inherits(model, "glmmTMB") &&
       isTRUE(tryCatch(.has_bars(stats::formula(model)[[3]]), error = function(e) TRUE)))
   gaussian <- !is.na(family_name) && identical(family_name, "gaussian") && identical(link, "identity")
@@ -2050,7 +2051,8 @@ print.colley_recommendation <- function(x, ...) {
   exponentiate <- FALSE
   effect_label <- "b"
   effect_long <- NULL
-  if ((is_cumulative || is_binomial) && identical(link, "logit")) {
+  has_scale <- inherits(model, "clm") && length(model$zeta) > 0L
+  if ((is_cumulative || is_binomial) && identical(link, "logit") && !has_scale) {
     exponentiate <- TRUE
     effect_label <- "OR"
     effect_long <- "odds ratios"
@@ -2064,7 +2066,7 @@ print.colley_recommendation <- function(x, ...) {
     effect_long <- "incidence-rate ratios"
   }
 
-  kind <- if (inherits(model, c("clmm", "clmm2"))) {
+  kind <- if (inherits(model, "clmm")) {
     "cumulative link mixed model"
   } else if (inherits(model, "clm")) {
     "cumulative link model"
@@ -2092,8 +2094,21 @@ print.colley_recommendation <- function(x, ...) {
     kind = kind, family = family_name, link = link, exponentiate = exponentiate,
     effect_label = effect_label, effect_long = effect_long,
     is_cumulative = is_cumulative, gaussian = gaussian, has_random = has_random,
-    family_desc = family_desc
+    family_desc = family_desc, note = if (inherits(model, "clm")) .other_effects(model)
   )
+}
+
+
+# Internal: a sentence with the scale and nominal effects of ordinal::clm(), which are not
+# reported. NULL without such effects.
+.other_effects <- function(model) {
+  terms <- lapply(c(scale = "S.terms", nominal = "nom.terms"), function(x) attr(model[[x]], "term.labels"))
+  terms <- terms[lengths(terms) > 0L]
+  if (length(terms) == 0L) {
+    return(NULL)
+  }
+  terms <- vapply(terms, function(x) .and_list(paste0("\\textit{", latex_escape(x), "}")), character(1))
+  paste0("The model has ", .and_list(paste(names(terms), "effects of", terms)), ", which are not reported.")
 }
 
 
@@ -2132,7 +2147,7 @@ print.colley_recommendation <- function(x, ...) {
 # `.stat_name`.
 .mixed_fixed_effects <- function(model, exponentiate = FALSE, conf_level = 0.95,
                                  include_intercept = FALSE, ci_method = NULL) {
-  ordinal <- inherits(model, c("clm", "clmm", "clm2", "clmm2"))
+  ordinal <- inherits(model, c("clm", "clmm"))
   if (ordinal) {
     # 'insight' stops for this link. The table of the coefficients does not depend on it.
     if (identical(model$link, "loglog")) model$link <- "cloglog"
@@ -2460,16 +2475,10 @@ print.colley_recommendation <- function(x, ...) {
   if (inherits(model, c("clm", "clmm")) && !is.null(model$terms)) {
     return(stats::delete.response(model$terms))
   }
-  if (inherits(model, "clmm2")) {
-    return(stats::delete.response(attr(model$location, "terms")))
-  }
   stats::terms(model)
 }
 
 .model_frame <- function(model) {
-  if (inherits(model, "clmm2")) {
-    return(model$location)
-  }
   if (!isS4(model) && is.data.frame(model$model)) {
     return(model$model)
   }
@@ -2960,12 +2969,32 @@ print.colley_recommendation <- function(x, ...) {
 }
 
 
+# Internal: stop for a model of ordinal::clmm2(), the older version of clmm(). Its second
+# derivatives come from a likelihood with numerical noise, so its standard errors can be far
+# too small. clmm() has this problem, too, and .check_estimates() finds it with a second fit.
+# No other function fits the scale and nominal effects of clmm2(). With scale effects and the
+# default `nAGQ = 1`, 62% of the tests in simulated data without an effect were significant
+# (data-raw/model_errors.R). In 31% of 400 such data sets, the likelihood of the model was
+# below that of a model without the effect. With `nAGQ = 10`, 4% of these tests were
+# significant, and 1% of 1033 likelihood-ratio tests of nominal effects had p < 1e-6.
+.refuse_clmm2 <- function(model) {
+  if (inherits(model, "clmm2")) {
+    stop(
+      "The standard errors of `ordinal::clmm2()` can be far too small, so its models are not reported. Fit the same model ",
+      "with `ordinal::clmm()`, for example `clmm(rating ~ cond + (1 | id), data = d, nAGQ = 20)`. For scale or nominal ",
+      "effects, use a rank-based analysis (nparLD).",
+      call. = FALSE
+    )
+  }
+}
+
+
 # Internal: load the package of the model. Its methods are missing when the model was read from
 # a file in a new session.
 .load_methods <- function(model) {
   package <- c(
     lmerMod = "lme4", lmerModLmerTest = "lmerTest", glmerMod = "lme4", glmmTMB = "glmmTMB",
-    clm = "ordinal", clmm = "ordinal", clm2 = "ordinal", clmm2 = "ordinal"
+    clm = "ordinal", clmm = "ordinal"
   )[class(model)[[1L]]]
   if (!is.na(package) && !requireNamespace(package, quietly = TRUE)) {
     stop("Package '", package, "' is required to report this model. Please install it.", call. = FALSE)
@@ -3057,7 +3086,10 @@ print.colley_recommendation <- function(x, ...) {
   }
 
   if (nrow(eff) == 0L && (is.null(omni) || nrow(omni) == 0L)) {
-    intro <- paste0("A ", info$kind, " was fitted for ", dv_tex, ". No fixed-effect terms were available to report.")
+    intro <- paste(c(
+      paste0("A ", info$kind, " was fitted for ", dv_tex, "."), if (info$is_cumulative) info$note,
+      "No fixed-effect terms were available to report."
+    ), collapse = " ")
     message(intro)
     if (write_to_clipboard) .write_clipboard(intro)
     if (!is.null(sink_to)) .write_tex(intro, sink_to)
@@ -3307,7 +3339,8 @@ reportGLMM <- function(model, dv = "Testdependentvariable", exponentiate = "auto
     )
   }
   if (inherits(model, "aov")) class(model) <- "lm" # the same model
-  known <- c("lm", "glm", "negbin", "lmerMod", "lmerModLmerTest", "glmerMod", "glmmTMB", "clm", "clmm", "clmm2")
+  .refuse_clmm2(model)
+  known <- c("lm", "glm", "negbin", "lmerMod", "lmerModLmerTest", "glmerMod", "glmmTMB", "clm", "clmm")
   if (!class(model)[[1]] %in% known) {
     warning("`reportGLMM()` does not know the class \"", class(model)[[1]], "\". Check the description of the model and all tests.", call. = FALSE)
   }
@@ -3371,7 +3404,15 @@ reportGLMM <- function(model, dv = "Testdependentvariable", exponentiate = "auto
 #'   (cut-points, including the \code{threshold.1}/\code{spacing} parameters of
 #'   equidistant thresholds), scale effects and nominal effects are not
 #'   predictor effects on the location, so unlike [reportGLMM()] this reporter
-#'   has no \code{include_intercept} argument.
+#'   has no \code{include_intercept} argument. The text names the scale and nominal effects.
+#'   With scale effects, the odds ratio of a condition differs between the ratings, so the
+#'   coefficients are then on the logit scale.
+#'
+#'   Models of \code{ordinal::clmm2()}, the older version of \code{clmm()}, are refused, because
+#'   their standard errors can be far too small. In simulated ratings of 40 participants in
+#'   three conditions, with scale effects but no other effect, 62% of the tests were
+#'   significant. \pkg{ordinal} gave a warning for 98% of the wrong models. Fit the same model
+#'   with \code{clmm()}.
 #'
 #'   Fit a \code{clmm()} with one random intercept with \code{nAGQ = 20}. Without
 #'   quadrature, \pkg{ordinal} can return standard errors that are far too small,
@@ -3404,7 +3445,8 @@ reportCLMM <- function(model, dv = "Testdependentvariable", exponentiate = "auto
   not_empty(dv)
   .check_alpha(alpha)
   .check_omnibus(omnibus)
-  if (!inherits(model, c("clmm", "clm", "clmm2"))) {
+  .refuse_clmm2(model)
+  if (!inherits(model, c("clmm", "clm"))) {
     stop(
       "reportCLMM() expects an ordinal::clmm or ordinal::clm model; ",
       "got an object of class ", paste(class(model), collapse = "/"),

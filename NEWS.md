@@ -121,6 +121,12 @@ corrections under "Wrong or missing results" apply to every setting.
   the items have unequal variances: .87 instead of .81 in an example with raw TLX
   ratings. The estimates come from maximum likelihood (`stats::factanal()`). With no
   more complete responses than items, they come from minimum residuals ('psych').
+- `reportCLMM()` and `reportGLMM()` stop for models of `ordinal::clmm2()`, the older version
+  of `ordinal::clmm()`. Its standard errors can be far too small. In simulated ratings of 40
+  participants in three conditions, with scale effects but no other effect, 62% of the tests
+  were significant. 'ordinal' gave a warning for 98% of the wrong models, and the report did
+  not mention it. Fit the same model with `ordinal::clmm()`. For scale or nominal effects,
+  use a rank-based analysis ('nparLD'). **Re-run analyses with `ordinal::clmm2()`.**
 - `emit_overleaf()` writes full-width figures by default (`columns = 2`), because the
   test results in the figures of the pipeline do not fit into one column. `columns = 1`
   restores the old size.
@@ -440,9 +446,9 @@ corrections under "Wrong or missing results" apply to every setting.
   17% to 37% of simulated data sets without an effect. With the new random effects, it
   is 0% to 6%. The model gets likelihood-ratio tests when a category never occurs in a
   condition.
-- `reportCLMM()` reports odds ratios and labelled contrasts for models of
-  `ordinal::clmm2()`, as for those of `ordinal::clmm()`. It used to print the
-  coefficients with the names of the model matrix (`tempwarm`).
+- `reportCLMM()` called exp(b) an odds ratio for a model of `ordinal::clm()` with scale
+  effects. The odds ratio differs between the ratings then. The coefficients of such a
+  model are now on the logit scale, and the text names its scale and nominal effects.
 - Unusual column names no longer change the results of `fit_recommended()`. With a
   numeric predictor such as `log(x)` or `cost $`, the main effect of the condition
   was tested where this predictor is zero (p = .481 instead of p < .001 in an

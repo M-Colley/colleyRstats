@@ -449,7 +449,8 @@ corrections under "Wrong or missing results" apply to every setting.
   variance, and 10,000 or more observations. In simulated times in milliseconds without an
   effect and with an identity link, 24% of the tests of Gamma models and 37% of those of
   inverse Gaussian models were significant. It is 4% and 8% now. The report uses the
-  standard errors for known variances of the random effects, and a warning says so.
+  standard errors for known variances of the random effects, and a warning says so. It
+  stops when predictors of very different units make this impossible.
   **Re-run reports of such models.**
 - `reportGLMM()` tested the coefficients of these models with t and the residual degrees of
   freedom, next to Wald chi-square tests of the terms. It reports z now, as for other

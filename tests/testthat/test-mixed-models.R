@@ -814,6 +814,11 @@ test_that("a mixed model of response times has right standard errors", {
   expect_match(text[[1]], "The standard errors are those for known variances of the random effects.", fixed = TRUE)
   # 'insight' returns a conditional R squared of 1 for times in milliseconds.
   expect_no_match(text, "R^2", fixed = TRUE)
+  # The correction is not possible when the units of the predictors differ very much.
+  d$start <- 1e9 * d$trial
+  m <- fit(time ~ ui + start + (1 | id), d, stats::Gamma("identity"))
+  m@optinfo$derivs$Hessian <- NULL
+  expect_error(reportGLMM(m, "time"), "Standardize numeric predictors with `scale()`", fixed = TRUE)
 
   # A Gaussian family with a log link is no linear mixed model.
   m <- fit(time ~ ui + (1 | id), d, stats::gaussian("log"))

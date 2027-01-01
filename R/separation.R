@@ -497,17 +497,28 @@
   known <- stats::sigma(model)^2 / phi * as.matrix(model@pp$unsc())
   right <- sqrt(diag(known))
   off <- abs(log(wrong / right))
-  if (!(no_derivatives || max(right) > 10) || max(off) < log(1.1)) {
+  if (anyNA(off) || !(no_derivatives || max(right) > 10) || max(off) < log(1.1)) {
     return(NULL)
   }
   i <- which.max(off)
-  warning(
+  problem <- paste0(
     "'lme4' returns wrong standard errors for this `glmer()` model, for example ", signif(wrong[[i]], 2), " instead of ",
-    signif(right[[i]], 2), " for `", names(wrong)[[i]], "`. The report uses the right ones, but `summary()` and 'emmeans' do not.",
-    call. = FALSE
+    signif(right[[i]], 2), " for `", names(wrong)[[i]], "`. "
   )
-  # vcov() inverts the second derivatives of the deviance.
-  model@optinfo$derivs$Hessian <- as.matrix(Matrix::bdiag(diag(length(model@theta)), 2 * solve(known)))
+  # vcov() inverts the second derivatives of the deviance. This can fail when the units of
+  # the predictors differ very much, for example with a time stamp in seconds.
+  model@optinfo$derivs$Hessian <- tryCatch(
+    as.matrix(Matrix::bdiag(diag(length(model@theta)), 2 * solve(known))),
+    error = function(e) NULL
+  )
+  if (!isTRUE(max(abs(se() / right - 1)) < 0.01)) {
+    stop(
+      problem, "The report cannot correct them, because the units of the predictors differ too much. Standardize numeric ",
+      "predictors with `scale()`, and fit the model again.",
+      call. = FALSE
+    )
+  }
+  warning(problem, "The report uses the right ones, but `summary()` and 'emmeans' do not.", call. = FALSE)
   model
 }
 

@@ -138,7 +138,9 @@ equally between participants (sphericity). A binary, count or ordinal outcome wi
 fewer than five clusters per random coefficient gets these components from the
 start, because its tests with correlated slopes find effects too often. Components
 that are practically zero are then removed one at a time, the smallest first.
-The random intercept of the cluster always stays. Every step is recorded in
+The random intercept of the cluster is removed only when its variance is zero and
+another component stays. This does not change the model, but the standard errors
+of \pkg{lme4} are less accurate with a variance of zero. Every step is recorded in
 \code{$random_effects_steps} and \code{$methods}. A fit counts as singular when
 a component of the random effects has a standard deviation below 1\% of the
 residual one, or below 0.01 on the scale of the linear predictor in a

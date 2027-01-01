@@ -104,21 +104,37 @@ Likelihood-ratio tests use quadrature for such a model in any case. A warning sa
 the Wald tests of a model without quadrature are not valid, because participants differ
 too much.
 
+\strong{Numeric predictors.} Standardize them with \code{scale()} before you fit a
+generalized mixed model. \code{glmer()}, \code{glmmTMB()} and \code{ordinal::clmm()} have
+numerical errors when a predictor has very large values, very small values, or a mean far
+from zero. Examples are times in milliseconds and a year. In 600 simulated data sets without
+an effect (20 participants, the years 2016 to 2025), 74\% of the Wald tests of \code{year} in
+a logistic \code{glmer()} were significant, and 3\% of those of \code{scale(year)}. The
+reports check such models with a second fit. They stop when estimates or standard errors are
+more than 25\% off, and say by how much. They also stop for models with
+\code{autoscale = TRUE}, because \pkg{lme4} 2.1-0 does not convert all results into the
+units of the data.
+
 \strong{Response times.} For a \code{glmer()} with an estimated dispersion, such as a
-Gamma model of response times, \pkg{lme4} 2.1-0 returns standard errors that are far too
-small in three cases: an identity link and times in milliseconds, a random effect
-without variance, and 10,000 or more observations. In simulated times in milliseconds
-without an effect and with an identity link, 24\% of the Wald tests of Gamma models and 37\%
-of those of inverse Gaussian models were significant. \code{reportGLMM()} uses the standard
-errors for known variances of the random effects in these cases (4\% and 8\%), and a warning
-and the text say so. R squared and the ICC are not reported for an identity link or the
-inverse Gaussian family, because they would depend on the unit of the outcome.
+Gamma model of response times, \pkg{lme4} 2.1-0 can return standard errors that are far too
+small. The reasons are an identity link and times in milliseconds, a numeric predictor as
+described above, a random effect without variance, 10,000 or more observations, and the
+settings \code{nAGQ = 0} and \code{calc.derivs = FALSE}. In simulated times in
+milliseconds without an effect and with an identity link, 24\% of the Wald tests of Gamma
+models and 37\% of those of inverse Gaussian models were significant. \code{reportGLMM()}
+uses the standard errors for known variances of the random effects then (4\% and 8\%), and a
+warning and the text say so.
+
+\strong{R squared and ICC.} They are left out with a message when \pkg{insight} 1.8.0 has no
+valid residual variance for the family and link of the model. Examples are an identity or
+inverse link of a Gamma model, the inverse Gaussian family, \code{nbinom1()} and a formula
+for the dispersion. They would depend on the unit of the outcome or differ much from the
+variance of simulated values.
 
 \strong{Settings of \code{glmer()}.} With the defaults of \pkg{lme4}, the fit can stop
 below the maximum of the likelihood, and the standard errors can be far too small, both
-without a message. \code{reportGLMM()} stops when the standard errors are more than 20\%
-too small. Standardize numeric predictors with \code{scale()}, and use
-\code{control = glmerControl(optimizer = "bobyqa", tolPwrss = 1e-10)}.
+without a message. \code{reportGLMM()} stops when such standard errors are more than 25\%
+off. Use \code{control = glmerControl(optimizer = "bobyqa", tolPwrss = 1e-10)}.
 
 \strong{Degrees of freedom.} Coefficient \eqn{t}-tests of linear mixed
 models use Satterthwaite's degrees of freedom (\pkg{lmerTest}; the

@@ -233,6 +233,19 @@ corrections under "Wrong or missing results" apply to every setting.
   for a model with such standard errors. In your own models, standardize numeric predictors
   with `scale()` and use `control = glmerControl(optimizer = "bobyqa", tolPwrss = 1e-10)`.
   **Re-run binary and count mixed models.**
+- The values of a predictor can make the results of a generalized mixed model wrong.
+  `lme4::glmer()`, 'glmmTMB' and `ordinal::clmm()` have numerical errors when a predictor has
+  very large values, very small values, or a mean far from zero. Examples are times in
+  milliseconds and a year. In 600 simulated data sets without an effect (20 participants, the
+  years 2016 to 2025), 74% of the tests of `year` in a logistic `glmer()` were significant, and
+  3% of those of `scale(year)`. In another data set, 'glmmTMB' gave p = .0004, .106 and .673
+  for three units of the same predictor, without a message. `reportGLMM()` and `reportCLMM()`
+  check such models with a second fit, and stop when estimates or standard errors are more than
+  25% off. **Standardize numeric predictors with `scale()`, and re-run such models.**
+- `reportGLMM()` stops for a model of 'lme4' with `autoscale = TRUE`. 'lme4' 2.1-0, 'lmerTest'
+  3.2-1 and 'insight' 1.8.0 do not convert all results into the units of the data. For
+  `Reaction ~ Days + (1 | Subject)` and the data `lme4::sleepstudy`, the slope was 30.1
+  instead of 10.5.
 - `fit_recommended()` left participants with missing values out of a linear mixed model that
   could use them. This happened when the residuals were normal only without these
   participants. 'nparLD' stays the test then, and `$methods` says how many participants it
@@ -303,10 +316,10 @@ corrections under "Wrong or missing results" apply to every setting.
 - A between-subjects factorial with a cell in which all values are equal stopped with
   an error about a singular covariance matrix. It is analysed with a tiny variance in
   this cell now, and the methods text says so. Welch's test handles such a group in
-  the same way. With one observation in a group, the error names the group. Two groups
-  that are constant with different values have no test, and a warning names them. The
-  same applies to two conditions of a repeated-measures ANOVA whose difference is the
-  same for all participants.
+  the same way, and the printed calls contain this variance. With one observation in a
+  group, the error names the group. Two groups that are constant with different values have
+  no test, and a warning names them. The same applies to two conditions of a
+  repeated-measures ANOVA whose difference is the same for all participants.
 - The four plot wrappers treat groups without variation as `fit_recommended()` does.
   When no test is defined, e.g. because all values are equal, the figure shows the data
   only, and a warning gives the reason. Such data used to stop the wrappers with
@@ -444,19 +457,24 @@ corrections under "Wrong or missing results" apply to every setting.
   the residual degrees of freedom now, as `summary()` does. **Re-run reports of such
   models with small samples.**
 - `reportGLMM()` gave p-values that are far too small for many `lme4::glmer()` models of
-  response times. 'lme4' 2.1-0 returns wrong standard errors for a Gamma or inverse Gaussian
-  model in three cases: an identity link and times in milliseconds, a random effect without
-  variance, and 10,000 or more observations. In simulated times in milliseconds without an
-  effect and with an identity link, 24% of the tests of Gamma models and 37% of those of
-  inverse Gaussian models were significant. It is 4% and 8% now. The report uses the
+  response times. 'lme4' 2.1-0 can return wrong standard errors for a Gamma or inverse
+  Gaussian model. The reasons are an identity link and times in milliseconds, a predictor
+  with very large values, a random effect without variance, 10,000 or more observations, and
+  the settings `nAGQ = 0` and `calc.derivs = FALSE`. In simulated times in milliseconds
+  without an effect and with an identity link, 24% of the tests of Gamma models and 37% of
+  those of inverse Gaussian models were significant. It is 4% and 8% now. The report uses the
   standard errors for known variances of the random effects, and a warning says so. It
   stops when predictors of very different units make this impossible.
   **Re-run reports of such models.**
 - `reportGLMM()` tested the coefficients of these models with t and the residual degrees of
   freedom, next to Wald chi-square tests of the terms. It reports z now, as for other
-  `glmer()` models. R squared and the ICC are left out with a message for an identity link,
-  the inverse Gaussian family, and a Gaussian family with a log link. They depended on the
-  unit of the outcome: a model of times in milliseconds had a conditional R squared of 1.
+  `glmer()` models.
+- `reportGLMM()` leaves out R squared and the ICC with a message when 'insight' 1.8.0 has no
+  valid residual variance for the model. This applies to a Gamma model with an identity or
+  inverse link, the inverse Gaussian family, a Gaussian family with a log link, `nbinom1()`, a
+  negative binomial model with a square-root link, and a formula for the dispersion. A model
+  of times in milliseconds had a conditional R squared of 1. For Poisson counts, the ICC was
+  .02 with `nbinom1()`, .20 with `nbinom2()` and .21 with `poisson()`.
 - `reportGLMM()` stopped for a `lme4::glmer()` with `family = gaussian("log")`, and called a
   `glm()` with this family a linear model. `reportCLMM()` stopped for the link `"loglog"`.
 - `reportGLMM()` accepts models of `aov()`. It used to write a sentence without numbers about

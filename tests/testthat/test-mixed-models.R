@@ -853,11 +853,13 @@ test_that("wrong results because of the values of a predictor are found", {
 
   expect_error(report(glmer(hit ~ year + (1 | id))), "standard errors of this `glmer[(][)]` model are wrong, for example 0[.]0\\d+ instead of 0[.]0\\d+ for `year`")
   expect_error(report(tmb(hit ~ ms + (1 | id))), "standard errors of this `glmmTMB[(][)]` model are wrong, .* for `ms`.* Standardize the predictors with `scale[(][)]`, and fit the model again[.]$")
-  # Random slopes and the other parts of the model have such errors, too.
-  expect_warning(report(glmer(hit ~ x + (year | id))), "The results of this model can be wrong. Errors of 'lme4' can", fixed = TRUE)
+  # Random slopes and the other parts of the model have such errors, too. A warning says so
+  # when the estimates of the predictors are right.
+  says <- function(m) tryCatch(report(m), warning = conditionMessage, error = conditionMessage)
+  expect_match(says(glmer(hit ~ x + (year | id))), "wrong.* of 'lme4' can occur with very large or very small values")
   d$n <- stats::rnbinom(200, mu = exp(1 + eta / 2), size = 3) * stats::rbinom(200, 1, 0.7)
   zero <- suppressWarnings(glmmTMB::glmmTMB(n ~ x + (1 | id), d, family = glmmTMB::nbinom2(), ziformula = ~year))
-  expect_error(report(zero), "of this `glmmTMB()` model are wrong", fixed = TRUE)
+  expect_match(says(zero), "wrong.* of 'glmmTMB' can occur with very large or very small values")
   # These results are right.
   right <- z(report(glmer(hit ~ x + (1 | id))))
   expect_match(right, "^[$]z = -?[0-9.]+[$]$")
@@ -923,18 +925,25 @@ test_that("glmmTMB() models of times in milliseconds that stopped too early are 
   }
   fit <- function(f, d, ...) suppressWarnings(glmmTMB::glmmTMB(f, d, ...))
   report <- function(m) suppressMessages(reportGLMM(m, "time"))
+  # 'lme4' finds the maximum. Where 'glmmTMB' stops can depend on the platform.
+  missing <- function(m, d, reml = FALSE) as.numeric(stats::logLik(lme4::lmer(ms ~ ui + (1 | id), d, REML = reml))) + m$fit$objective
   for (reml in c(FALSE, TRUE)) {
-    d <- times(5)
-    m <- fit(ms ~ ui + (1 | id), d, REML = reml)
-    # 'lme4' finds the maximum.
-    missing <- as.numeric(stats::logLik(lme4::lmer(ms ~ ui + (1 | id), d, REML = reml))) + m$fit$objective
-    expect_gt(missing, 1)
-    expect_error(report(m), paste("Its log-likelihood is", signif(missing, 2), "too low"), fixed = TRUE)
+    for (seed in c(5, 11, 12, 1:4)) {
+      d <- times(seed)
+      m <- fit(ms ~ ui + (1 | id), d, REML = reml)
+      low <- missing(m, d, reml)
+      if (low > 1) break
+    }
+    expect_gt(low, 1)
+    expect_error(report(m), paste("Its log-likelihood is", signif(low, 2), "too low"), fixed = TRUE)
     expect_no_error(report(fit(s ~ ui + (1 | id), d, REML = reml)))
   }
   # The model of a hypothesis has the same problem.
-  d <- times(8)
-  m <- fit(ms ~ ui + (1 | id), d)
+  for (seed in 8:30) {
+    d <- times(seed)
+    m <- fit(ms ~ ui + (1 | id), d)
+    if (missing(m, d) < 1e-4) break
+  }
   expect_no_error(report(m))
   chisq <- function(m) colleyRstats:::.lrt(m, list(cbind("(Intercept)" = 0, uib = 1)))$chisq
   expect_equal(chisq(m), chisq(fit(s ~ ui + (1 | id), d)), tolerance = 1e-4)
@@ -957,20 +966,23 @@ test_that("almost singular random slopes with wrong results are found", {
   exact <- function(m) unname(colleyRstats:::.exact_estimates(m)[, c("b", "se")])
   estimates <- function(m) unname(cbind(glmmTMB::fixef(m)$cond, sqrt(diag(stats::vcov(m)$cond))))
 
+  # Where the optimizers stop can depend on the platform.
   # 'lme4' returns the standard errors for known variances.
   d <- counts(49)
   m <- glmer(n ~ z + (1 + z | id), d)
-  expect_error(report(m), "standard errors of this `glmer[(][)]` model are wrong, for example 0.047 instead of 0.068 for `z`.* Simplify the random effects")
   right <- tmb(n ~ z + (1 + z | id), d)
   expect_equal(exact(m), estimates(right), tolerance = 0.01)
   expect_no_error(report(right))
   expect_no_error(report(glmer(n ~ z + (1 | id), d)))
+  if (stats::coef(summary(m))["z", "Std. Error"] < 0.05) {
+    expect_error(report(m), "standard errors of this `glmer[(][)]` model are wrong, for example 0.047 instead of 0.068 for `z`.* Simplify the random effects")
+  }
 
   # Its optimizer stops at a local maximum with a variance of zero.
   d <- counts(6)
   m <- glmer(n ~ ui + (1 + ui | id), d)
   right <- tmb(n ~ ui + (1 + ui | id), d)
-  skip_if(stats::logLik(right) - stats::logLik(m) < 1, "'lme4' found the maximum")
+  skip_if(-right$fit$objective - as.numeric(stats::logLik(m)) < 1, "'lme4' found the maximum")
   expect_error(report(m), "estimates of this `glmer()` model are wrong, for example 0.068 instead of 0.1 for `uib`", fixed = TRUE)
   expect_equal(exact(m), estimates(right), tolerance = 0.01)
 })

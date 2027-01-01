@@ -2975,8 +2975,8 @@ print.colley_recommendation <- function(x, ...) {
 # No other function fits the scale and nominal effects of clmm2(). With scale effects and the
 # default `nAGQ = 1`, 62% of the tests in simulated data without an effect were significant
 # (data-raw/model_errors.R). In 31% of 400 such data sets, the likelihood of the model was
-# below that of a model without the effect. With `nAGQ = 10`, the tests of scale effects were
-# valid, and 1% of the likelihood-ratio tests of nominal effects had p < 1e-6.
+# below that of a model without the effect. With `nAGQ = 10`, 4% of these tests were
+# significant, and 1% of 1033 likelihood-ratio tests of nominal effects had p < 1e-6.
 .refuse_clmm2 <- function(model) {
   if (inherits(model, "clmm2")) {
     stop(

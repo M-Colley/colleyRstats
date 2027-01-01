@@ -8,8 +8,9 @@
 #
 # The defaults are the seeds 1 to 100 and all outcome types, which takes about four minutes.
 # The script uses the installed version of colleyRstats and prints each call that fails or
-# gives another result. Small differences are possible when participants differ extremely,
-# e.g. an SD of 61 with seed 459, because the optimizer then stops at different values.
+# gives another result. A difference is possible when participants differ extremely, because
+# the optimizer then stops at different values. An example is seed 15040 with the type
+# nominal. The SD is 41 there, and fit_recommended() reports no p-values.
 
 library(colleyRstats)
 arguments <- commandArgs(TRUE)

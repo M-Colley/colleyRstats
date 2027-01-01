@@ -457,7 +457,10 @@ corrections under "Wrong or missing results" apply to every setting.
   the inverse Gaussian family, and a Gaussian family with a log link. They depended on the
   unit of the outcome: a model of times in milliseconds had a conditional R squared of 1.
 - `reportGLMM()` stopped for a `lme4::glmer()` with `family = gaussian("log")`, and called a
-  `glm()` with this family a linear model.
+  `glm()` with this family a linear model. `reportCLMM()` stopped for the link `"loglog"`.
+- `reportGLMM()` accepts models of `aov()`. It used to write a sentence without numbers about
+  "the coefficient Residuals". It warns about a class that it does not know, and it does not
+  call such a model, e.g. of `nlme::lme()`, a generalized linear model.
 - `add_pareto_emoa_column()` and `add_pareto_moocore_column()` ignored the names of
   `maximise`. With `maximise = c(workload = FALSE, trust = TRUE)` and the objectives in
   the opposite order, workload was maximised and trust was minimised. **Check Pareto

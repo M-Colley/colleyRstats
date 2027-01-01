@@ -2073,6 +2073,8 @@ print.colley_recommendation <- function(x, ...) {
     "generalized linear mixed model"
   } else if (gaussian) {
     "linear model"
+  } else if (is.na(family_name)) {
+    paste("model of class", class(model)[[1]]) # for example nlme::lme()
   } else {
     "generalized linear model"
   }
@@ -2129,6 +2131,9 @@ print.colley_recommendation <- function(x, ...) {
 # `.stat_name`.
 .mixed_fixed_effects <- function(model, exponentiate = FALSE, conf_level = 0.95,
                                  include_intercept = FALSE, ci_method = NULL) {
+  ordinal <- inherits(model, c("clm", "clmm", "clm2", "clmm2"))
+  # 'insight' stops for this link. The table of the coefficients does not depend on it.
+  if (ordinal && identical(model$link, "loglog")) model$link <- "cloglog"
   args <- list(model, effects = "fixed", exponentiate = exponentiate, ci = conf_level)
   # For a Gamma model, parameters returns t-tests with the residual degrees of freedom.
   glmm <- inherits(model, "glmerMod")
@@ -2158,7 +2163,7 @@ print.colley_recommendation <- function(x, ...) {
   # This drops thresholds named "1|2", but also the "threshold.1" / "spacing"
   # parameters of equidistant or symmetric thresholds. A level such as "tap|swipe"
   # has the same sign, so the name alone does not identify a threshold.
-  if (inherits(model, c("clm", "clmm", "clm2", "clmm2"))) {
+  if (ordinal) {
     df <- df[gsub("`", "", df$Parameter) %in% gsub("`", "", names(model$beta)), , drop = FALSE]
   } else if (!inherits(model, c("lm", "merMod", "glmmTMB", "polr"))) {
     df <- df[!grepl("|", df$Parameter, fixed = TRUE), , drop = FALSE]
@@ -2981,7 +2986,7 @@ print.colley_recommendation <- function(x, ...) {
 #' [latex_preamble()].
 #'
 #' @param model A fitted model (\code{lmer}, \code{glmer}, \code{glmmTMB},
-#'   \code{lm}, \code{glm}, or \code{glm.nb}).
+#'   \code{lm}, \code{aov}, \code{glm}, or \code{glm.nb}). Other classes give a warning.
 #' @param dv Name of the dependent variable, used in the sentence text.
 #' @param exponentiate \code{"auto"} (default; exponentiate for logit-link
 #'   binomial and log-link count families), or \code{TRUE}/\code{FALSE} to
@@ -3023,6 +3028,12 @@ reportGLMM <- function(model, dv = "Testdependentvariable", exponentiate = "auto
   not_empty(model)
   not_empty(dv)
   .check_alpha(alpha)
+
+  if (inherits(model, "aov")) class(model) <- "lm" # the same model
+  known <- c("lm", "glm", "negbin", "lmerMod", "lmerModLmerTest", "glmerMod", "glmmTMB", "clm", "clmm", "clmm2")
+  if (!class(model)[[1]] %in% known) {
+    warning("`reportGLMM()` does not know the class \"", class(model)[[1]], "\". Check the description of the model and all tests.", call. = FALSE)
+  }
 
   info <- .mixed_model_info(model)
   exp <- if (identical(exponentiate, "auto")) info$exponentiate else isTRUE(exponentiate)

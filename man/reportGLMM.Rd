@@ -33,7 +33,7 @@ report_glmm(
 }
 \arguments{
 \item{model}{A fitted model (\code{lmer}, \code{glmer}, \code{glmmTMB},
-\code{lm}, \code{glm}, or \code{glm.nb}).}
+\code{lm}, \code{aov}, \code{glm}, or \code{glm.nb}). Other classes give a warning.}
 
 \item{dv}{Name of the dependent variable, used in the sentence text.}
 

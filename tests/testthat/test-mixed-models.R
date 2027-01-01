@@ -838,6 +838,29 @@ test_that("reportGLMM does not crash on a rank-deficient model", {
   expect_error(suppressWarnings(suppressMessages(reportGLMM(m, dv = "y"))), NA)
 })
 
+test_that("reportGLMM accepts aov() and warns about an unknown class", {
+  d <- data.frame(ui = factor(rep(c("a", "b", "c"), 10)), y = as.numeric(datasets::women$height[rep(1:15, 2)]))
+  report <- function(m) suppressMessages(reportGLMM(m, "y"))
+  expect_identical(report(stats::aov(y ~ ui, d)), report(stats::lm(y ~ ui, d)))
+
+  skip_if_not_installed("MASS")
+  d$rating <- factor(rep(1:3, c(8, 10, 12)), ordered = TRUE)
+  expect_warning(text <- report(MASS::polr(rating ~ ui, d, Hess = TRUE)), "does not know the class \"polr\"", fixed = TRUE)
+  expect_match(text[[1]], "^A model of class polr was fitted")
+})
+
+test_that("reportCLMM accepts the loglog link", {
+  skip_if_not_installed("ordinal")
+  # 'insight' stops for this link. It is the cloglog link for ratings in the reverse order.
+  wine <- ordinal::wine
+  text <- suppressMessages(reportCLMM(ordinal::clm(rating ~ temp, data = wine, link = "loglog"), "rating"))
+  wine$rating <- factor(wine$rating, levels = rev(levels(wine$rating)), ordered = TRUE)
+  mirror <- suppressMessages(reportCLMM(ordinal::clm(rating ~ temp, data = wine, link = "cloglog"), "rating"))
+  z <- function(text) sub(".*[$]z = (-?[0-9.]+)[$].*", "\\1", grep("vs.", text, fixed = TRUE, value = TRUE))
+  expect_match(text[[1]], "(loglog link)", fixed = TRUE)
+  expect_identical(paste0("-", z(text)), z(mirror))
+})
+
 test_that("reportCLMM rejects a non-ordinal model", {
   skip_if_not_installed("lme4")
   skip_if_not_installed("ordinal")

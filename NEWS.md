@@ -198,7 +198,8 @@ corrections under "Wrong or missing results" apply to every setting.
   example. The text names the condition and gives the ratio as infinity or zero.
   `$separation` holds the condition. In a model with interactions, the main effect of
   another factor is not defined when all its levels have the same single value in one
-  condition. It has no test, and a warning says so. **Re-run models with a condition that
+  condition. The same applies to the slope of a numeric predictor, which had p = 1.000
+  then. Such an effect has no test, and a warning says so. **Re-run models with a condition that
   has 0% or 100% successes, only zero counts, or only the lowest or the highest rating.**
 - Tests of ordinal mixed models with one random intercept could be wrong. With its
   default, `ordinal::clmm()` can return standard errors that are far too small, so that

@@ -12,7 +12,8 @@ plot_fit(fit, x = NULL, ylab = NULL, xlabels = NULL, show_test = TRUE)
 \item{x}{Predictor column to display. Defaults to the first predictor; an
 intercept-only fit is displayed as one group.}
 
-\item{ylab}{Outcome axis label. Defaults to the outcome column name.}
+\item{ylab}{Outcome axis label. Defaults to the outcome column name, or to the value that
+replaced it, such as "share of hit = yes".}
 
 \item{xlabels}{Optional labels for a categorical predictor, in factor order.}
 

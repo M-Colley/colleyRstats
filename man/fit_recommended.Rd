@@ -374,7 +374,7 @@ p-values can be far too small. \code{fit_recommended()} compares one value per c
 combination of the predictors instead: the share of successes, the mean rating or the mean
 count. A warning and \code{$methods} say so, and \code{recommendation$outcome_type} is
 \code{"continuous"}. In simulated data without an effect, 3\% to 5\% of these tests were
-significant. With the mixed model, it was up to 84\%.
+significant. With the mixed model, it was up to 83\%.
 
 This happens when a model with several random terms has an SD above 10 (ratings: above 5)
 on the scale of the linear predictor, or a model with one random intercept an SD above 20.

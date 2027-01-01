@@ -2115,7 +2115,9 @@ test_that("standard errors of 'lme4' that come from numerical noise are found", 
 
   # Noise makes the second derivatives of the likelihood too large.
   m@optinfo$derivs$Hessian <- m@optinfo$derivs$Hessian + diag(1000, 5)
+  before <- lme4::getME(m, "Lambdat")@x + 0
   expect_error(reportGLMM(m, "incidence"), "model are wrong, for example 0[.]04\\d* instead of 0[.]4\\d* for `period4`")
+  expect_identical(lme4::getME(m, "Lambdat")@x, before)
 
   # These standard errors are right (the same as in 'glmmTMB'), although they are smaller
   # than those for a known variance (1.60 and 1.91).
@@ -2288,11 +2290,23 @@ test_that("one value per participant and condition is compared when a model has 
   expect_equal(fit$anova, expected$anova)
   expect_equal(fit$contrasts, expected$contrasts)
   expect_identical(fit$recommendation$outcome_type, "continuous")
-  expect_output(print(fit), "  Warning     : A Generalized Linear Mixed Model", fixed = TRUE)
+  expect_output(print(fit), "Outcome     : share of hit = yes [(]continuous[)].*  Warning     : A Generalized Linear Mixed Model")
+  expect_identical(plot_fit(fit)$labels$y, "share of hit = yes")
   text <- "The analysis uses the share of `hit` = yes for each combination of `id` and `ui` instead."
   expect_match(fit$warnings, text, fixed = TRUE, all = FALSE)
-  expect_match(fit$methods, paste("The SD of its random effects is 3[0-9] on the scale of the linear predictor, .*", text), perl = TRUE)
+  expect_match(fit$methods, paste("The SD of its random effects is 3[0-9] on .*", text, "This value is continuous, and"), perl = TRUE)
   expect_identical(readLines(tex)[[1]], fit$methods_tex)
+  # The data led to this analysis.
+  expect_no_match(c(fit$methods, fit$recommendation$methods_text), "a priori", fixed = TRUE)
+
+  # A binomial model takes all values except the first one as successes. The name `.by`
+  # has no such analysis, so the model stays.
+  codes <- data.frame(d, code = ifelse(d$hit == "no", 0, d$trial), .by = d$hit)
+  three <- suppressWarnings(fit_recommended(codes, "code", "ui", "id", outcome_type = "binary", verbose = FALSE))
+  expect_equal(three$anova, expected$anova)
+  expect_match(three$warnings, "the share of `code` other than 0 for each", fixed = TRUE, all = FALSE)
+  expect_identical(suppressWarnings(fit_recommended(codes, ".by", "ui", "id", contrasts = FALSE, verbose = FALSE))$engine, "glmer")
+  expect_message(suppressWarnings(fit_recommended(d, "hit", "ui", "id", omnibus_test = "LRT")), "The test is unchanged: Repeated-measures ANOVA", fixed = TRUE)
 
   # The printed call gives the result with the raw data, also with missing values and an
   # answer that occurs only in an incomplete row.
